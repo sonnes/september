@@ -1,0 +1,1505 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>September: Design System B, Light and Glass</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet" />
+<style>
+/* ===================================================================
+   TOKENS
+   Light is the default. `.t-dark` swaps every colour token.
+   `.rt` = reduce transparency, `.hc` = increase contrast, `.rm` = reduce
+   motion. The page sets these classes from the OS media queries on load,
+   and the bar at the top can force them.
+   =================================================================== */
+:root, .t-light {
+  color-scheme: light;
+  --field: #EEF2F9;
+  --field-img:
+    radial-gradient(70% 60% at 8% -6%, rgba(132,168,255,.50), transparent 62%),
+    radial-gradient(60% 55% at 108% 18%, rgba(186,160,255,.32), transparent 60%),
+    radial-gradient(70% 60% at 62% 118%, rgba(255,196,164,.34), transparent 62%),
+    radial-gradient(50% 40% at 30% 70%, rgba(150,220,235,.22), transparent 70%);
+  --glass: rgba(255,255,255,.62);
+  --glass-thick: rgba(255,255,255,.84);
+  --glass-float: rgba(250,251,254,.90);
+  --lens: #FFFFFF;
+  --edge: rgba(16,23,38,.10);
+  --edge-hi: rgba(255,255,255,.90);
+  --edge-w: 1px;
+  --ink: #101726;
+  --ink-2: #46506A;
+  --ink-3: #566178;
+  --lumen: #1F4FD8;
+  --lumen-top: #3563E9;
+  --on-lumen: #FFFFFF;
+  --lumen-text: #1F4FD8;
+  --lumen-tint: rgba(31,79,216,.10);
+  --lumen-glow: rgba(53,99,233,.38);
+  --aurora: #6FD3FF;
+  --teal: #0B6F6B;
+  --teal-tint: rgba(11,111,107,.065);
+  --live: #16A34A;
+  --danger: #C42B1C;
+  --on-danger: #FFFFFF;
+  --speak-a: #1F4FD8; --speak-b: #3563E9; --on-speak: #FFFFFF;
+  --disabled-bg: #E3E7EF;
+  --ring: #1A4BD6;
+  --ring-gap: #FFFFFF;
+  --ring-glow: rgba(53,99,233,.30);
+  --shadow-1: 0 1px 2px rgba(16,23,38,.06), 0 4px 12px -4px rgba(16,23,38,.10);
+  --shadow-2: 0 2px 4px rgba(16,23,38,.06), 0 14px 30px -10px rgba(16,23,38,.22);
+  --shadow-3: 0 4px 12px rgba(16,23,38,.08), 0 30px 64px -18px rgba(16,23,38,.34);
+  --press-in: inset 0 2px 6px rgba(16,23,38,.14);
+  --blur: 22px; --sat: 180%;
+}
+.t-dark {
+  color-scheme: dark;
+  --field: #0A0F1C;
+  --field-img:
+    radial-gradient(70% 60% at 6% -8%, rgba(62,98,230,.34), transparent 62%),
+    radial-gradient(60% 55% at 110% 20%, rgba(128,80,220,.20), transparent 60%),
+    radial-gradient(70% 60% at 60% 120%, rgba(30,150,200,.16), transparent 62%);
+  --glass: rgba(38,46,68,.55);
+  --glass-thick: rgba(26,32,50,.86);
+  --glass-float: rgba(30,37,56,.92);
+  --lens: #2B3450;
+  --edge: rgba(255,255,255,.10);
+  --edge-hi: rgba(255,255,255,.14);
+  --ink: #F2F5FB;
+  --ink-2: #BAC3D6;
+  --ink-3: #A1ABC2;
+  --lumen: #8EAEFF;
+  --lumen-top: #A9C2FF;
+  --on-lumen: #0A1430;
+  --lumen-text: #93B2FF;
+  --lumen-tint: rgba(142,174,255,.14);
+  --lumen-glow: rgba(142,174,255,.34);
+  --aurora: #67E0FF;
+  --teal: #5FD4CB;
+  --teal-tint: rgba(95,212,203,.12);
+  --live: #4ADE80;
+  --danger: #FF8A80;
+  --on-danger: #2A0A08;
+  --speak-a: #2A55DB; --speak-b: #3D6BFF; --on-speak: #FFFFFF;
+  --disabled-bg: #222A3E;
+  --ring: #A8C0FF;
+  --ring-gap: #0A0F1C;
+  --ring-glow: rgba(142,174,255,.32);
+  --shadow-1: 0 1px 2px rgba(0,0,0,.40), 0 4px 12px -4px rgba(0,0,0,.45);
+  --shadow-2: 0 2px 4px rgba(0,0,0,.40), 0 14px 30px -10px rgba(0,0,0,.60);
+  --shadow-3: 0 4px 12px rgba(0,0,0,.45), 0 30px 64px -18px rgba(0,0,0,.75);
+  --press-in: inset 0 2px 6px rgba(0,0,0,.45);
+}
+/* Reduce transparency: every glass becomes a solid of the same lightness. */
+.rt, .rt .t-light { --glass: #F5F7FC; --glass-thick: #FFFFFF; --glass-float: #FFFFFF; --field-img: none; }
+.rt .t-dark { --glass: #1E2538; --glass-thick: #1A2032; --glass-float: #1E2538; --field-img: none; }
+.rt .glass, .rt .glass-thick, .rt .glass-float { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+/* Increase contrast: solids, 2px ink edges, the second ink becomes the first, a 4px ring. */
+.hc, .hc .t-light { --glass: #FFFFFF; --glass-thick: #FFFFFF; --glass-float: #FFFFFF; --field-img: none; --field: #F1F3F7;
+  --edge: #101726; --edge-w: 2px; --ink-2: #101726; --ink-3: #2E3648; --lumen: #1840B8; --lumen-text: #1840B8; --ring: #0B2E99; }
+.hc .t-dark { --glass: #0F1424; --glass-thick: #0F1424; --glass-float: #0F1424; --field: #000000;
+  --edge: #F2F5FB; --ink-2: #F2F5FB; --ink-3: #DDE3EE; --lumen-text: #B7CBFF; --ring: #C9D8FF; }
+.hc .glass, .hc .glass-thick, .hc .glass-float { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+
+:root {
+  /* Type: Inter with optical sizes. cv05 and cv08 split l, I and 1. */
+  --font: "Inter", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-note: "Fraunces", Georgia, serif;
+  /* Radius: continuous corners where the browser has corner-shape. */
+  --r-control: 16px; --r-tile: 18px; --r-surface: 28px; --r-window: 34px; --r-pill: 999px;
+  /* Spacing on a 4px grid. */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px; --s12: 48px;
+  /* Motion. Springs are sampled from a damped spring into linear(). */
+  --ease-out: cubic-bezier(.22,1,.36,1);
+  --spring: linear(0, 0.028, 0.1, 0.197, 0.308, 0.421, 0.531, 0.632, 0.722, 0.8, 0.864, 0.916, 0.957, 0.987, 1.009, 1.024, 1.033, 1.037, 1.038, 1.037, 1.034, 1.03, 1.026, 1.022, 1.018, 1.014, 1.01, 1.007, 1.005, 1.003, 1.002, 1, 1);
+  --spring-gentle: linear(0, 0.021, 0.075, 0.148, 0.233, 0.321, 0.409, 0.493, 0.571, 0.641, 0.704, 0.758, 0.806, 0.846, 0.879, 0.907, 0.93, 0.949, 0.963, 0.975, 0.984, 0.991, 0.996, 0.999, 1.002, 1.003, 1.004, 1.005, 1.005, 1.004, 1.003, 1.002, 1);
+  --t-fade: 160ms; --t-snap: 420ms; --t-gentle: 640ms;
+  --swell: 1.06; --lift: -2px;
+}
+.rm { --t-snap: 1ms; --t-gentle: 1ms; --swell: 1; --lift: 0px; }
+.rm *, .rm *::before, .rm *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; }
+
+/* ===================================================================
+   BASE
+   =================================================================== */
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html { background: #E9EDF5; }
+body { font-family: var(--font); font-size: 16px; line-height: 1.5; color: var(--ink); -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv05" 1, "cv08" 1; font-optical-sizing: auto; }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.t-light, .t-dark { color: var(--ink); }
+.field { background-color: var(--field); background-image: var(--field-img); color: var(--ink); }
+@supports (corner-shape: superellipse(1.6)) {
+  .cs { corner-shape: superellipse(1.6); }
+}
+
+/* Materials */
+.glass, .glass-thick, .glass-float {
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(var(--sat)); backdrop-filter: blur(var(--blur)) saturate(var(--sat));
+  border: var(--edge-w) solid var(--edge);
+  box-shadow: inset 0 1px 0 var(--edge-hi), var(--shadow-1);
+}
+.glass { background: var(--glass); }
+.glass-thick { background: var(--glass-thick); }
+.glass-float { background: var(--glass-float); box-shadow: inset 0 1px 0 var(--edge-hi), var(--shadow-3); }
+
+/* Specular light that follows the pointer or the gaze point. JS sets --mx and --my. */
+.spec { position: relative; isolation: isolate; }
+.spec::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+  background: radial-gradient(120px 120px at var(--mx, 50%) var(--my, 0%), rgba(255,255,255,.75), transparent 70%);
+  opacity: 0; transition: opacity var(--t-fade) var(--ease-out); }
+.t-dark .spec::after { background: radial-gradient(120px 120px at var(--mx, 50%) var(--my, 0%), rgba(170,195,255,.22), transparent 70%); }
+.spec:hover::after, .spec.s-hover::after, .spec.dwelling::after { opacity: 1; }
+.rt .spec::after, .hc .spec::after { display: none; }
+
+/* Focus: a real 3px ring with a gap, plus a halo of light. Works on any backdrop. */
+.f:focus-visible, .f.s-focus { outline: 3px solid var(--ring); outline-offset: 3px; box-shadow: 0 0 0 10px var(--ring-glow), var(--shadow-1); }
+.hc .f:focus-visible, .hc .f.s-focus { outline-width: 4px; box-shadow: none; }
+/* Switch scanning: the ring, a lift, and a second inner ring so the item reads at a distance. */
+.scan { outline: 4px solid var(--ring) !important; outline-offset: 4px; box-shadow: inset 0 0 0 2px var(--ring-gap), 0 0 0 12px var(--ring-glow), var(--shadow-2) !important;
+  transform: translateY(var(--lift)) scale(var(--swell)); z-index: 2; }
+
+/* ===================================================================
+   PRIMITIVES
+   =================================================================== */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; padding: 0 24px;
+  border-radius: var(--r-pill); font-size: 17px; font-weight: 600; letter-spacing: -.005em; white-space: nowrap;
+  transition: transform var(--t-snap) var(--spring), box-shadow var(--t-fade) var(--ease-out), background var(--t-fade), filter var(--t-fade); }
+.btn.sm { min-height: 44px; padding: 0 18px; font-size: 16px; }
+.btn-primary { color: var(--on-lumen); background: linear-gradient(180deg, var(--lumen-top), var(--lumen));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 1px 2px rgba(16,23,38,.18), 0 10px 24px -8px var(--lumen-glow); }
+.btn-primary:hover, .btn-primary.s-hover { transform: translateY(var(--lift)); box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 2px 4px rgba(16,23,38,.18), 0 16px 34px -8px var(--lumen-glow); }
+.btn-primary:active, .btn-primary.s-press { transform: scale(.97); filter: brightness(.94); box-shadow: inset 0 2px 8px rgba(0,0,0,.25); }
+.btn-secondary { background: var(--glass-thick); border: var(--edge-w) solid var(--edge); box-shadow: inset 0 1px 0 var(--edge-hi), var(--shadow-1); color: var(--ink); }
+.btn-secondary:hover, .btn-secondary.s-hover { transform: translateY(var(--lift)); box-shadow: inset 0 1px 0 var(--edge-hi), var(--shadow-2); }
+.btn-secondary:active, .btn-secondary.s-press { transform: scale(.97); box-shadow: var(--press-in); }
+.btn-danger { background: var(--danger); color: var(--on-danger); box-shadow: inset 0 1px 0 rgba(255,255,255,.25), var(--shadow-1); }
+.btn[disabled], .ib[disabled], .tile[disabled] { background: var(--disabled-bg) !important; color: var(--ink-3) !important; box-shadow: none !important; transform: none !important; cursor: not-allowed; border-style: dashed !important; border: var(--edge-w) dashed var(--edge); }
+.btn[disabled] svg { opacity: .7; }
+
+.ib { width: 52px; height: 52px; display: inline-grid; place-items: center; border-radius: var(--r-control); color: var(--ink);
+  background: var(--glass); border: var(--edge-w) solid var(--edge); box-shadow: inset 0 1px 0 var(--edge-hi), var(--shadow-1);
+  transition: transform var(--t-snap) var(--spring), box-shadow var(--t-fade), background var(--t-fade); flex-shrink: 0; }
+.ib.sm { width: 48px; height: 48px; }
+.ib:hover, .ib.s-hover { transform: translateY(var(--lift)); background: var(--glass-thick); box-shadow: inset 0 1px 0 var(--edge-hi), var(--shadow-2); }
+.ib:active, .ib.s-press { transform: scale(.94); box-shadow: var(--press-in); }
+.ib.plain { background: transparent; border-color: transparent; box-shadow: none; }
+.ib.plain:hover, .ib.plain.s-hover { background: var(--glass); }
+
+/* Word tile: a glass key with a lower lip. The lane tint is never alone: the row mark says the same. */
+.tile { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 52px; padding: 0 16px; border-radius: var(--r-tile);
+  font-size: 18px; font-weight: 500; white-space: nowrap; color: var(--ink); flex-shrink: 0;
+  background: var(--glass-thick); border: var(--edge-w) solid var(--edge);
+  box-shadow: inset 0 1px 0 var(--edge-hi), inset 0 -2px 0 rgba(16,23,38,.05), var(--shadow-1);
+  transition: transform var(--t-snap) var(--spring), box-shadow var(--t-fade), background var(--t-fade), opacity var(--t-fade); }
+.tile.punct { padding: 0 12px; font-weight: 600; }
+.tile[data-lane="history"] { background: linear-gradient(var(--teal-tint), var(--teal-tint)), var(--glass-thick); }
+.tile[data-lane="phrase"] { background: linear-gradient(var(--lumen-tint), var(--lumen-tint)), var(--glass-thick); }
+.tile[data-lane="code"] { background: linear-gradient(rgba(31,79,216,.18), rgba(31,79,216,.18)), var(--glass-thick); }
+.tile.tag { color: var(--lumen-text); border-style: dashed; border-color: color-mix(in oklab, var(--lumen) 45%, transparent); background: linear-gradient(var(--lumen-tint), var(--lumen-tint)), var(--glass-thick); }
+.tile:hover, .tile.s-hover, .tile.reach { transform: translateY(var(--lift)); background: var(--lens); box-shadow: inset 0 1px 0 var(--edge-hi), 0 0 0 2px color-mix(in oklab, var(--lumen) 55%, transparent), var(--shadow-2); }
+.tile:active, .tile.s-press { transform: scale(.95); box-shadow: var(--press-in); }
+.tile.end { width: 52px; padding: 0; justify-content: center; color: var(--lumen-text); }
+.tile.next { min-height: 56px; font-size: 19px; font-weight: 550; border-radius: 16px; }
+
+.chip { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 20px 0 16px; border-radius: var(--r-pill); font-size: 17px; font-weight: 550;
+  background: var(--glass-thick); border: var(--edge-w) solid var(--edge); box-shadow: inset 0 1px 0 var(--edge-hi), var(--shadow-1); color: var(--ink);
+  transition: transform var(--t-snap) var(--spring), box-shadow var(--t-fade); white-space: nowrap; }
+.chip svg { width: 17px; height: 17px; color: var(--lumen-text); }
+.chip.kept svg { fill: currentColor; }
+.chip:hover, .chip.s-hover { transform: translateY(var(--lift)); box-shadow: inset 0 1px 0 var(--edge-hi), var(--shadow-2); }
+.chip:active, .chip.s-press { transform: scale(.96); box-shadow: var(--press-in); }
+
+.input { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 16px; border-radius: var(--r-control); font-size: 17px; color: var(--ink);
+  background: var(--glass-thick); border: var(--edge-w) solid var(--edge); box-shadow: inset 0 1px 2px rgba(16,23,38,.06); }
+.input svg { color: var(--ink-3); }
+.input .ph { color: var(--ink-3); }
+.input.s-focus { outline: 3px solid var(--ring); outline-offset: 3px; box-shadow: 0 0 0 10px var(--ring-glow); }
+
+/* Composer: the thickest glass, with a rim of light in place of the old ring. */
+.composer { position: relative; border-radius: var(--r-surface); padding: 2px; flex-shrink: 0;
+  background: linear-gradient(125deg, var(--lumen), var(--aurora) 45%, color-mix(in oklab, var(--lumen) 70%, #b48cff) 100%);
+  box-shadow: 0 0 0 6px color-mix(in oklab, var(--lumen) 12%, transparent), var(--shadow-2); }
+.hc .composer { background: var(--ink); box-shadow: none; }
+.composer-in { border-radius: calc(var(--r-surface) - 2px); background: var(--glass-thick); -webkit-backdrop-filter: blur(var(--blur)); backdrop-filter: blur(var(--blur)); padding: 14px 14px 12px; position: relative; overflow: hidden; }
+.composer-in { background: #FFFFFF; }
+.t-dark .composer-in { background: rgba(20,26,42,.94); }
+.cmp-field { font-size: 24px; line-height: 1.35; min-height: 50px; padding: 4px 6px 8px; letter-spacing: -.01em; transition: opacity var(--t-fade), transform var(--t-snap) var(--spring); }
+.cmp-field .ph { color: var(--ink-3); }
+.cmp-field .new { border-radius: 6px; animation: landed 900ms var(--ease-out); }
+@keyframes landed { 0% { background: color-mix(in oklab, var(--lumen) 28%, transparent); box-shadow: 0 0 18px color-mix(in oklab, var(--lumen) 35%, transparent); } 100% { background: transparent; box-shadow: none; } }
+.caret { display: inline-block; width: 2.5px; height: 1.1em; background: var(--lumen); vertical-align: -0.18em; margin-left: 2px; border-radius: 2px; animation: blink 1.1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.rm .caret { animation: none; }
+.cmp-tools { display: flex; align-items: center; gap: 8px; transition: opacity var(--t-fade), transform var(--t-snap) var(--spring); }
+.cmp-tools .sep { width: 1px; height: 30px; background: var(--edge); margin: 0 2px; }
+.moods { display: flex; gap: 4px; padding: 3px; border-radius: 18px; background: color-mix(in oklab, var(--ink) 5%, transparent); }
+.mood { position: relative; width: 46px; height: 46px; border-radius: 14px; font-size: 22px; display: grid; place-items: center; transition: transform var(--t-snap) var(--spring), background var(--t-fade); }
+.mood:hover { background: var(--glass-thick); transform: translateY(var(--lift)); }
+.mood[aria-pressed="true"] { background: var(--lens); box-shadow: inset 0 0 0 var(--edge-w) var(--edge), var(--shadow-2); }
+.mood[aria-pressed="true"]::after { content: ""; position: absolute; bottom: 3px; left: 50%; width: 16px; height: 3px; margin-left: -8px; border-radius: 2px; background: var(--lumen); }
+.speak-key { min-height: 56px; padding: 0 26px 0 22px; font-size: 18px; }
+.speak-key .aura { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.speak-key.fire .aura { animation: aura 700ms var(--ease-out); }
+@keyframes aura { 0% { box-shadow: 0 0 0 0 var(--lumen-glow); } 100% { box-shadow: 0 0 0 26px transparent; } }
+
+/* Speaking card: the sentence lifts out of the composer as a lit card. */
+.speak-card { position: absolute; inset: 0; border-radius: calc(var(--r-surface) - 2px); padding: 16px 18px 14px; color: var(--on-speak);
+  background: radial-gradient(120% 140% at 0% 0%, var(--speak-b), var(--speak-a) 60%); display: flex; flex-direction: column;
+  opacity: 0; transform: translateY(14px) scale(.985); pointer-events: none;
+  transition: opacity var(--t-fade) var(--ease-out), transform var(--t-gentle) var(--spring-gentle); }
+.composer.is-speaking .speak-card { opacity: 1; transform: none; pointer-events: auto; }
+.composer.is-speaking .cmp-field, .composer.is-speaking .cmp-tools { opacity: 0; transform: translateY(-8px); }
+.sc-top { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; }
+.sc-top .dot { width: 10px; height: 10px; border-radius: 50%; background: #5BF08F; box-shadow: 0 0 0 4px rgba(91,240,143,.25); }
+.levels { display: inline-flex; gap: 3px; align-items: center; height: 18px; margin-left: 4px; }
+.levels i { width: 3px; height: 100%; border-radius: 2px; background: rgba(255,255,255,.9); transform-origin: center; animation: lvl 900ms ease-in-out infinite; }
+.levels i:nth-child(2) { animation-delay: -.2s; } .levels i:nth-child(3) { animation-delay: -.45s; } .levels i:nth-child(4) { animation-delay: -.65s; } .levels i:nth-child(5) { animation-delay: -.1s; }
+@keyframes lvl { 0%,100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
+.rm .levels i { animation: none; transform: scaleY(.6); }
+.sc-text { font-size: 24px; line-height: 1.35; margin: 8px 0 12px; flex: 1; letter-spacing: -.01em; }
+.sc-text span { color: rgba(255,255,255,.80); transition: color var(--t-fade); border-radius: 4px; }
+.sc-text span.said { color: #fff; }
+.sc-text span.now { color: #fff; text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 6px; text-decoration-color: rgba(255,255,255,.85); }
+.sc-actions { display: flex; align-items: center; gap: 10px; }
+.btn-onlight { background: #fff; color: #1A3FB0; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.btn-onlight:hover { transform: translateY(var(--lift)); }
+.btn-ghostlight { background: rgba(255,255,255,.16); color: #fff; border: 1px solid rgba(255,255,255,.28); }
+.speak-card .f:focus-visible, .speak-card .s-focus { outline-color: #fff; box-shadow: 0 0 0 10px rgba(255,255,255,.25); }
+
+/* Switch */
+.switch { display: inline-flex; align-items: center; gap: 14px; min-height: 48px; padding: 0 8px 0 4px; border-radius: 16px; font-size: 17px; font-weight: 500; }
+.track { position: relative; width: 64px; height: 38px; border-radius: 999px; background: color-mix(in oklab, var(--ink) 16%, transparent); border: var(--edge-w) solid var(--edge);
+  transition: background var(--t-fade); flex-shrink: 0; }
+.track::before { content: "O"; position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 12px; font-weight: 700; color: var(--ink-2); }
+.knob { position: absolute; top: 3px; left: 3px; width: 30px; height: 30px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(16,23,38,.25), inset 0 -1px 0 rgba(16,23,38,.06);
+  transition: transform var(--t-snap) var(--spring), width var(--t-snap) var(--spring); }
+.switch[aria-checked="true"] .track { background: var(--lumen); }
+.switch[aria-checked="true"] .track::before { content: "I"; left: 15px; right: auto; color: var(--on-lumen); }
+.switch[aria-checked="true"] .knob { transform: translateX(26px); }
+.switch:active .knob, .switch.s-press .knob { width: 36px; }
+.switch[aria-checked="true"]:active .knob, .switch[aria-checked="true"].s-press .knob { transform: translateX(20px); }
+.switch .state { color: var(--ink-2); font-weight: 600; min-width: 2.2em; }
+.switch[disabled] { opacity: .55; cursor: not-allowed; }
+
+/* Segmented mode switch: a glass track and a lens that slides with a spring. */
+.seg { position: relative; display: flex; padding: 4px; border-radius: 18px; background: var(--glass); border: var(--edge-w) solid var(--edge);
+  box-shadow: inset 0 1px 2px rgba(16,23,38,.08); min-height: 52px; }
+.seg .lensbg { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 3); border-radius: 14px; background: var(--lens);
+  box-shadow: inset 0 1px 0 var(--edge-hi), 0 0 0 var(--edge-w) var(--edge), var(--shadow-2); transition: transform var(--t-gentle) var(--spring); }
+.seg button { position: relative; flex: 1; min-height: 44px; border-radius: 14px; font-size: 17px; font-weight: 500; color: var(--ink-2); display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: color var(--t-fade); }
+.seg button[aria-selected="true"] { color: var(--ink); font-weight: 650; }
+.seg button[aria-selected="true"]::after { content: ""; position: absolute; bottom: 7px; left: 50%; width: 18px; height: 3px; margin-left: -9px; border-radius: 2px; background: var(--lumen); }
+.seg button:hover:not([aria-selected="true"]), .seg button.s-hover { color: var(--ink); background: color-mix(in oklab, var(--ink) 5%, transparent); }
+
+.surface { border-radius: var(--r-surface); padding: 24px; }
+
+.row { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 10px 14px; border-radius: 18px; width: 100%; text-align: left; position: relative;
+  transition: background var(--t-fade), transform var(--t-snap) var(--spring), box-shadow var(--t-fade); }
+.row .t { font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .row .sub { font-size: 15px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.row .time { font-size: 14px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.row:hover, .row.s-hover { background: var(--glass-thick); box-shadow: var(--shadow-1); }
+.row:active, .row.s-press { transform: scale(.985); }
+.row[aria-current] { background: var(--lens); box-shadow: inset 0 0 0 var(--edge-w) var(--edge), var(--shadow-2); }
+.row[aria-current]::before { content: ""; position: absolute; left: 4px; top: 14px; bottom: 14px; width: 4px; border-radius: 4px; background: var(--lumen); }
+.row .lead { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--lumen-tint); color: var(--lumen-text); flex-shrink: 0; }
+
+.dialog { width: 440px; border-radius: 30px; padding: 26px; }
+.dialog h4 { font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
+.dialog p { font-size: 17px; color: var(--ink-2); margin-top: 8px; }
+.dialog .acts { display: flex; gap: 10px; justify-content: flex-end; margin-top: 22px; }
+.scrim { position: relative; border-radius: 24px; padding: 34px; display: grid; place-items: center; overflow: hidden; }
+.scrim::before { content: ""; position: absolute; inset: 0; background: rgba(10,15,28,.28); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.scrim > * { position: relative; }
+
+.toast { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 8px 8px 18px; border-radius: 999px; font-size: 17px; font-weight: 500; }
+.toast .ok { width: 30px; height: 30px; border-radius: 50%; background: var(--live); color: #fff; display: grid; place-items: center; }
+.toast .ok svg { width: 18px; height: 18px; stroke-width: 3; }
+.t-dark .toast .ok { color: #062611; }
+
+/* Dwell ring: an SVG rect with pathLength 100, drawn around the key. */
+.dw { position: relative; }
+.dw .ringsvg { position: absolute; inset: -7px; width: calc(100% + 14px); height: calc(100% + 14px); pointer-events: none; overflow: visible; }
+.dw .ringsvg rect { fill: none; stroke-width: 5; stroke-linecap: round; stroke: url(#dwellGrad); stroke-dasharray: 100; stroke-dashoffset: 100; }
+.dw .ringsvg rect.trackline { stroke: color-mix(in oklab, var(--lumen) 16%, transparent); stroke-dashoffset: 0; }
+.dw.dwelling { transform: translateY(var(--lift)) scale(var(--swell)); background: var(--lens); box-shadow: inset 0 1px 0 var(--edge-hi), 0 0 30px -4px var(--lumen-glow), var(--shadow-2); z-index: 3; }
+.dw.chosen { animation: chosen 520ms var(--ease-out); }
+@keyframes chosen { 0% { box-shadow: 0 0 0 0 var(--lumen-glow), var(--shadow-2); background: var(--lens); } 40% { box-shadow: 0 0 0 14px transparent, 0 0 40px 6px var(--lumen-glow); } 100% { box-shadow: var(--shadow-1); } }
+
+/* ===================================================================
+   DOCUMENT LAYOUT (the mock page itself)
+   =================================================================== */
+.doc-bg { background-color: #EEF2F9; background-image: radial-gradient(60% 40% at 0% 0%, rgba(132,168,255,.40), transparent 70%), radial-gradient(50% 30% at 100% 6%, rgba(186,160,255,.28), transparent 70%), radial-gradient(60% 40% at 50% 100%, rgba(255,196,164,.24), transparent 70%); background-attachment: fixed; }
+.rt .doc-bg, .hc .doc-bg { background-image: none; }
+.page { max-width: 1376px; margin: 0 auto; padding: 0 32px; }
+.bar-top { position: sticky; top: 0; z-index: 50; padding: 10px 0; }
+.bar-top .in { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; padding: 8px 10px 8px 18px; border-radius: 22px; }
+.bar-top .lbl { font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.mini { display: inline-flex; gap: 2px; padding: 3px; border-radius: 14px; background: color-mix(in oklab, var(--ink) 6%, transparent); }
+.mini button { min-height: 40px; padding: 0 14px; border-radius: 11px; font-size: 15px; font-weight: 550; color: var(--ink-2); }
+.mini button[aria-pressed="true"] { background: var(--lens); color: var(--ink); box-shadow: var(--shadow-1); }
+
+header.hero { padding: 40px 0 8px; display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 48px; align-items: end; }
+.eyebrow { font-size: 15px; font-weight: 600; color: var(--lumen-text); }
+h1 { font-size: 64px; line-height: 1.02; font-weight: 700; letter-spacing: -.035em; margin-top: 10px; }
+.thesis { font-size: 20px; line-height: 1.55; color: var(--ink-2); margin-top: 18px; max-width: 64ch; }
+.serves { margin-top: 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 28px; max-width: 900px; }
+.serves li { list-style: none; font-size: 16px; color: var(--ink-2); padding-left: 22px; position: relative; }
+.serves li::before { content: ""; position: absolute; left: 2px; top: .55em; width: 9px; height: 9px; border-radius: 50%; background: var(--lumen); box-shadow: 0 0 10px var(--lumen-glow); }
+.serves b { color: var(--ink); font-weight: 600; }
+.brand-card { border-radius: 32px; padding: 28px; display: flex; flex-direction: column; gap: 18px; align-items: flex-start; }
+.keycap { width: 96px; height: 96px; border-radius: 28px; display: grid; place-items: center; position: relative;
+  background: linear-gradient(160deg, rgba(255,255,255,.95), rgba(225,233,255,.70)); border: 1px solid rgba(255,255,255,.9);
+  box-shadow: inset 0 -6px 0 rgba(31,79,216,.10), inset 0 2px 0 #fff, 0 16px 34px -10px rgba(31,79,216,.45), 0 0 0 1px rgba(16,23,38,.06); }
+.keycap::before { content: ""; position: absolute; inset: 9px 9px 14px; border-radius: 20px; background: linear-gradient(180deg, #fff, #F1F5FF); box-shadow: inset 0 1px 2px rgba(16,23,38,.08); }
+.keycap span { position: relative; font-weight: 750; font-size: 30px; letter-spacing: -.03em; color: #1F4FD8; font-variation-settings: "opsz" 32; }
+.wordmark { font-size: 40px; font-weight: 700; letter-spacing: -.035em; }
+.wordmark b { color: var(--lumen-text); font-weight: 700; }
+.wordmark i { font-style: normal; color: color-mix(in oklab, var(--lumen) 38%, #aab4c8); }
+.brand-card p { font-size: 15px; color: var(--ink-2); }
+
+section.sec { padding-top: 64px; }
+.sec > h2 { font-size: 36px; font-weight: 700; letter-spacing: -.025em; }
+.sec > p.intro { font-size: 17px; color: var(--ink-2); margin-top: 8px; max-width: 76ch; }
+h3.sub { font-size: 20px; font-weight: 650; letter-spacing: -.01em; margin: 28px 0 12px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+.card { border-radius: var(--r-surface); padding: 24px; }
+.card h4 { font-size: 18px; font-weight: 650; letter-spacing: -.01em; }
+.card .note { font-size: 15px; color: var(--ink-2); margin-top: 4px; }
+.mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; }
+
+/* Palette */
+.pal { border-radius: 30px; padding: 24px; }
+.pal-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 16px; }
+.pal-head h4 { font-size: 18px; font-weight: 650; }
+.pal-head span { font-size: 14px; color: var(--ink-2); }
+.sw-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.sw { border-radius: 18px; overflow: hidden; border: var(--edge-w) solid var(--edge); background: var(--glass-thick); }
+.sw .chipc { height: 64px; position: relative; }
+.sw .meta { padding: 8px 12px 10px; }
+.sw .meta b { display: block; font-size: 14px; font-weight: 650; }
+.sw .meta span { font-size: 13px; color: var(--ink-2); }
+.checker { background-image: linear-gradient(45deg, rgba(16,23,38,.18) 25%, transparent 25%, transparent 75%, rgba(16,23,38,.18) 75%), linear-gradient(45deg, rgba(16,23,38,.18) 25%, transparent 25%, transparent 75%, rgba(16,23,38,.18) 75%); background-size: 16px 16px; background-position: 0 0, 8px 8px; }
+
+table.cr { width: 100%; border-collapse: collapse; font-size: 15px; }
+table.cr th { text-align: left; font-size: 14px; color: var(--ink-2); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--edge); }
+table.cr td { padding: 9px 10px; border-bottom: 1px solid var(--edge); vertical-align: middle; }
+table.cr td.r { font-variant-numeric: tabular-nums; font-weight: 650; text-align: right; white-space: nowrap; }
+.pass { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: color-mix(in oklab, var(--live) 16%, transparent); color: #0E6B33; margin-left: 6px; }
+.t-dark .pass { color: #7CF0A6; }
+.pair { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 30px; border-radius: 8px; font-weight: 700; font-size: 15px; margin-right: 10px; vertical-align: middle; border: 1px solid var(--edge); }
+
+/* Type */
+.type-row { display: grid; grid-template-columns: 180px 1fr 160px; gap: 18px; align-items: baseline; padding: 12px 0; border-bottom: 1px solid var(--edge); }
+.type-row .role { font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.type-row .spec-s { font-size: 13px; color: var(--ink-3); text-align: right; }
+.radius-demo { display: flex; gap: 18px; align-items: flex-end; flex-wrap: wrap; }
+.radius-demo div { display: grid; place-items: center; text-align: center; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.radius-demo .shape { background: var(--glass-thick); border: var(--edge-w) solid var(--edge); box-shadow: inset 0 1px 0 var(--edge-hi), var(--shadow-1); margin-bottom: 8px; }
+.space-demo { display: flex; flex-direction: column; gap: 8px; }
+.space-demo div { display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--ink-2); }
+.space-demo i { height: 14px; border-radius: 4px; background: linear-gradient(90deg, var(--lumen), var(--aurora)); display: block; }
+
+.layers { position: relative; height: 300px; border-radius: 28px; overflow: hidden; padding: 26px; }
+.layers .blob { position: absolute; border-radius: 50%; filter: blur(2px); }
+.layer-card { position: absolute; border-radius: 22px; padding: 14px 16px; font-size: 15px; }
+.layer-card b { display: block; font-size: 16px; }
+.layer-card span { color: var(--ink-2); font-size: 14px; }
+
+.motion-table td:first-child { font-weight: 600; }
+.motion-demo { display: flex; align-items: center; gap: 16px; margin-top: 14px; }
+.lane { position: relative; flex: 1; height: 56px; border-radius: 18px; background: color-mix(in oklab, var(--ink) 5%, transparent); }
+.lane .puck { position: absolute; top: 6px; left: 6px; width: 44px; height: 44px; border-radius: 14px; background: var(--lens); box-shadow: var(--shadow-2); transition: transform var(--t-gentle) var(--spring); }
+.lane.go .puck { transform: translateX(calc(var(--w, 300px) - 56px)); }
+
+/* Primitive gallery */
+.prim { border-radius: var(--r-surface); padding: 22px 22px 18px; }
+.prim h4 { font-size: 18px; font-weight: 650; }
+.prim .note { font-size: 15px; color: var(--ink-2); margin-top: 2px; }
+.states { display: flex; flex-wrap: wrap; gap: 18px 16px; margin-top: 16px; align-items: flex-end; }
+.state { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.state > small { font-size: 13px; font-weight: 600; color: var(--ink-3); }
+.prim-field { padding: 18px; border-radius: 22px; margin-top: 14px; }
+
+/* Signature interactions */
+.stage { border-radius: 30px; padding: 26px; position: relative; overflow: hidden; }
+.frames { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 16px; }
+.frame { border-radius: 20px; padding: 16px; min-height: 150px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.frame small { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.gaze-dot { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; pointer-events: none; z-index: 5;
+  background: radial-gradient(circle, rgba(255,255,255,.55), rgba(255,255,255,.12) 60%, transparent 70%); border: 2px solid rgba(31,79,216,.45);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.7); opacity: 0; transition: opacity var(--t-fade); }
+.stage:hover .gaze-dot { opacity: 1; }
+.keys-big { display: flex; gap: 16px; flex-wrap: wrap; }
+.keys-big .tile { min-height: 76px; padding: 0 30px; font-size: 22px; font-weight: 600; border-radius: 24px; }
+.status-line { margin-top: 18px; font-size: 17px; color: var(--ink-2); min-height: 26px; }
+.status-line b { color: var(--ink); }
+.ctl { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-top: 18px; }
+.ctl .lbl { font-size: 15px; font-weight: 600; color: var(--ink-2); }
+.switch-key { width: 120px; height: 120px; border-radius: 50%; font-size: 18px; font-weight: 700; color: var(--on-lumen);
+  background: radial-gradient(circle at 35% 30%, var(--lumen-top), var(--lumen)); box-shadow: inset 0 2px 0 rgba(255,255,255,.35), 0 18px 34px -10px var(--lumen-glow), 0 0 0 8px color-mix(in oklab, var(--lumen) 12%, transparent);
+  transition: transform var(--t-snap) var(--spring); }
+.switch-key:active { transform: scale(.94); }
+
+/* Screens */
+.screen-wrap { display: grid; grid-template-columns: 740px minmax(0,1fr); gap: 36px; align-items: start; margin-top: 22px; }
+.side h4 { font-size: 18px; font-weight: 650; margin-bottom: 6px; }
+.side ul { padding-left: 20px; color: var(--ink-2); font-size: 16px; }
+.side li + li { margin-top: 6px; }
+.side .card + .card { margin-top: 16px; }
+.win { width: 740px; height: 940px; border-radius: var(--r-window); overflow: hidden; position: relative; display: flex; flex-direction: column;
+  box-shadow: 0 40px 80px -30px rgba(16,23,38,.45), 0 0 0 1px rgba(16,23,38,.10); }
+.t-dark.win { box-shadow: 0 40px 80px -30px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.10); }
+.win.wide { width: 1376px; height: 1032px; zoom: calc(1312 / 1376); }
+.hdr { height: 72px; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 86px; position: relative; z-index: 4;
+  background: var(--glass); border-bottom: var(--edge-w) solid var(--edge); -webkit-backdrop-filter: blur(var(--blur)) saturate(var(--sat)); backdrop-filter: blur(var(--blur)) saturate(var(--sat)); }
+.lights { position: absolute; left: 20px; top: 50%; transform: translateY(-50%); display: flex; gap: 8px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; display: block; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.2); }
+.spacebtn { display: inline-flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 14px 0 8px; border-radius: 18px; font-size: 17px; font-weight: 650; max-width: 220px; }
+.avatar { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; font-size: 15px; font-weight: 700; color: #fff; background: linear-gradient(150deg, #5A8BFF, #1F4FD8); box-shadow: inset 0 1px 0 rgba(255,255,255,.4); }
+.hdr .seg { flex: 1; max-width: 420px; margin: 0 auto; }
+.body-talk { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px 18px 12px; }
+.lab { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 6px; font-size: 15px; font-weight: 650; color: var(--ink-2); }
+.lab .n { color: var(--ink-3); font-weight: 550; }
+.lab .linkbtn { margin-left: auto; min-height: 44px; padding: 0 16px; border-radius: 999px; font-size: 16px; font-weight: 600; color: var(--lumen-text); }
+.lab .linkbtn:hover { background: var(--lumen-tint); }
+.writing { display: inline-flex; align-items: center; gap: 6px; color: var(--lumen-text); font-weight: 600; font-size: 14px; }
+.writing svg { width: 16px; height: 16px; animation: shimmer 1.6s ease-in-out infinite; }
+@keyframes shimmer { 50% { opacity: .35; } }
+.msgs { border-radius: 24px; overflow: hidden; }
+.msg { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 6px 6px 6px 18px; text-align: left; position: relative; transition: background var(--t-fade); }
+.msg + .msg { border-top: 1px solid var(--edge); }
+.msg .tx { flex: 1; font-size: 18px; line-height: 1.35; }
+.msg .tm { font-size: 14px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.msg .sp { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; color: var(--ink-2); }
+.msg:hover { background: color-mix(in oklab, var(--lens) 70%, transparent); }
+.msg:hover .sp { color: var(--lumen-text); }
+.msg.fresh { animation: fresh 1.4s var(--ease-out); }
+@keyframes fresh { 0% { background: color-mix(in oklab, var(--lumen) 16%, transparent); } 100% { background: transparent; } }
+.chips { display: flex; gap: 8px; flex-wrap: nowrap; overflow: hidden; }
+.stripes { display: flex; flex-direction: column; gap: 8px; }
+.stripe { display: flex; align-items: center; gap: 7px; overflow: hidden; transition: opacity var(--t-fade), max-height var(--t-snap) var(--ease-out); max-height: 60px; }
+.stripe.gone { opacity: 0; max-height: 0; margin-top: -8px; }
+.mark { width: 26px; height: 52px; flex-shrink: 0; display: grid; place-items: center; }
+.mark svg { width: 19px; height: 19px; }
+.mark.history { color: var(--teal); } .mark.model { color: var(--ink-3); } .mark.phrase { color: var(--lumen-text); } .mark.phrase svg { fill: currentColor; }
+.mark.code b { font-size: 12px; font-weight: 750; background: var(--lumen); color: var(--on-lumen); border-radius: 6px; padding: 2px 6px; }
+.words { display: flex; gap: 8px; flex-wrap: wrap; max-height: 124px; overflow: hidden; }
+.hints { font-size: 14px; color: var(--ink-3); padding: 0 8px; }
+.hints kbd { font: inherit; font-weight: 650; color: var(--ink-2); }
+.spacer { flex: 1; }
+
+/* Notes screen */
+.notes-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 340px minmax(0,1fr); gap: 0; }
+.list-col { padding: 18px 14px 18px 18px; display: flex; flex-direction: column; gap: 12px; border-right: var(--edge-w) solid var(--edge); background: color-mix(in oklab, var(--glass) 60%, transparent); }
+.list-col .head { display: flex; align-items: center; gap: 10px; padding: 0 4px; }
+.list-col h2 { font-size: 22px; font-weight: 700; letter-spacing: -.015em; }
+.list-col ul { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.doc-col { position: relative; overflow: hidden; }
+.notedoc { max-width: 720px; margin: 0 auto; padding: 56px 40px 140px; }
+.notedoc .title { font-family: var(--font-note); font-weight: 600; font-size: 42px; line-height: 1.15; letter-spacing: -.015em; }
+.notedoc .meta { font-size: 14px; color: var(--ink-3); margin: 10px 0 26px; }
+.notedoc .bd { font-size: 20px; line-height: 1.65; color: var(--ink); }
+.notedoc .bd h5 { font-family: var(--font-note); font-weight: 600; font-size: 27px; margin: 26px 0 6px; letter-spacing: -.01em; }
+.notedoc .bd ul { list-style: none; padding: 0; }
+.notedoc .bd li { position: relative; padding-left: 30px; }
+.notedoc .bd li.b::before { content: ""; position: absolute; left: 10px; top: .7em; width: 7px; height: 7px; border-radius: 50%; background: var(--lumen); box-shadow: 0 0 8px var(--lumen-glow); }
+.notedoc .bd li.task::before { content: ""; position: absolute; left: 0; top: .38em; width: 20px; height: 20px; border-radius: 7px; border: 2px solid color-mix(in oklab, var(--lumen) 70%, transparent); }
+.notedoc .bd li.done { color: var(--ink-3); text-decoration: line-through; }
+.notedoc .bd li.done::before { background: var(--lumen) url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3.5"><path d="M5 12l5 5 9-10"/></svg>') center/13px no-repeat; border-color: var(--lumen); }
+.notedoc .bd blockquote { border-left: 3px solid color-mix(in oklab, var(--lumen) 40%, transparent); padding-left: 18px; color: var(--ink-2); margin-top: 14px; }
+.notedoc .bd .reading { background: color-mix(in oklab, var(--lumen) 14%, transparent); box-shadow: -10px 0 0 color-mix(in oklab, var(--lumen) 14%, transparent), 10px 0 0 color-mix(in oklab, var(--lumen) 14%, transparent); border-radius: 6px; }
+.readbar { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; gap: 6px; padding: 7px; border-radius: 999px; white-space: nowrap; }
+.rb { display: inline-flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 20px; border-radius: 999px; font-size: 17px; font-weight: 600; color: var(--ink); }
+.rb:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); }
+.rb kbd { font: 600 13px var(--font); color: var(--ink-3); background: color-mix(in oklab, var(--ink) 6%, transparent); border-radius: 6px; padding: 2px 6px; }
+.rb.icon { width: 52px; padding: 0; justify-content: center; }
+
+/* Flight clones for the Speak and accept interactions. */
+.flyer { position: fixed; z-index: 100; pointer-events: none; margin: 0; }
+</style>
+</head>
+<body class="doc-bg">
+
+<!-- Icons -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="dwellGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1F4FD8"/><stop offset=".55" stop-color="#3FB8FF"/><stop offset="1" stop-color="#7B6CFF"/></linearGradient>
+  </defs>
+  <symbol id="i-vol" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></symbol>
+  <symbol id="i-delw" viewBox="0 0 24 24"><path d="M21 5H9l-7 7 7 7h12z"/><path d="m12 9 6 6M18 9l-6 6"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-head" viewBox="0 0 24 24"><path d="M3 14v-2a9 9 0 0 1 18 0v2"/><path d="M21 15a2 2 0 0 1-2 2h-1a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3zM3 15a2 2 0 0 0 2 2h1a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1H3z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.8" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-hist" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></symbol>
+  <symbol id="i-lines" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-audio" viewBox="0 0 24 24"><path d="M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+</svg>
+
+<div class="page">
+  <div class="bar-top">
+    <div class="in glass-float cs" role="toolbar" aria-label="Preview settings">
+      <span class="lbl">Material</span>
+      <div class="mini" data-group="material">
+        <button aria-pressed="true" data-v="glass">Glass</button>
+        <button aria-pressed="false" data-v="rt">Reduce transparency</button>
+        <button aria-pressed="false" data-v="hc">Increase contrast</button>
+      </div>
+      <span class="lbl">Motion</span>
+      <div class="mini" data-group="motion">
+        <button aria-pressed="true" data-v="full">Full</button>
+        <button aria-pressed="false" data-v="rm">Reduce motion</button>
+      </div>
+      <span class="spacer"></span>
+      <span class="lbl" style="font-weight:500">The page starts from your OS settings.</span>
+    </div>
+  </div>
+
+  <!-- ============================== HEADER ============================== -->
+  <header class="hero">
+    <div>
+      <div class="eyebrow">Mock · Design system · Direction B · 2026-10-13</div>
+      <h1>Light &amp; Glass</h1>
+      <p class="thesis">September becomes a calm field of light. The words sit on it, and the controls float above it as clear, rounded glass. Every control answers the finger, the switch, or the eye with depth and light: it rises toward the user, fills with light while the user dwells on it, and sinks when it is chosen. The spoken sentence is the brightest thing on the screen. The layout and the place of every control stay exactly where they are today.</p>
+      <ul class="serves">
+        <li><b>Gaze and switch users see progress.</b> A dwell ring fills around the key, so the user knows how long to hold the gaze.</li>
+        <li><b>Nothing moves.</b> The header, the history, the rows, the composer, and Speak keep their places, so motor memory still works.</li>
+        <li><b>The room can read it.</b> Talk text is 18 to 24px, and the sentence that plays is a lit card that a partner can read from across the room.</li>
+        <li><b>Glass never costs contrast.</b> Text sits only on thick glass over the field of September. Reduce transparency and Increase contrast swap in solids.</li>
+      </ul>
+    </div>
+    <div class="brand-card glass-thick cs">
+      <div style="display:flex;gap:18px;align-items:center">
+        <div class="keycap cs"><span>Sep</span></div>
+        <div class="wordmark"><b>Sep</b><i>tember</i></div>
+      </div>
+      <p>The keycap becomes a glass key seen from above, with a lit inset face. The ghost letters of the wordmark still show autocomplete. Inter 750 replaces Lexend, so the brand and the UI share one family.</p>
+    </div>
+  </header>
+
+  <!-- ============================== TOKENS ============================== -->
+  <section class="sec" id="tokens">
+    <h2>Tokens</h2>
+    <p class="intro">A light and a dark set. Every colour has one role. The accent changes from indigo to Lumen, a clearer blue that stays legible when it glows.</p>
+
+    <h3 class="sub">Colour</h3>
+    <div class="grid2">
+      <div class="pal field t-light cs">
+        <div class="pal-head"><h4>Light</h4><span>Field #EEF2F9 with soft sky, lilac, and dawn light</span></div>
+        <div class="sw-grid">
+          <div class="sw"><div class="chipc field"></div><div class="meta"><b>Field</b><span>#EEF2F9 + glows</span></div></div>
+          <div class="sw"><div class="chipc checker"><div style="position:absolute;inset:0;background:rgba(255,255,255,.62)"></div></div><div class="meta"><b>Glass</b><span>white 62% · blur 22</span></div></div>
+          <div class="sw"><div class="chipc checker"><div style="position:absolute;inset:0;background:rgba(255,255,255,.84)"></div></div><div class="meta"><b>Glass thick</b><span>white 84% · text</span></div></div>
+          <div class="sw"><div class="chipc" style="background:#fff"></div><div class="meta"><b>Lens</b><span>#FFFFFF · selected</span></div></div>
+          <div class="sw"><div class="chipc" style="background:#101726"></div><div class="meta"><b>Ink</b><span>#101726</span></div></div>
+          <div class="sw"><div class="chipc" style="background:#46506A"></div><div class="meta"><b>Ink 2</b><span>#46506A</span></div></div>
+          <div class="sw"><div class="chipc" style="background:#566178"></div><div class="meta"><b>Ink 3</b><span>#566178 · times</span></div></div>
+          <div class="sw"><div class="chipc" style="background:linear-gradient(180deg,#3563E9,#1F4FD8)"></div><div class="meta"><b>Lumen</b><span>#1F4FD8 · top #3563E9</span></div></div>
+          <div class="sw"><div class="chipc" style="background:#0B6F6B"></div><div class="meta"><b>Teal</b><span>#0B6F6B · said before</span></div></div>
+          <div class="sw"><div class="chipc" style="background:#16A34A"></div><div class="meta"><b>Live</b><span>#16A34A · dot + word</span></div></div>
+          <div class="sw"><div class="chipc" style="background:#C42B1C"></div><div class="meta"><b>Danger</b><span>#C42B1C</span></div></div>
+          <div class="sw"><div class="chipc" style="background:#fff;display:grid;place-items:center"><span style="width:34px;height:22px;border-radius:8px;outline:3px solid #1A4BD6;outline-offset:3px"></span></div><div class="meta"><b>Ring</b><span>#1A4BD6 · 3px + 3px gap</span></div></div>
+        </div>
+      </div>
+      <div class="pal field t-dark cs">
+        <div class="pal-head"><h4>Dark</h4><span>Field #0A0F1C with deep blue and violet light</span></div>
+        <div class="sw-grid">
+          <div class="sw"><div class="chipc field"></div><div class="meta"><b>Field</b><span>#0A0F1C + glows</span></div></div>
+          <div class="sw"><div class="chipc checker"><div style="position:absolute;inset:0;background:rgba(38,46,68,.55)"></div></div><div class="meta"><b>Glass</b><span>#262E44 55%</span></div></div>
+          <div class="sw"><div class="chipc checker"><div style="position:absolute;inset:0;background:rgba(26,32,50,.86)"></div></div><div class="meta"><b>Glass thick</b><span>#1A2032 86%</span></div></div>
+          <div class="sw"><div class="chipc" style="background:#2B3450"></div><div class="meta"><b>Lens</b><span>#2B3450</span></div></div>
+          <div class="sw"><div class="chipc" style="background:#F2F5FB"></div><div class="meta"><b>Ink</b><span>#F2F5FB</span></div></div>
+          <div class="sw"><div class="chipc" style="background:#BAC3D6"></div><div class="meta"><b>Ink 2</b><span>#BAC3D6</span></div></div>
+          <div class="sw"><div class="chipc" style="background:#A1ABC2"></div><div class="meta"><b>Ink 3</b><span>#A1ABC2</span></div></div>
+          <div class="sw"><div class="chipc" style="background:linear-gradient(180deg,#A9C2FF,#8EAEFF)"></div><div class="meta"><b>Lumen</b><span>#8EAEFF · ink text</span></div></div>
+          <div class="sw"><div class="chipc" style="background:#5FD4CB"></div><div class="meta"><b>Teal</b><span>#5FD4CB</span></div></div>
+          <div class="sw"><div class="chipc" style="background:#4ADE80"></div><div class="meta"><b>Live</b><span>#4ADE80</span></div></div>
+          <div class="sw"><div class="chipc" style="background:#FF8A80"></div><div class="meta"><b>Danger</b><span>#FF8A80</span></div></div>
+          <div class="sw"><div class="chipc" style="background:#0A0F1C;display:grid;place-items:center"><span style="width:34px;height:22px;border-radius:8px;outline:3px solid #A8C0FF;outline-offset:3px"></span></div><div class="meta"><b>Ring</b><span>#A8C0FF</span></div></div>
+        </div>
+      </div>
+    </div>
+
+    <h3 class="sub">Contrast of the Main Pairs</h3>
+    <div class="grid2">
+      <div class="card glass-thick cs">
+        <p class="note" style="margin:0 0 10px">Each glass is composited over its worst backdrop. For glass inside the panel, that is the darkest pixel of the light field, #D3DCF0. For a floating bar over the note text, it is black.</p>
+        <table class="cr">
+          <thead><tr><th>Light pair</th><th>Backdrop</th><th style="text-align:right">Ratio</th></tr></thead>
+          <tbody>
+            <tr><td><span class="pair" style="background:#F8F9FD;color:#101726">Aa</span>Ink on glass thick</td><td>worst field</td><td class="r">17.0:1<span class="pass">AAA</span></td></tr>
+            <tr><td><span class="pair" style="background:#EEF2F9;color:#46506A">Aa</span>Ink 2 on glass</td><td>worst field</td><td class="r">7.2:1<span class="pass">AAA</span></td></tr>
+            <tr><td><span class="pair" style="background:#EEF2F9;color:#566178">Aa</span>Ink 3 on glass</td><td>worst field</td><td class="r">5.5:1<span class="pass">AA</span></td></tr>
+            <tr><td><span class="pair" style="background:#EEF2F9;color:#1F4FD8">Aa</span>Lumen text on glass</td><td>worst field</td><td class="r">5.9:1<span class="pass">AA</span></td></tr>
+            <tr><td><span class="pair" style="background:#1F4FD8;color:#fff">Aa</span>White on Lumen</td><td>solid (top 5.1)</td><td class="r">6.6:1<span class="pass">AA</span></td></tr>
+            <tr><td><span class="pair" style="background:#1F4FD8;color:#D2DCF7">Aa</span>Unsaid words, 24px</td><td>speaking card</td><td class="r">4.8:1<span class="pass">AA</span></td></tr>
+            <tr><td><span class="pair" style="background:#D7E5EB;color:#0B6F6B">Aa</span>Teal on teal tile</td><td>worst field</td><td class="r">4.7:1<span class="pass">AA</span></td></tr>
+            <tr><td><span class="pair" style="background:#E1E2E5;color:#101726">Aa</span>Ink on floating bar</td><td>black</td><td class="r">13.8:1<span class="pass">AAA</span></td></tr>
+            <tr><td><span class="pair" style="background:#C42B1C;color:#fff">Aa</span>White on Danger</td><td>solid</td><td class="r">5.7:1<span class="pass">AA</span></td></tr>
+            <tr><td><span class="pair" style="background:#D3DCF0;color:#1A4BD6">■</span>Ring vs field</td><td>worst field</td><td class="r">5.1:1<span class="pass">UI 3:1</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card glass-thick cs t-dark field" style="background-color:#0F1526">
+        <p class="note" style="margin:0 0 10px">For dark glass, the worst backdrop is the brightest glow of the dark field, #22305A. For a floating bar, it is white.</p>
+        <table class="cr">
+          <thead><tr><th>Dark pair</th><th>Backdrop</th><th style="text-align:right">Ratio</th></tr></thead>
+          <tbody>
+            <tr><td><span class="pair" style="background:#1B2238;color:#F2F5FB">Aa</span>Ink on glass thick</td><td>worst glow</td><td class="r">14.4:1<span class="pass">AAA</span></td></tr>
+            <tr><td><span class="pair" style="background:#242F4C;color:#BAC3D6">Aa</span>Ink 2 on glass</td><td>worst glow</td><td class="r">7.5:1<span class="pass">AAA</span></td></tr>
+            <tr><td><span class="pair" style="background:#242F4C;color:#A1ABC2">Aa</span>Ink 3 on glass</td><td>worst glow</td><td class="r">5.8:1<span class="pass">AA</span></td></tr>
+            <tr><td><span class="pair" style="background:#242F4C;color:#93B2FF">Aa</span>Lumen text on glass</td><td>worst glow</td><td class="r">6.3:1<span class="pass">AA</span></td></tr>
+            <tr><td><span class="pair" style="background:#8EAEFF;color:#0A1430">Aa</span>Ink on Lumen</td><td>solid</td><td class="r">8.4:1<span class="pass">AAA</span></td></tr>
+            <tr><td><span class="pair" style="background:#2A55DB;color:#fff">Aa</span>White on speaking card</td><td>solid</td><td class="r">5.6:1<span class="pass">AA</span></td></tr>
+            <tr><td><span class="pair" style="background:#242F4C;color:#5FD4CB">Aa</span>Teal on glass</td><td>worst glow</td><td class="r">7.4:1<span class="pass">AAA</span></td></tr>
+            <tr><td><span class="pair" style="background:#303648;color:#F2F5FB">Aa</span>Ink on floating bar</td><td>white</td><td class="r">11.0:1<span class="pass">AAA</span></td></tr>
+            <tr><td><span class="pair" style="background:#FF8A80;color:#2A0A08">Aa</span>Ink on Danger</td><td>solid</td><td class="r">8.0:1<span class="pass">AAA</span></td></tr>
+            <tr><td><span class="pair" style="background:#22305A;color:#A8C0FF">■</span>Ring vs field</td><td>worst glow</td><td class="r">7.1:1<span class="pass">UI 3:1</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="grid2" style="margin-top:20px">
+      <div class="card glass-thick cs">
+        <h3 class="sub" style="margin-top:0">Type</h3>
+        <p class="note" style="margin-bottom:8px">Inter, with optical sizes from 14 to 32. Inter is close to SF Pro in shape and spacing, and SF Pro has no web licence. One font loads the same on the Mac app, the iPad, and the web, so the screen looks the same on each. The <code class="mono">cv05</code> and <code class="mono">cv08</code> features give <b>Il1</b> three different shapes. Fraunces stays for note headings only.</p>
+        <div class="type-row"><span class="role">Display</span><span style="font-size:36px;font-weight:700;letter-spacing:-.025em;line-height:1.1">Said today</span><span class="spec-s">36 / 700 / -2.5%</span></div>
+        <div class="type-row"><span class="role">Spoken sentence</span><span style="font-size:24px;letter-spacing:-.01em">Can we move it to Thursday?</span><span class="spec-s">24 / 400 · composer, card</span></div>
+        <div class="type-row"><span class="role">Word tile</span><span style="font-size:18px;font-weight:500">appointment</span><span class="spec-s">18 / 500 · next word 19</span></div>
+        <div class="type-row"><span class="role">Message</span><span style="font-size:18px">The new dose makes me tired.</span><span class="spec-s">18 / 400</span></div>
+        <div class="type-row"><span class="role">Body &amp; controls</span><span style="font-size:17px;font-weight:600">Speak · New note · Present</span><span class="spec-s">17 / 500-600</span></div>
+        <div class="type-row"><span class="role">Secondary</span><span style="font-size:15px;color:var(--ink-2)">Ask about the new dose</span><span class="spec-s">15 / 400 · row detail</span></div>
+        <div class="type-row"><span class="role">Label</span><span style="font-size:14px;font-weight:650;color:var(--ink-2)">Suggestions · 10:36</span><span class="spec-s">14 / 600 · never caps</span></div>
+        <div class="type-row" style="border:0"><span class="role">Note title</span><span style="font-family:var(--font-note);font-size:34px;font-weight:600">Questions for Dr Patel</span><span class="spec-s">Fraunces 34-42 / 600</span></div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:20px">
+        <div class="card glass-thick cs">
+          <h3 class="sub" style="margin-top:0">Radius</h3>
+          <p class="note" style="margin-bottom:14px">Continuous corners through <code class="mono">corner-shape: superellipse(1.6)</code>, with a normal radius where the browser has none. The radius grows with the size of the thing.</p>
+          <div class="radius-demo">
+            <div><span class="shape cs" style="width:52px;height:52px;border-radius:16px"></span>Control 16</div>
+            <div><span class="shape cs" style="width:84px;height:52px;border-radius:18px"></span>Tile 18</div>
+            <div><span class="shape cs" style="width:120px;height:80px;border-radius:28px"></span>Surface 28</div>
+            <div><span class="shape cs" style="width:120px;height:80px;border-radius:34px"></span>Window 34</div>
+            <div><span class="shape" style="width:110px;height:52px;border-radius:999px"></span>Capsule</div>
+          </div>
+        </div>
+        <div class="card glass-thick cs">
+          <h3 class="sub" style="margin-top:0">Spacing and Targets</h3>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px">
+            <div class="space-demo">
+              <div><i style="width:4px"></i>4</div><div><i style="width:8px"></i>8 · gap in a row</div><div><i style="width:12px"></i>12 · gap in the stack</div>
+              <div><i style="width:16px"></i>16</div><div><i style="width:24px"></i>24 · card padding</div><div><i style="width:32px"></i>32</div><div><i style="width:48px"></i>48 · section</div>
+            </div>
+            <ul style="font-size:15px;color:var(--ink-2);padding-left:18px;display:flex;flex-direction:column;gap:6px">
+              <li>The smallest target is 44 points. Most targets are 48 to 52.</li>
+              <li>Word tiles are 52 tall. Next-word tiles are 56.</li>
+              <li>Speak is 56 tall and the widest key in its row.</li>
+              <li>Adjacent tiles keep an 8 point gap, so a tremor does not hit two tiles.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid2" style="margin-top:20px">
+      <div class="card glass-thick cs">
+        <h3 class="sub" style="margin-top:0">Elevation and Material</h3>
+        <div class="layers field cs">
+          <div class="blob" style="width:220px;height:220px;left:-40px;top:-60px;background:radial-gradient(circle,#8FB0FF,transparent 70%)"></div>
+          <div class="blob" style="width:240px;height:240px;right:-50px;bottom:-80px;background:radial-gradient(circle,#FFC6A8,transparent 70%)"></div>
+          <div class="layer-card glass cs" style="left:26px;top:26px;width:250px"><b>Glass</b><span>Controls. White 62%, blur 22, saturate 180%. Shadow 1.</span></div>
+          <div class="layer-card glass-thick cs" style="left:120px;top:110px;width:270px"><b>Glass thick</b><span>Every surface that holds text. White 84%. Shadow 1.</span></div>
+          <div class="layer-card cs" style="left:250px;top:186px;width:220px;background:var(--lens);box-shadow:var(--shadow-2)"><b>Lens</b><span>Selected or raised. Solid. Shadow 2.</span></div>
+          <div class="layer-card glass-float cs" style="right:22px;top:30px;width:200px"><b>Float</b><span>Bars, menus, dialogs. White 90%. Shadow 3.</span></div>
+        </div>
+        <p class="note" style="margin-top:12px">Glass is used only over the field of September. The panel window itself is opaque, so the call app or the desktop never shows through behind text.</p>
+      </div>
+      <div class="card glass-thick cs">
+        <h3 class="sub" style="margin-top:0">Motion</h3>
+        <table class="cr motion-table">
+          <thead><tr><th>Token</th><th>Value</th><th>Use</th></tr></thead>
+          <tbody>
+            <tr><td>Fade</td><td>160ms, ease-out</td><td>Colour, opacity, light</td></tr>
+            <tr><td>Spring</td><td>420ms, ζ 0.72</td><td>Lift, press, knob</td></tr>
+            <tr><td>Spring gentle</td><td>640ms, ζ 0.86</td><td>Lens slide, card rise</td></tr>
+            <tr><td>Dwell</td><td>1.0s default, 0.5 to 3s</td><td>Ring fill, linear</td></tr>
+            <tr><td>Flight</td><td>520ms gentle spring</td><td>Words into the composer</td></tr>
+          </tbody>
+        </table>
+        <div class="motion-demo"><div class="lane" id="lane"><div class="puck cs"></div></div><button class="btn btn-secondary sm f" id="laneBtn">Play spring</button></div>
+        <ul style="font-size:15px;color:var(--ink-2);padding-left:18px;margin-top:14px;display:flex;flex-direction:column;gap:6px">
+          <li><b style="color:var(--ink)">Reduce motion:</b> no lift, swell, or flight. Changes cross-fade in 160ms. The dwell ring still fills, because it tells the time left.</li>
+          <li><b style="color:var(--ink)">Reduce transparency:</b> every glass becomes a solid of the same lightness, and the field loses its glows.</li>
+          <li><b style="color:var(--ink)">Increase contrast:</b> solids, 2px ink edges, Ink 2 becomes Ink, and the ring becomes 4px.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== PRIMITIVES ============================== -->
+  <section class="sec" id="primitives">
+    <style>#primitives .grid2, #primitives .grid3 { align-items: start; }</style>
+    <h2>Primitives</h2>
+    <p class="intro">States from left to right: rest, hover, focus-visible, pressed, disabled. Hover adds light and lift, and it never hides a control. Focus adds the ring. A press sinks the control.</p>
+
+    <div class="grid2" style="margin-top:20px">
+      <div class="prim glass-thick cs">
+        <h4>Primary Button</h4><p class="note">Lumen capsule, 52 tall. Speak is the 56 tall version.</p>
+        <div class="states">
+          <div class="state"><button class="btn btn-primary f"><svg class="i"><use href="#i-plus"/></svg>New note</button><small>Rest</small></div>
+          <div class="state"><button class="btn btn-primary f s-hover">New note</button><small>Hover</small></div>
+          <div class="state"><button class="btn btn-primary f s-focus">New note</button><small>Focus</small></div>
+          <div class="state"><button class="btn btn-primary f s-press">New note</button><small>Pressed</small></div>
+          <div class="state"><button class="btn btn-primary" disabled>New note</button><small>Disabled</small></div>
+        </div>
+      </div>
+      <div class="prim glass-thick cs">
+        <h4>Secondary Button</h4><p class="note">Thick glass capsule with a hairline edge.</p>
+        <div class="states">
+          <div class="state"><button class="btn btn-secondary f">Write next</button><small>Rest</small></div>
+          <div class="state"><button class="btn btn-secondary f s-hover">Write next</button><small>Hover</small></div>
+          <div class="state"><button class="btn btn-secondary f s-focus">Write next</button><small>Focus</small></div>
+          <div class="state"><button class="btn btn-secondary f s-press">Write next</button><small>Pressed</small></div>
+          <div class="state"><button class="btn btn-secondary" disabled>Write next</button><small>Disabled</small></div>
+        </div>
+      </div>
+      <div class="prim glass-thick cs">
+        <h4>Icon Button</h4><p class="note">52 square, continuous corners. Every icon button has a label for screen readers.</p>
+        <div class="states">
+          <div class="state"><button class="ib f cs" aria-label="Undo"><svg class="i"><use href="#i-undo"/></svg></button><small>Rest</small></div>
+          <div class="state"><button class="ib f cs s-hover" aria-label="Undo"><svg class="i"><use href="#i-undo"/></svg></button><small>Hover</small></div>
+          <div class="state"><button class="ib f cs s-focus" aria-label="Undo"><svg class="i"><use href="#i-undo"/></svg></button><small>Focus</small></div>
+          <div class="state"><button class="ib f cs s-press" aria-label="Undo"><svg class="i"><use href="#i-undo"/></svg></button><small>Pressed</small></div>
+          <div class="state"><button class="ib cs" disabled aria-label="Undo"><svg class="i"><use href="#i-undo"/></svg></button><small>Disabled</small></div>
+        </div>
+      </div>
+      <div class="prim glass-thick cs">
+        <h4>Suggestion Word Tile</h4><p class="note">A glass key with a lower lip. Hover lights every tile up to the one under the pointer.</p>
+        <div class="states">
+          <div class="state"><button class="tile f cs spec" data-lane="history">appointment</button><small>Rest</small></div>
+          <div class="state"><button class="tile f cs spec s-hover" data-lane="history">appointment</button><small>Hover</small></div>
+          <div class="state"><button class="tile f cs s-focus" data-lane="history">appointment</button><small>Focus</small></div>
+          <div class="state"><button class="tile f cs s-press" data-lane="history">appointment</button><small>Pressed</small></div>
+          <div class="state"><button class="tile cs" disabled>appointment</button><small>Disabled</small></div>
+        </div>
+        <div class="states" style="margin-top:12px">
+          <div class="state"><button class="tile f cs" data-lane="phrase">pause</button><small>From phrases</small></div>
+          <div class="state"><button class="tile f cs" data-lane="history">move</button><small>Said before</small></div>
+          <div class="state"><button class="tile f cs">try</button><small>Model</small></div>
+          <div class="state"><button class="tile f cs tag"><svg class="i" style="width:17px;height:17px"><use href="#i-audio"/></svg>sighs</button><small>Audio tag</small></div>
+          <div class="state"><button class="tile f cs end" aria-label="Speak this suggestion"><svg class="i"><use href="#i-vol"/></svg></button><small>End key</small></div>
+        </div>
+      </div>
+      <div class="prim glass-thick cs">
+        <h4>Phrase Chip</h4><p class="note">A pinned phrase is a capsule. A solid pin means the user keeps it.</p>
+        <div class="states">
+          <div class="state"><button class="chip f kept"><svg class="i"><use href="#i-pin"/></svg>Thank you</button><small>Rest</small></div>
+          <div class="state"><button class="chip f kept s-hover"><svg class="i"><use href="#i-pin"/></svg>Thank you</button><small>Hover</small></div>
+          <div class="state"><button class="chip f kept s-focus"><svg class="i"><use href="#i-pin"/></svg>Thank you</button><small>Focus</small></div>
+          <div class="state"><button class="chip f s-press"><svg class="i"><use href="#i-pin"/></svg>Not now</button><small>Pressed</small></div>
+        </div>
+      </div>
+      <div class="prim glass-thick cs">
+        <h4>Text Input</h4><p class="note">52 tall, thick glass, an inset shadow. The label is always visible.</p>
+        <div class="states" style="flex-direction:column;align-items:stretch">
+          <div class="state" style="align-items:stretch"><small>Search notes</small><div class="input cs"><svg class="i"><use href="#i-search"/></svg><span class="ph">Search notes</span></div></div>
+          <div class="state" style="align-items:stretch"><small>Focus</small><div class="input cs s-focus"><svg class="i"><use href="#i-search"/></svg><span>breath<span class="caret"></span></span></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="prim glass-thick cs" style="margin-top:20px">
+      <h4>Composer</h4><p class="note">The thickest glass with a rim of light. The rim replaces the constant 3px indigo ring and stays on, so the user always sees where words go. Disabled Speak shows a dashed edge, not only a lighter colour.</p>
+      <div class="grid2" style="margin-top:14px">
+        <div class="composer cs"><div class="composer-in cs">
+          <div class="cmp-field">Can we move the appointment<span class="caret"></span></div>
+          <div class="cmp-tools">
+            <button class="ib sm f cs" aria-label="Undo"><svg class="i"><use href="#i-undo"/></svg></button>
+            <button class="ib sm f cs" aria-label="Delete last word"><svg class="i"><use href="#i-delw"/></svg></button>
+            <span class="spacer"></span>
+            <button class="btn btn-primary speak-key f"><svg class="i"><use href="#i-vol"/></svg>Speak</button>
+          </div>
+        </div></div>
+        <div class="composer cs"><div class="composer-in cs">
+          <div class="cmp-field"><span class="ph">Write a message</span></div>
+          <div class="cmp-tools">
+            <button class="ib sm cs" disabled aria-label="Undo"><svg class="i"><use href="#i-undo"/></svg></button>
+            <button class="ib sm cs" disabled aria-label="Delete last word"><svg class="i"><use href="#i-delw"/></svg></button>
+            <span class="spacer"></span>
+            <button class="btn btn-primary speak-key" disabled><svg class="i"><use href="#i-vol"/></svg>Speak</button>
+          </div>
+        </div></div>
+      </div>
+    </div>
+
+    <div class="grid2" style="margin-top:20px">
+      <div class="prim glass-thick cs">
+        <h4>Switch</h4><p class="note">The knob is a lens on a spring. It stretches while pressed. The I and O marks and the word beside it say the state without colour.</p>
+        <div class="states" style="gap:28px">
+          <div class="state"><button class="switch f" role="switch" aria-checked="true" data-toggle><span class="track"><span class="knob"></span></span><span class="state">On</span></button><small>On · try it</small></div>
+          <div class="state"><button class="switch f" role="switch" aria-checked="false" data-toggle><span class="track"><span class="knob"></span></span><span class="state">Off</span></button><small>Off</small></div>
+          <div class="state"><button class="switch f s-focus" role="switch" aria-checked="true"><span class="track"><span class="knob"></span></span><span class="state">On</span></button><small>Focus</small></div>
+          <div class="state"><button class="switch f s-press" role="switch" aria-checked="false"><span class="track"><span class="knob"></span></span><span class="state">Off</span></button><small>Pressed</small></div>
+          <div class="state"><button class="switch" role="switch" aria-checked="false" disabled><span class="track"><span class="knob"></span></span><span class="state">Off</span></button><small>Disabled</small></div>
+        </div>
+      </div>
+      <div class="prim glass-thick cs">
+        <h4>Segmented Mode Switch</h4><p class="note">Talk, Notes, Agent. The lens slides to the chosen mode. The bold label and the bar under it carry the state without colour. Try it.</p>
+        <div class="states" style="flex-direction:column;align-items:stretch">
+          <div class="seg cs" role="tablist" data-seg><span class="lensbg cs"></span><button class="f" role="tab" aria-selected="true">Talk</button><button class="f" role="tab" aria-selected="false">Notes</button><button class="f" role="tab" aria-selected="false">Agent</button></div>
+          <div class="seg cs" role="tablist"><span class="lensbg cs" style="transform:translateX(100%)"></span><button class="f" role="tab" aria-selected="false">Talk</button><button class="f" role="tab" aria-selected="true">Notes</button><button class="f s-focus" role="tab" aria-selected="false">Agent</button></div>
+          <small style="font-size:13px;font-weight:600;color:var(--ink-3)">Top: rest. Bottom: Notes chosen, focus on Agent.</small>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid3" style="margin-top:20px">
+      <div class="prim glass-thick cs">
+        <h4>Card and Surface</h4><p class="note">Thick glass, 28 radius, 24 padding.</p>
+        <div class="prim-field field cs" style="margin-top:14px">
+          <div class="surface glass-thick cs">
+            <div style="font-size:14px;font-weight:650;color:var(--ink-2)">About this space</div>
+            <div style="font-size:18px;margin-top:6px">Dr Patel, my neurologist. We meet once a month about the dose.</div>
+          </div>
+        </div>
+      </div>
+      <div class="prim glass-thick cs">
+        <h4>List Row</h4><p class="note">64 tall. The chosen row is a lens with a bar at its edge.</p>
+        <div style="display:flex;flex-direction:column;gap:4px;margin-top:14px">
+          <button class="row f"><span class="lead"><svg class="i"><use href="#i-file"/></svg></span><span class="body"><span class="t">Holiday</span><span class="sub">Bring a paper and write down…</span></span><span class="time">Mon</span></button>
+          <button class="row f s-hover"><span class="lead"><svg class="i"><use href="#i-file"/></svg></span><span class="body"><span class="t">Shopping</span><span class="sub">Hover</span></span><span class="time">Sun</span></button>
+          <button class="row f" aria-current="page"><span class="lead"><svg class="i"><use href="#i-file"/></svg></span><span class="body"><span class="t">Questions</span><span class="sub">Chosen</span></span><span class="time">10:12</span></button>
+          <button class="row f s-focus"><span class="lead"><svg class="i"><use href="#i-file"/></svg></span><span class="body"><span class="t">Tin and the door</span><span class="sub">Focus</span></span><span class="time">3 Oct</span></button>
+        </div>
+      </div>
+      <div class="prim glass-thick cs">
+        <h4>Toast</h4><p class="note">A floating capsule at the top centre. It stays 15 seconds and has a close key.</p>
+        <div class="prim-field field cs" style="margin-top:14px;display:flex;flex-direction:column;gap:12px;align-items:center">
+          <div class="toast glass-float" role="status"><span class="ok"><svg class="i"><use href="#i-check"/></svg></span>Note saved<button class="ib sm plain f" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+          <div class="toast glass-float t-dark field" style="background:rgba(30,37,56,.92);color:var(--ink)"><span class="ok"><svg class="i"><use href="#i-check"/></svg></span>Phrase kept<button class="ib sm plain f" aria-label="Close" style="color:var(--ink)"><svg class="i"><use href="#i-x"/></svg></button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="prim glass-thick cs" style="margin-top:20px">
+      <h4>Dialog</h4><p class="note">Floating glass over a dimmed, blurred field. The safe choice comes first and has the focus.</p>
+      <div class="grid2" style="margin-top:14px">
+        <div class="scrim field cs">
+          <div class="dialog glass-float cs" role="dialog" aria-labelledby="dlg1">
+            <h4 id="dlg1">Delete "Shopping"?</h4>
+            <p>The note goes away from this space. You cannot undo this.</p>
+            <div class="acts"><button class="btn btn-secondary f s-focus">Keep it</button><button class="btn btn-danger f"><svg class="i"><use href="#i-trash"/></svg>Delete note</button></div>
+          </div>
+        </div>
+        <div class="scrim field t-dark cs">
+          <div class="dialog glass-float cs" role="dialog" aria-labelledby="dlg2">
+            <h4 id="dlg2">Delete "Shopping"?</h4>
+            <p>The note goes away from this space. You cannot undo this.</p>
+            <div class="acts"><button class="btn btn-secondary f s-focus">Keep it</button><button class="btn btn-danger f"><svg class="i"><use href="#i-trash"/></svg>Delete note</button></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== SIGNATURE ============================== -->
+  <section class="sec" id="signature">
+    <h2>Signature Interactions</h2>
+    <p class="intro">Each demo is live. The pointer stands in for the gaze point. With Reduce motion on, nothing travels or swells, and each change cross-fades.</p>
+
+    <h3 class="sub">A. Dwell and Switch Selection</h3>
+    <div class="grid2">
+      <div class="stage field cs" id="dwellStage">
+        <div class="gaze-dot" id="gazeDot"></div>
+        <div style="font-size:15px;font-weight:600;color:var(--ink-2);margin-bottom:14px">Dwell: hold the pointer on a key</div>
+        <div class="keys-big">
+          <button class="tile dw spec cs f" data-dwell>Yes</button>
+          <button class="tile dw spec cs f" data-dwell>No</button>
+          <button class="tile dw spec cs f" data-dwell>Wait</button>
+          <button class="tile dw spec cs f" data-dwell>Thank you</button>
+        </div>
+        <div class="ctl"><span class="lbl">Dwell time</span>
+          <div class="mini" data-group="dwell"><button aria-pressed="false" data-v="600">0.6s</button><button aria-pressed="true" data-v="1000">1s</button><button aria-pressed="false" data-v="1600">1.6s</button><button aria-pressed="false" data-v="2500">2.5s</button></div>
+        </div>
+        <p class="status-line" id="dwellOut" aria-live="polite">The key swells toward the gaze, and a ring of light fills around it.</p>
+      </div>
+      <div class="stage field cs" id="scanStage">
+        <div style="font-size:15px;font-weight:600;color:var(--ink-2);margin-bottom:14px">Switch scanning: one switch picks the lit key</div>
+        <div class="keys-big" id="scanKeys">
+          <button class="tile cs f">Yes</button>
+          <button class="tile cs f">No</button>
+          <button class="tile cs f">Wait</button>
+          <button class="tile cs f">Thank you</button>
+        </div>
+        <div class="ctl">
+          <button class="btn btn-secondary f" id="scanStart"><svg class="i"><use href="#i-play"/></svg>Start scanning</button>
+          <button class="switch-key f" id="scanPick" aria-label="Switch: choose the lit key">Switch</button>
+          <span class="lbl">Or press Space</span>
+        </div>
+        <p class="status-line" id="scanOut" aria-live="polite">The lit key has the 4px ring, a second inner ring, and a lift, so it reads from a distance.</p>
+      </div>
+    </div>
+    <div class="frames">
+      <div class="frame glass-thick cs"><button class="tile cs" tabindex="-1">Thank you</button><small>1 · Rest</small></div>
+      <div class="frame glass-thick cs"><button class="tile cs dw dwelling spec" tabindex="-1" style="--mx:30%;--my:20%">Thank you<svg class="ringsvg" data-static="0.15"></svg></button><small>2 · Gaze enters: the key swells and lights</small></div>
+      <div class="frame glass-thick cs"><button class="tile cs dw dwelling" tabindex="-1">Thank you<svg class="ringsvg" data-static="0.65"></svg></button><small>3 · The ring fills over the dwell time</small></div>
+      <div class="frame glass-thick cs"><button class="tile cs" tabindex="-1" style="background:var(--lens);box-shadow:0 0 0 10px color-mix(in oklab,var(--lumen) 14%,transparent),0 0 34px 4px var(--lumen-glow)">Thank you</button><small>4 · Chosen: a pulse of light, then the action</small></div>
+    </div>
+
+    <h3 class="sub">B. The Speak Moment and C. Accepting a Suggestion</h3>
+    <div class="grid2">
+      <div class="stage field cs">
+        <div class="talk-mini" data-talk>
+          <div class="lab" style="padding-left:6px">Said today</div>
+          <div class="msgs glass-thick cs" data-msgs>
+            <button class="msg f"><span class="tx">Morning. Thanks for fitting me in.</span><span class="tm">10:31</span><span class="sp"><svg class="i"><use href="#i-vol"/></svg></span></button>
+            <button class="msg f"><span class="tx">I slept better on Tuesday.</span><span class="tm">10:38</span><span class="sp"><svg class="i"><use href="#i-vol"/></svg></span></button>
+          </div>
+          <div class="lab" style="margin-top:8px">Suggestions</div>
+          <div class="stripes" data-stripes>
+            <div class="stripe" data-full="Can we move it to Thursday?"><span class="mark history" title="Said before"><svg class="i"><use href="#i-hist"/></svg></span></div>
+            <div class="stripe" data-full="Can we try a smaller dose?"><span class="mark model" title="From the model"><svg class="i"><use href="#i-spark"/></svg></span></div>
+          </div>
+          <div style="height:12px"></div>
+          <div class="composer cs" data-composer>
+            <div class="composer-in cs">
+              <div class="cmp-field" data-field></div>
+              <div class="cmp-tools">
+                <button class="ib sm f cs" aria-label="Undo" data-undo><svg class="i"><use href="#i-undo"/></svg></button>
+                <span class="spacer"></span>
+                <button class="btn btn-primary speak-key f" data-speak><span class="aura"></span><svg class="i"><use href="#i-vol"/></svg>Speak</button>
+              </div>
+              <div class="speak-card cs" data-card role="region" aria-label="Speaking">
+                <div class="sc-top"><span class="dot"></span>Speaking<span class="levels"><i></i><i></i><i></i><i></i><i></i></span></div>
+                <div class="sc-text" data-sctext></div>
+                <div class="sc-actions"><button class="btn sm btn-onlight f" data-stop><svg class="i" style="width:16px"><use href="#i-stop"/></svg>Stop</button><span class="spacer"></span><button class="btn sm btn-ghostlight f" data-stop>Write next</button></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="card glass-thick cs">
+        <h4>Try it</h4>
+        <ul style="font-size:16px;color:var(--ink-2);padding-left:20px;display:flex;flex-direction:column;gap:8px;margin-top:10px">
+          <li>Point at a tile. Every tile up to it lights, because a press takes all of them.</li>
+          <li>Press a tile. The taken tiles lift off as glass and fly into the composer. The words land with a short glow at the caret. Rows that no longer match fade away.</li>
+          <li>Press Speak. A ring of light leaves the key. The sentence rises out of the composer as a lit card. Each word turns full white and gets an underline as the voice says it, so a partner can read along.</li>
+          <li>When the voice ends, the card text flies up into the history as the newest row. The oldest row fades out. The composer comes back empty, ready for the next sentence.</li>
+          <li>Stop ends the voice at once. Write next gives the field back while the voice goes on.</li>
+          <li>With Reduce motion on, the tiles and the card do not travel. The words appear in place, and the card cross-fades.</li>
+        </ul>
+        <div class="frames" style="grid-template-columns:1fr 1fr 1fr;margin-top:18px">
+          <div class="frame field cs" style="min-height:120px"><div class="btn btn-primary speak-key" style="pointer-events:none;box-shadow:0 0 0 12px color-mix(in oklab,var(--lumen) 16%,transparent),0 0 0 24px color-mix(in oklab,var(--lumen) 7%,transparent)"><svg class="i"><use href="#i-vol"/></svg>Speak</div><small>1 · Press sends a ring</small></div>
+          <div class="frame field cs" style="min-height:120px"><div class="speak-card cs" style="position:relative;opacity:1;transform:none;padding:12px 14px"><div class="sc-top" style="font-size:13px"><span class="dot"></span>Speaking</div><div class="sc-text" style="font-size:18px;margin:4px 0 0"><span class="said">Can </span><span class="said">we </span><span class="now">move</span><span> it?</span></div></div><small>2 · Lit card, words track the voice</small></div>
+          <div class="frame field cs" style="min-height:120px"><div class="msgs glass-thick cs"><div class="msg fresh" style="min-height:48px;animation:none;background:color-mix(in oklab,var(--lumen) 12%,transparent)"><span class="tx" style="font-size:16px">Can we move it?</span><span class="tm">now</span></div></div><small>3 · Settles into the history</small></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== SCREENS ============================== -->
+  <section class="sec" id="screens">
+    <h2>Talk, Light</h2>
+    <p class="intro">The floating panel at 740 by 940. Every control keeps its place from the current panel. The screen is live: press tiles, Speak, and the mood keys.</p>
+    <div class="screen-wrap">
+      <div class="win field t-light cs" id="talkLight" data-talk>
+        <div class="hdr">
+          <div class="lights"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i></div>
+          <button class="spacebtn glass cs f" aria-label="Switch space: Dr Patel"><span class="avatar cs">D</span>Dr Patel<svg class="i" style="width:18px;color:var(--ink-2)"><use href="#i-down"/></svg></button>
+          <div class="seg cs" role="tablist" aria-label="Space mode" data-seg><span class="lensbg cs"></span><button class="f" role="tab" aria-selected="true">Talk</button><button class="f" role="tab" aria-selected="false">Notes</button><button class="f" role="tab" aria-selected="false">Agent</button></div>
+          <button class="ib glass cs f" aria-label="More"><svg class="i"><use href="#i-more"/></svg></button>
+        </div>
+        <div class="body-talk">
+          <section aria-label="Messages">
+            <div class="lab">Said today <span class="n">3</span><button class="linkbtn f">See all</button></div>
+            <div class="msgs glass-thick cs" data-msgs>
+              <button class="msg f"><span class="tx">Morning. Thanks for fitting me in.</span><span class="tm">10:31</span><span class="sp"><svg class="i"><use href="#i-vol"/></svg></span></button>
+              <button class="msg f"><span class="tx">The new dose makes me very tired after lunch.</span><span class="tm">10:36</span><span class="sp"><svg class="i"><use href="#i-vol"/></svg></span></button>
+              <button class="msg f"><span class="tx">I slept better on Tuesday.</span><span class="tm">10:38</span><span class="sp"><svg class="i"><use href="#i-vol"/></svg></span></button>
+            </div>
+          </section>
+          <div class="spacer"></div>
+          <div class="chips">
+            <button class="chip f kept"><svg class="i"><use href="#i-pin"/></svg>Thank you</button>
+            <button class="chip f kept"><svg class="i"><use href="#i-pin"/></svg>Yes please</button>
+            <button class="chip f"><svg class="i"><use href="#i-pin"/></svg>Not now</button>
+            <button class="chip f"><svg class="i"><use href="#i-pin"/></svg>Say it again</button>
+          </div>
+          <section aria-label="Suggestions">
+            <div class="lab" style="min-height:30px">Suggestions <span class="writing" role="status"><svg class="i"><use href="#i-spark"/></svg>Writing</span></div>
+            <div class="stripes" data-stripes>
+              <div class="stripe" data-full="Can we move the appointment to Thursday?"><span class="mark history" title="Said before"><svg class="i"><use href="#i-hist"/></svg></span></div>
+              <div class="stripe" data-full="Can we try a smaller dose in the morning?"><span class="mark model" title="From the model"><svg class="i"><use href="#i-spark"/></svg></span></div>
+              <div class="stripe" data-full="Can we talk about the breathing test?"><span class="mark model" title="From the model"><svg class="i"><use href="#i-spark"/></svg></span></div>
+              <div class="stripe" data-full="Can we pause for a moment, please?"><span class="mark phrase" title="A kept phrase"><svg class="i"><use href="#i-pin"/></svg></span></div>
+            </div>
+          </section>
+          <div class="words" data-words>
+            <button class="tile next cs f">try</button><button class="tile next cs f">talk</button><button class="tile next cs f">change</button><button class="tile next cs f">move</button><button class="tile next cs f">stop</button><button class="tile next cs f tag" aria-label="sighs, audio tag"><svg class="i" style="width:17px;height:17px"><use href="#i-audio"/></svg>sighs</button>
+          </div>
+          <div class="composer cs" data-composer>
+            <div class="composer-in cs">
+              <div class="cmp-field" data-field></div>
+              <div class="cmp-tools">
+                <button class="ib sm f cs" aria-label="Undo" data-undo><svg class="i"><use href="#i-undo"/></svg></button>
+                <button class="ib sm f cs" aria-label="Delete last word" data-delw><svg class="i"><use href="#i-delw"/></svg></button>
+                <button class="ib sm f cs" aria-label="Clear" data-clear><svg class="i"><use href="#i-trash"/></svg></button>
+                <span class="sep"></span>
+                <div class="moods" role="group" aria-label="Mood">
+                  <button class="mood f cs" aria-pressed="false" aria-label="Mood: Warm">😊</button><button class="mood f cs" aria-pressed="false" aria-label="Mood: Playful">😄</button><button class="mood f cs" aria-pressed="true" aria-label="Mood: Low">😔</button><button class="mood f cs" aria-pressed="false" aria-label="Mood: Frustrated">😤</button><button class="mood f cs" aria-pressed="false" aria-label="Mood: Angry">😠</button>
+                </div>
+                <span class="spacer"></span>
+                <button class="ib sm f cs" aria-label="Sound output: MacBook speakers. September Microphone on" style="position:relative"><svg class="i"><use href="#i-head"/></svg><span style="position:absolute;right:8px;top:8px;width:9px;height:9px;border-radius:50%;background:var(--live);box-shadow:0 0 0 2px var(--glass-thick)"></span></button>
+                <button class="btn btn-primary speak-key f" data-speak><span class="aura"></span><svg class="i"><use href="#i-vol"/></svg>Speak</button>
+              </div>
+              <div class="speak-card cs" data-card role="region" aria-label="Speaking">
+                <div class="sc-top"><span class="dot"></span>Speaking<span class="levels"><i></i><i></i><i></i><i></i><i></i></span></div>
+                <div class="sc-text" data-sctext></div>
+                <div class="sc-actions"><button class="btn sm btn-onlight f" data-stop><svg class="i" style="width:16px"><use href="#i-stop"/></svg>Stop</button><span class="spacer"></span><button class="btn sm btn-ghostlight f" data-stop>Write next</button></div>
+              </div>
+            </div>
+          </div>
+          <p class="hints"><kbd>Return</kbd> speaks · <kbd>Shift-Return</kbd> starts a new line · <kbd>⌘K</kbd> spaces</p>
+        </div>
+      </div>
+      <div class="side">
+        <div class="card glass-thick cs">
+          <h4>What Changed</h4>
+          <ul>
+            <li>The indigo header becomes a glass bar on the field. The space key, the mode switch, and More keep their places and grow to 52 points.</li>
+            <li>The history is one thick glass card. Each row is 60 tall, with 18px text and a 48 point speak key.</li>
+            <li>The word tiles are glass keys, 52 tall, with 18px words. The row mark still tells the source: clock for said before, sparkle for the model, pin for a kept phrase. The tint of the tiles repeats it.</li>
+            <li>The composer has a rim of light in place of the 3px ring. The sentence is 24px.</li>
+            <li>Speak is the only filled key on the screen, so the eye finds it first.</li>
+          </ul>
+        </div>
+        <div class="card glass-thick cs">
+          <h4>Kept From Today</h4>
+          <ul>
+            <li>The order from the top: history, phrase chips, suggestion rows, next words, composer, key hints.</li>
+            <li>The composer row: Undo, Delete word, Clear, the five moods, sound output, Speak.</li>
+            <li>The key hints show only with a fine pointer.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <h2 style="font-size:36px;font-weight:700;letter-spacing:-.025em;margin-top:64px">Talk, Dark, While a Sentence Plays</h2>
+    <p class="intro" style="font-size:17px;color:var(--ink-2);margin-top:8px">The same screen in dark. The speaking card has taken the place of the composer, and the third word is being said.</p>
+    <div class="screen-wrap">
+      <div class="win field t-dark cs" id="talkDark">
+        <div class="hdr">
+          <div class="lights"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i></div>
+          <button class="spacebtn glass cs f" aria-label="Switch space: Dr Patel"><span class="avatar cs">D</span>Dr Patel<svg class="i" style="width:18px;color:var(--ink-2)"><use href="#i-down"/></svg></button>
+          <div class="seg cs" role="tablist" aria-label="Space mode" data-seg><span class="lensbg cs"></span><button class="f" role="tab" aria-selected="true">Talk</button><button class="f" role="tab" aria-selected="false">Notes</button><button class="f" role="tab" aria-selected="false">Agent</button></div>
+          <button class="ib glass cs f" aria-label="More"><svg class="i"><use href="#i-more"/></svg></button>
+        </div>
+        <div class="body-talk">
+          <section aria-label="Messages">
+            <div class="lab">Said today <span class="n">3</span><button class="linkbtn f">See all</button></div>
+            <div class="msgs glass-thick cs">
+              <button class="msg f"><span class="tx">Morning. Thanks for fitting me in.</span><span class="tm">10:31</span><span class="sp"><svg class="i"><use href="#i-vol"/></svg></span></button>
+              <button class="msg f"><span class="tx">The new dose makes me very tired after lunch.</span><span class="tm">10:36</span><span class="sp"><svg class="i"><use href="#i-vol"/></svg></span></button>
+              <button class="msg f"><span class="tx">I slept better on Tuesday.</span><span class="tm">10:38</span><span class="sp"><svg class="i"><use href="#i-vol"/></svg></span></button>
+            </div>
+          </section>
+          <div class="spacer"></div>
+          <div class="chips">
+            <button class="chip f kept"><svg class="i"><use href="#i-pin"/></svg>Thank you</button>
+            <button class="chip f kept"><svg class="i"><use href="#i-pin"/></svg>Yes please</button>
+            <button class="chip f"><svg class="i"><use href="#i-pin"/></svg>Not now</button>
+            <button class="chip f"><svg class="i"><use href="#i-pin"/></svg>Say it again</button>
+          </div>
+          <section aria-label="Suggestions">
+            <div class="lab" style="min-height:30px">Suggestions</div>
+            <div class="stripes">
+              <div class="stripe"><span class="mark history"><svg class="i"><use href="#i-hist"/></svg></span><button class="tile cs f" data-lane="history">I</button><button class="tile cs f" data-lane="history">need</button><button class="tile cs f" data-lane="history">to</button><button class="tile cs f" data-lane="history">rest</button><button class="tile cs f" data-lane="history">now</button><button class="tile punct cs f" data-lane="history">.</button><button class="tile end cs f" aria-label="Speak this suggestion"><svg class="i"><use href="#i-vol"/></svg></button></div>
+              <div class="stripe"><span class="mark model"><svg class="i"><use href="#i-spark"/></svg></span><button class="tile cs f">What</button><button class="tile cs f s-focus">time</button><button class="tile cs f">is</button><button class="tile cs f">the</button><button class="tile cs f">next</button><button class="tile cs f">visit</button><button class="tile punct cs f">?</button><button class="tile end cs f" aria-label="Speak this suggestion"><svg class="i"><use href="#i-vol"/></svg></button></div>
+              <div class="stripe"><span class="mark model"><svg class="i"><use href="#i-spark"/></svg></span><button class="tile cs f">Please</button><button class="tile cs f">write</button><button class="tile cs f">it</button><button class="tile cs f">down</button><button class="tile cs f">for</button><button class="tile cs f">me</button><button class="tile end cs f" aria-label="Speak this suggestion"><svg class="i"><use href="#i-vol"/></svg></button></div>
+              <div class="stripe"><span class="mark phrase"><svg class="i"><use href="#i-pin"/></svg></span><button class="tile cs f" data-lane="phrase">Can</button><button class="tile cs f" data-lane="phrase">we</button><button class="tile cs f" data-lane="phrase">pause</button><button class="tile cs f" data-lane="phrase">for</button><button class="tile cs f" data-lane="phrase">a</button><button class="tile cs f" data-lane="phrase">moment</button><button class="tile end cs f" aria-label="Speak this suggestion"><svg class="i"><use href="#i-vol"/></svg></button></div>
+            </div>
+          </section>
+          <div class="words">
+            <button class="tile next cs f">I</button><button class="tile next cs f">The</button><button class="tile next cs f">Can</button><button class="tile next cs f">Thank</button><button class="tile next cs f">Yes</button><button class="tile next cs f tag" aria-label="laughs, audio tag"><svg class="i" style="width:17px;height:17px"><use href="#i-audio"/></svg>laughs</button>
+          </div>
+          <div class="composer cs is-speaking">
+            <div class="composer-in cs" style="min-height:156px">
+              <div class="cmp-field"></div>
+              <div class="cmp-tools" style="visibility:hidden"><button class="ib sm"></button></div>
+              <div class="speak-card cs" role="region" aria-label="Speaking">
+                <div class="sc-top"><span class="dot"></span>Speaking<span class="levels"><i></i><i></i><i></i><i></i><i></i></span></div>
+                <div class="sc-text"><span class="said">Can </span><span class="said">we </span><span class="now">move</span><span> the </span><span>appointment </span><span>to </span><span>Thursday?</span></div>
+                <div class="sc-actions"><button class="btn sm btn-onlight f s-focus"><svg class="i" style="width:16px"><use href="#i-stop"/></svg>Stop</button><span class="spacer"></span><button class="btn sm btn-ghostlight f">Write next</button></div>
+              </div>
+            </div>
+          </div>
+          <p class="hints"><kbd>Esc</kbd> stops · typing starts the next sentence</p>
+        </div>
+      </div>
+      <div class="side">
+        <div class="card glass-thick cs t-dark" style="background:rgba(16,22,38,.92)">
+          <h4>In Dark</h4>
+          <ul>
+            <li>The field is near black with a deep blue light at the top left. The glows stay under 35% so they never flicker at the edge of sight.</li>
+            <li>Lumen turns pale and carries dark ink text, at 8.4 to 1.</li>
+            <li>The speaking card keeps a deep blue with white text, so the sentence is still the brightest object.</li>
+            <li>Stop has the focus when the card opens, as it does today. The focus ring on the card is white.</li>
+            <li>The second row shows a focused tile, as a switch user sees it while scanning.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <h2 style="font-size:36px;font-weight:700;letter-spacing:-.025em;margin-top:64px">Notes, iPad Base 1376 by 1032</h2>
+    <p class="intro" style="font-size:17px;color:var(--ink-2);margin-top:8px">The note list is a glass column beside the note, as from 52rem today. The note is on the field with no box. The reading bar floats at the foot.</p>
+    <div class="win wide field t-light cs" style="margin-top:22px">
+      <div class="hdr">
+        <div class="lights"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i></div>
+        <button class="spacebtn glass cs f"><span class="avatar cs">D</span>Dr Patel<svg class="i" style="width:18px;color:var(--ink-2)"><use href="#i-down"/></svg></button>
+        <div class="seg cs" role="tablist" aria-label="Space mode" data-seg><span class="lensbg cs" style="transform:translateX(100%)"></span><button class="f" role="tab" aria-selected="false">Talk</button><button class="f" role="tab" aria-selected="true">Notes</button><button class="f" role="tab" aria-selected="false">Agent</button></div>
+        <button class="ib glass cs f" aria-label="More"><svg class="i"><use href="#i-more"/></svg></button>
+      </div>
+      <div class="notes-body">
+        <nav class="list-col" aria-label="Notes">
+          <div class="head"><h2>Notes</h2><span class="spacer"></span><button class="btn btn-primary sm f"><svg class="i"><use href="#i-plus"/></svg>New note</button></div>
+          <div class="input cs"><svg class="i"><use href="#i-search"/></svg><span class="ph">Search notes</span></div>
+          <ul>
+            <li><button class="row f"><span class="lead"><svg class="i"><use href="#i-info"/></svg></span><span class="body"><span class="t" style="color:var(--lumen-text)">About this space</span><span class="sub">Dr Patel, my neurologist. Once a month.</span></span></button></li>
+            <li><button class="row f" aria-current="page"><span class="lead"><svg class="i"><use href="#i-file"/></svg></span><span class="body"><span class="t">Questions for Dr Patel</span><span class="sub">Things to ask at the October check-in</span></span><span class="time">10:12</span></button></li>
+            <li><button class="row f"><span class="lead"><svg class="i"><use href="#i-file"/></svg></span><span class="body"><span class="t">Holiday</span><span class="sub">Bring a paper and write down your daily…</span></span><span class="time">Mon</span></button></li>
+            <li><button class="row f"><span class="lead"><svg class="i"><use href="#i-file"/></svg></span><span class="body"><span class="t">Shopping</span><span class="sub">Oat milk, bananas, the soft bread</span></span><span class="time">Sun</span></button></li>
+            <li><button class="row f"><span class="lead"><svg class="i"><use href="#i-file"/></svg></span><span class="body"><span class="t">Tin and the Magic Door</span><span class="sub">Once, a small tin robot found a door…</span></span><span class="time">3 Oct</span></button></li>
+            <li><button class="row f"><span class="lead"><svg class="i"><use href="#i-file"/></svg></span><span class="body"><span class="t">Sleep diary</span><span class="sub">Tuesday: 7 hours, woke twice</span></span><span class="time">1 Oct</span></button></li>
+          </ul>
+        </nav>
+        <div class="doc-col">
+          <article class="notedoc">
+            <div class="title">Questions for Dr Patel</div>
+            <div class="meta">Saved · 58 words</div>
+            <div class="bd">
+              <p>Things to ask at the <b>October</b> check-in.</p>
+              <h5>The new dose</h5>
+              <ul>
+                <li class="b"><span class="reading">Is it normal to feel this tired after lunch?</span></li>
+                <li class="b">Can I take it in the morning instead?</li>
+                <li class="b">How long until we know if it works?</li>
+              </ul>
+              <h5>Breathing</h5>
+              <ul>
+                <li class="task done">Book the breathing test</li>
+                <li class="task">Ask about the mask for nights</li>
+              </ul>
+              <blockquote>Bring the sleep diary.</blockquote>
+            </div>
+          </article>
+          <div class="readbar glass-float" role="toolbar" aria-label="Note actions">
+            <button class="btn btn-primary f" style="min-height:52px"><svg class="i"><use href="#i-stop"/></svg>Stop reading</button>
+            <button class="rb f"><svg class="i"><use href="#i-play"/></svg>Present</button>
+            <button class="rb f"><svg class="i"><use href="#i-lines"/></svg>Suggestions <kbd>⌘J</kbd></button>
+            <button class="rb icon f" aria-label="More note actions"><svg class="i"><use href="#i-more"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="grid3" style="margin-top:20px">
+      <div class="card glass-thick cs"><h4>The List</h4><p class="note">Rows are 64 tall with an icon lens. The open note is a solid lens with a Lumen bar, and its name stays bold. About this space keeps the Lumen title and comes first.</p></div>
+      <div class="card glass-thick cs"><h4>The Note</h4><p class="note">Fraunces 600 for the title and headings, Inter 20 for the body. The line that the voice reads has a soft Lumen light behind it, so the room can follow.</p></div>
+      <div class="card glass-thick cs"><h4>The Reading Bar</h4><p class="note">Float glass at 90%, so the note text under it never lowers the contrast below 13.8 to 1. While it reads, Read aloud becomes Stop reading.</p></div>
+    </div>
+  </section>
+
+  <section class="sec" style="padding-bottom:80px">
+    <h2>Weak Points of This Direction</h2>
+    <div class="card glass-thick cs" style="margin-top:16px">
+      <ul style="font-size:17px;color:var(--ink-2);padding-left:20px;display:flex;flex-direction:column;gap:8px">
+        <li>Blur costs GPU time. On an old iPad or a low-power Mac, a page of 40 blurred tiles can drop frames. Tiles use thick glass at 84%, so the app can turn off their blur on slow hardware with almost no visible change.</li>
+        <li>The edges of glass tiles on the light field have low contrast, near 1.2 to 1. The word in the tile identifies it, but a user with low vision sees the tile less clearly than a bordered key. Increase contrast adds 2px ink edges.</li>
+        <li>Light and motion can tire. The lift, the specular light, and the flights are small, but over eight hours they add up. Reduce motion turns all of them off. The app needs a setting for this as well as the OS switch.</li>
+        <li>The look follows Apple. On Windows or Android browsers, it reads as borrowed.</li>
+        <li>The Lumen blue replaces indigo. The brand changes, and the solid indigo sidebar identity goes away.</li>
+      </ul>
+    </div>
+  </section>
+</div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const root = document.documentElement;
+const reduced = () => root.classList.contains('rm');
+
+/* ---------- OS preferences to classes, and the preview bar ---------- */
+const mq = q => window.matchMedia(q).matches;
+if (mq('(prefers-reduced-motion: reduce)')) root.classList.add('rm');
+if (mq('(prefers-contrast: more)')) root.classList.add('hc');
+else if (mq('(prefers-reduced-transparency: reduce)')) root.classList.add('rt');
+// A link can force a setting, for example ?material=glass or ?motion=full.
+const q = new URLSearchParams(location.search);
+if (q.get('material')) { root.classList.remove('rt', 'hc'); if (q.get('material') !== 'glass') root.classList.add(q.get('material')); }
+if (q.get('motion')) root.classList.toggle('rm', q.get('motion') === 'rm');
+function syncBar() {
+  const mat = root.classList.contains('hc') ? 'hc' : root.classList.contains('rt') ? 'rt' : 'glass';
+  $$('[data-group="material"] button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === mat));
+  $$('[data-group="motion"] button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === (reduced() ? 'rm' : 'full')));
+}
+syncBar();
+$('[data-group="material"]').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  root.classList.remove('rt', 'hc'); if (b.dataset.v !== 'glass') root.classList.add(b.dataset.v); syncBar();
+});
+$('[data-group="motion"]').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  root.classList.toggle('rm', b.dataset.v === 'rm'); syncBar();
+});
+
+/* ---------- Specular light follows the pointer ---------- */
+document.addEventListener('pointermove', e => {
+  const el = e.target.closest && e.target.closest('.spec, .tile, .chip');
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  el.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+  el.style.setProperty('--my', (e.clientY - r.top) + 'px');
+});
+$$('.tile, .chip').forEach(el => el.classList.add('spec'));
+
+/* ---------- Segmented controls ---------- */
+$$('[data-seg]').forEach(seg => {
+  const lens = $('.lensbg', seg);
+  const tabs = $$('button', seg);
+  const place = () => { const i = tabs.findIndex(t => t.getAttribute('aria-selected') === 'true'); lens.style.transform = `translateX(${i * 100}%)`; };
+  place();
+  tabs.forEach(t => t.addEventListener('click', () => { tabs.forEach(x => x.setAttribute('aria-selected', x === t)); place(); }));
+});
+$$('[data-toggle]').forEach(s => s.addEventListener('click', () => {
+  const on = s.getAttribute('aria-checked') !== 'true';
+  s.setAttribute('aria-checked', on); $('.state', s).textContent = on ? 'On' : 'Off';
+}));
+$$('.moods').forEach(g => g.addEventListener('click', e => {
+  const b = e.target.closest('.mood'); if (!b) return;
+  const on = b.getAttribute('aria-pressed') !== 'true';
+  $$('.mood', g).forEach(x => x.setAttribute('aria-pressed', 'false')); b.setAttribute('aria-pressed', on);
+}));
+$('#laneBtn').addEventListener('click', () => { const l = $('#lane'); l.style.setProperty('--w', l.clientWidth + 'px'); l.classList.toggle('go'); });
+
+/* ---------- Dwell ring ---------- */
+function ring(el, svg) {
+  svg = svg || el.querySelector('.ringsvg');
+  if (!svg) { svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'ringsvg'); el.appendChild(svg); }
+  const w = el.offsetWidth + 14, h = el.offsetHeight + 14;
+  const r = parseFloat(getComputedStyle(el).borderTopLeftRadius) + 5;
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  svg.innerHTML = `<rect class="trackline" x="2.5" y="2.5" width="${w - 5}" height="${h - 5}" rx="${r}" pathLength="100"/><rect class="fill" x="2.5" y="2.5" width="${w - 5}" height="${h - 5}" rx="${r}" pathLength="100"/>`;
+  return svg.querySelector('.fill');
+}
+$$('.ringsvg[data-static]').forEach(svg => { const f = ring(svg.parentElement, svg); f.style.strokeDashoffset = 100 - parseFloat(svg.dataset.static) * 100; });
+let dwellMs = 1000;
+$('[data-group="dwell"]').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  dwellMs = +b.dataset.v; $$('[data-group="dwell"] button').forEach(x => x.setAttribute('aria-pressed', x === b));
+});
+$$('[data-dwell]').forEach(el => {
+  let timer = null, fill = null;
+  el.addEventListener('pointerenter', () => {
+    fill = ring(el); el.classList.add('dwelling');
+    fill.style.transition = 'none'; fill.style.strokeDashoffset = 100;
+    requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.transition = `stroke-dashoffset ${dwellMs}ms linear`; fill.style.strokeDashoffset = 0; }));
+    timer = setTimeout(() => { el.click(); el.classList.remove('dwelling'); el.classList.remove('chosen'); void el.offsetWidth; el.classList.add('chosen'); if (fill) { fill.style.transition = 'none'; fill.style.strokeDashoffset = 100; } }, dwellMs);
+  });
+  el.addEventListener('pointerleave', () => {
+    clearTimeout(timer); el.classList.remove('dwelling');
+    if (fill) { fill.style.transition = 'stroke-dashoffset 200ms ease-out'; fill.style.strokeDashoffset = 100; }
+  });
+  el.addEventListener('click', () => { $('#dwellOut').innerHTML = `Chose <b>${el.textContent.trim()}</b>. Move away and back to choose again.`; });
+});
+const stage = $('#dwellStage'), dot = $('#gazeDot');
+stage.addEventListener('pointermove', e => { const r = stage.getBoundingClientRect(); dot.style.left = (e.clientX - r.left) + 'px'; dot.style.top = (e.clientY - r.top) + 'px'; });
+
+/* ---------- Switch scanning ---------- */
+let scanAt = -1, scanTimer = null;
+const scanKeys = $$('#scanKeys .tile');
+function scanStep() { scanKeys.forEach(k => k.classList.remove('scan')); scanAt = (scanAt + 1) % scanKeys.length; scanKeys[scanAt].classList.add('scan'); }
+$('#scanStart').addEventListener('click', () => {
+  if (scanTimer) { clearInterval(scanTimer); scanTimer = null; scanKeys.forEach(k => k.classList.remove('scan')); $('#scanStart').lastChild.textContent = 'Start scanning'; return; }
+  scanAt = -1; scanStep(); scanTimer = setInterval(scanStep, 1300); $('#scanStart').lastChild.textContent = 'Stop scanning';
+});
+function scanPick() {
+  if (!scanTimer) return;
+  clearInterval(scanTimer); scanTimer = null;
+  const k = scanKeys[scanAt]; k.classList.remove('scan'); k.classList.add('dw'); k.classList.remove('chosen'); void k.offsetWidth; k.classList.add('chosen');
+  $('#scanOut').innerHTML = `Chose <b>${k.textContent}</b>. Start scanning again to choose another key.`;
+  $('#scanStart').lastChild.textContent = 'Start scanning';
+}
+$('#scanPick').addEventListener('click', scanPick);
+document.addEventListener('keydown', e => { if (e.code === 'Space' && scanTimer) { e.preventDefault(); scanPick(); } });
+
+/* ---------- Talk: tiles, accept, Speak ---------- */
+const words = s => s.trim() ? s.trim().split(/\s+/) : [];
+function tokens(sentence) { return sentence.match(/[\w'’]+|[?.!,]/g) || []; }
+function joinTokens(t) { return t.reduce((s, w) => /^[?.!,]$/.test(w) || !s ? s + w : s + ' ' + w, ''); }
+function rect(el) { return el.getBoundingClientRect(); }
+const ICON = id => `<svg class="i"><use href="#${id}"/></svg>`;
+
+$$('[data-talk]').forEach(talk => {
+  const field = $('[data-field]', talk), composer = $('[data-composer]', talk), msgs = $('[data-msgs]', talk);
+  const card = $('[data-card]', talk), scText = $('[data-sctext]', talk);
+  const stripes = $$('[data-stripes] .stripe', talk);
+  let text = 'Can we', history = [], playing = null;
+
+  function renderField(fresh = 0) {
+    const all = text.trim();
+    if (!all) { field.innerHTML = '<span class="ph">Write a message</span><span class="caret"></span>'; return; }
+    const t = tokens(all);
+    const keep = joinTokens(t.slice(0, t.length - fresh));
+    const add = joinTokens(t.slice(t.length - fresh));
+    const gap = keep && add && !/^[?.!,]/.test(add) ? ' ' : '';
+    field.innerHTML = (fresh ? `${keep}${gap}<span class="new">${add}</span>` : all) + '<span class="caret"></span>';
+  }
+  function renderStripes() {
+    const typed = tokens(text);
+    stripes.forEach(s => {
+      const full = tokens(s.dataset.full);
+      const match = typed.every((w, i) => full[i] && full[i].toLowerCase() === w.toLowerCase());
+      const left = full.slice(typed.length);
+      s.classList.toggle('gone', !match || left.length === 0);
+      $$('.tile', s).forEach(t => t.remove());
+      if (!match) return;
+      const lane = $('.mark', s).classList.contains('history') ? 'history' : $('.mark', s).classList.contains('phrase') ? 'phrase' : '';
+      left.forEach((w, i) => {
+        const b = document.createElement('button');
+        b.className = 'tile cs f spec' + (/^[?.!,]$/.test(w) ? ' punct' : '');
+        if (lane) b.dataset.lane = lane;
+        b.textContent = w; b.dataset.i = i;
+        s.appendChild(b);
+      });
+      const end = document.createElement('button');
+      end.className = 'tile end cs f'; end.setAttribute('aria-label', 'Speak this suggestion'); end.innerHTML = ICON('i-vol'); end.dataset.end = '1';
+      s.appendChild(end);
+    });
+  }
+  renderField(); renderStripes();
+
+  // Hover lights every tile up to the one under the pointer.
+  talk.addEventListener('pointerover', e => {
+    const t = e.target.closest('.stripe .tile:not(.end)'); $$('.reach', talk).forEach(x => x.classList.remove('reach'));
+    if (!t) return; const row = $$('.tile:not(.end)', t.parentElement); row.slice(0, row.indexOf(t) + 1).forEach(x => x.classList.add('reach'));
+  });
+  talk.addEventListener('pointerleave', () => $$('.reach', talk).forEach(x => x.classList.remove('reach')));
+
+  function fly(sources, onLand) {
+    const caret = $('.caret', field);
+    if (reduced() || !caret) { onLand(); return; }
+    const to = rect(caret);
+    let done = 0;
+    sources.forEach((src, k) => {
+      const r = rect(src);
+      const c = src.cloneNode(true); c.classList.add('flyer'); c.classList.remove('reach', 'spec');
+      Object.assign(c.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+      document.body.appendChild(c); src.style.opacity = '0';
+      const dx = to.left - r.left + k * 6, dy = to.top - r.top - r.height / 4;
+      c.animate([
+        { transform: 'translate(0,0) scale(1)', opacity: 1, boxShadow: '0 0 0 0 transparent' },
+        { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 28}px) scale(1.08)`, opacity: 1, offset: 0.45 },
+        { transform: `translate(${dx}px, ${dy}px) scale(.6)`, opacity: 0 }
+      ], { duration: 520, delay: k * 40, easing: 'cubic-bezier(.3,.7,.2,1)', fill: 'forwards' })
+        .onfinish = () => { c.remove(); if (++done === sources.length) onLand(); };
+    });
+  }
+
+  talk.addEventListener('click', e => {
+    const t = e.target.closest('.stripe .tile');
+    if (t && !playing) {
+      const s = t.parentElement;
+      if (t.dataset.end) { speak(joinTokens(tokens(s.dataset.full))); return; }
+      const row = $$('.tile:not(.end)', s); const upto = row.slice(0, row.indexOf(t) + 1);
+      const before = tokens(text).length;
+      const next = tokens(s.dataset.full).slice(0, before + upto.length);
+      history.push(text);
+      fly(upto, () => { text = joinTokens(next); renderField(upto.length); renderStripes(); });
+      return;
+    }
+    const w = e.target.closest('[data-words] .tile');
+    if (w && !playing) {
+      history.push(text);
+      const word = w.classList.contains('tag') ? '[' + w.textContent.trim() + ']' : w.textContent.trim();
+      fly([w], () => { w.style.opacity = ''; text = (text.trim() + ' ' + word).trim(); renderField(1); renderStripes(); });
+      return;
+    }
+    if (e.target.closest('[data-undo]') && history.length) { text = history.pop(); renderField(); renderStripes(); }
+    if (e.target.closest('[data-delw]')) { history.push(text); text = joinTokens(tokens(text).slice(0, -1)); renderField(); renderStripes(); }
+    if (e.target.closest('[data-clear]')) { history.push(text); text = ''; renderField(); renderStripes(); }
+    if (e.target.closest('[data-speak]')) { const k = e.target.closest('[data-speak]'); k.classList.remove('fire'); void k.offsetWidth; k.classList.add('fire'); if (text.trim()) speak(text.trim()); }
+    if (e.target.closest('[data-stop]')) finish(true);
+    const chip = e.target.closest('.chip');
+    if (chip && !playing) speak(chip.textContent.trim());
+  });
+
+  function speak(sentence) {
+    if (playing) return;
+    const parts = tokens(sentence);
+    scText.innerHTML = parts.map(p => `<span>${p}${' '}</span>`).join('');
+    composer.classList.add('is-speaking');
+    const spans = $$('span', scText); let i = 0;
+    playing = { sentence, timer: null };
+    const step = () => {
+      spans.forEach((s, k) => { s.classList.toggle('said', k < i); s.classList.toggle('now', k === i); });
+      if (i >= spans.length) { playing.timer = setTimeout(() => finish(false), 350); return; }
+      i++; playing.timer = setTimeout(step, 330);
+    };
+    playing.timer = setTimeout(step, 250);
+    setTimeout(() => { const s = $('[data-stop]', card); s && s.focus({ preventScroll: true }); }, 60);
+  }
+
+  function finish(stopped) {
+    if (!playing) return;
+    clearTimeout(playing.timer);
+    const sentence = playing.sentence; playing = null;
+    // Add the newest row, then fly the card text into it.
+    const row = document.createElement('button');
+    row.className = 'msg f'; row.innerHTML = `<span class="tx">${sentence}</span><span class="tm">now</span><span class="sp">${ICON('i-vol')}</span>`;
+    const from = rect(scText);
+    row.style.opacity = '0'; msgs.appendChild(row);
+    const rows = $$('.msg', msgs); if (rows.length > (talk.id ? 3 : 2)) rows[0].remove();
+    const land = () => { row.style.opacity = ''; row.classList.add('fresh'); composer.classList.remove('is-speaking'); text = ''; history = []; renderField(); renderStripes(); stripes.forEach(s => s.classList.add('gone')); setTimeout(reset, 2600); };
+    if (reduced()) { land(); return; }
+    const to = rect($('.tx', row));
+    const c = document.createElement('div'); c.className = 'flyer glass-thick cs';
+    Object.assign(c.style, { left: from.left + 'px', top: from.top + 'px', width: from.width + 'px', padding: '8px 14px', borderRadius: '18px', fontSize: '24px', color: 'var(--ink)' });
+    c.textContent = sentence; talk.appendChild(c);
+    composer.classList.remove('is-speaking');
+    c.animate([
+      { transform: 'translate(0,0) scale(1)', opacity: 1 },
+      { transform: `translate(${(to.left - from.left) * .4}px, ${(to.top - from.top) * .55}px) scale(.92)`, opacity: 1, offset: .55 },
+      { transform: `translate(${to.left - from.left - 14}px, ${to.top - from.top - 8}px) scale(.75)`, opacity: 0 }
+    ], { duration: 640, easing: 'cubic-bezier(.3,.7,.2,1)', fill: 'forwards' }).onfinish = () => { c.remove(); land(); };
+  }
+
+  // After a sentence, the demo puts "Can we" back so the rows can be tried again.
+  function reset() { if (playing || text) return; text = 'Can we'; renderField(); renderStripes(); }
+});
+</script>
+</body>
+</html>

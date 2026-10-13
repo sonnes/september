@@ -1,0 +1,1251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>September design system, direction A: Braun Instrument</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://rsms.me/inter/inter.css" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet" />
+<style>
+/* ================================================================ TOKENS */
+:root, .light {
+  --housing:#EDEBE6;      /* the body of the instrument */
+  --deck:#F4F2EE;         /* raised housing: the composer, sheets */
+  --key:#FAF9F6;          /* key tops, message sheet, note paper */
+  --key-hi:#FFFFFF;
+  --key-down:#EFEDE8;
+  --key-lit:#E4E0D7;      /* a group of keys a press will take */
+  --key-off:#EAE7E1;
+  --key-edge:#85817A;     /* 3.25:1 on housing: the key boundary */
+  --skirt:#C3BEB4;        /* the side of a key, seen from the front */
+  --line:#D8D4CC;         /* decorative hairline */
+  --display:#E6E2DA;      /* recessed window: the composer, fields */
+  --ink:#1F1F1E;
+  --ink-2:#5C5A55;
+  --ink-3:#66635C;
+  --signal:#F2B01E;       /* Speak, and only Speak */
+  --signal-hi:#F7C443;
+  --signal-skirt:#B07B00;
+  --primary:#2A2A28;      /* graphite key */
+  --primary-hi:#3A3936;
+  --on-primary:#F5F3EE;
+  --header:#242423;
+  --header-key:#363533;
+  --header-track:#161615;
+  --on-header:#F5F3EE;
+  --on-header-2:#C9C5BC;
+  --phrase:#47703A;
+  --history:#2F6690;
+  --model:#5C5A55;
+  --danger:#B3261E;
+  --live:#3B8A3A;
+  --focus:#1F1F1E;
+  --shadow-c:rgba(31,31,30,.22);
+  --grille-off:#CFCAC0;
+  --grille-on:#1F1F1E;
+  color-scheme:light;
+}
+.dark {
+  --housing:#1A1A19;
+  --deck:#222220;
+  --key:#2A2927;
+  --key-hi:#312F2D;
+  --key-down:#232220;
+  --key-lit:#3A3835;
+  --key-off:#232221;
+  --key-edge:#757169;
+  --skirt:#0A0A09;
+  --line:#33322F;
+  --display:#101010;
+  --ink:#EEEBE4;
+  --ink-2:#ABA79F;
+  --ink-3:#8C887F;
+  --signal:#F2B01E;
+  --signal-hi:#F7C443;
+  --signal-skirt:#7A5500;
+  --primary:#EEEBE4;
+  --primary-hi:#FFFFFF;
+  --on-primary:#1A1A19;
+  --header:#0E0E0D;
+  --header-key:#262523;
+  --header-track:#000000;
+  --on-header:#EEEBE4;
+  --on-header-2:#ABA79F;
+  --phrase:#8DBA6E;
+  --history:#7FB0D6;
+  --model:#ABA79F;
+  --danger:#F08A80;
+  --live:#6CC46A;
+  --focus:#EEEBE4;
+  --shadow-c:rgba(0,0,0,.6);
+  --grille-off:#34332F;
+  --grille-on:#EEEBE4;
+  color-scheme:dark;
+}
+:root {
+  --sans:"InterVariable", "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --r-display:8px; --r-key:10px; --r-surface:14px; --r-window:18px;
+  --travel:2px;
+  --motion:1;                   /* 0 under reduced motion */
+  --t-press:60ms; --t-release:140ms; --t-state:160ms; --t-panel:220ms; --t-send:260ms;
+  --ease-out:cubic-bezier(.2,.8,.2,1);
+  --ease-in-out:cubic-bezier(.4,0,.2,1);
+  --dwell:1200ms;
+}
+@media (prefers-reduced-motion: reduce) { :root { --motion:0; } }
+body.rm { --motion:0; }
+
+/* ================================================================ PAGE */
+* { box-sizing:border-box; margin:0; }
+[hidden] { display:none !important; }
+body { font-family:var(--sans); font-feature-settings:"cv05","cv08","tnum" 0; background:#DEDAD2; color:#1F1F1E;
+  -webkit-font-smoothing:antialiased; font-size:16px; line-height:1.5; padding:48px 32px 96px; }
+button { font:inherit; color:inherit; background:none; border:0; padding:0; }
+svg.i { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; flex-shrink:0; }
+.page { max-width:1376px; margin:0 auto; }
+.tnum { font-variant-numeric:tabular-nums; }
+
+.mast { display:grid; grid-template-columns:auto 1fr; gap:28px; align-items:start; padding-bottom:36px; border-bottom:1px solid #C9C4BA; }
+.mast .eyebrow { font-size:14px; font-weight:600; color:#5C5A55; letter-spacing:.01em; }
+.mast h1 { font-size:44px; line-height:1.1; font-weight:650; letter-spacing:-.025em; margin-top:6px; }
+.mast h1 span { color:#5C5A55; font-weight:450; }
+.thesis { font-size:19px; line-height:1.6; max-width:70ch; margin-top:16px; color:#2A2A28; }
+.serves { margin-top:20px; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:6px 32px; max-width:1080px; padding:0; list-style:none; }
+.serves li { font-size:15px; line-height:1.55; color:#3F3E3B; padding-left:20px; position:relative; }
+.serves li::before { content:""; position:absolute; left:2px; top:.55em; width:8px; height:8px; border-radius:50%; background:#1F1F1E; }
+.serves li:first-child::before { background:#F2B01E; box-shadow:0 0 0 1px #1F1F1E; }
+
+.toc { display:flex; flex-wrap:wrap; gap:8px; margin:24px 0 0; }
+.toc a { display:inline-flex; align-items:center; height:44px; padding:0 16px; border-radius:10px; background:#F4F2EE; border:1px solid #B5B0A6;
+  color:#1F1F1E; text-decoration:none; font-weight:500; font-size:15px; box-shadow:0 2px 0 #C3BEB4; }
+.toc a:focus-visible { outline:3px solid #1F1F1E; outline-offset:3px; }
+.rmctl { margin-left:auto; display:flex; align-items:center; gap:12px; font-size:15px; color:#3F3E3B; }
+
+section.sec { padding-top:64px; }
+.sec-h { display:flex; align-items:baseline; gap:16px; margin-bottom:8px; }
+.sec-h .n { font-size:15px; font-weight:600; color:#5C5A55; font-variant-numeric:tabular-nums; }
+.sec-h h2 { font-size:30px; font-weight:650; letter-spacing:-.02em; }
+.sec-p { color:#3F3E3B; max-width:78ch; font-size:16px; line-height:1.6; margin-bottom:24px; }
+h3.sub { font-size:18px; font-weight:650; margin:32px 0 12px; letter-spacing:-.005em; }
+
+.panel { background:#F4F2EE; border:1px solid #CBC6BC; border-radius:var(--r-surface); padding:24px; box-shadow:0 1px 0 #fff inset, 0 1px 2px rgba(31,31,30,.06); }
+.panel.dark { background:var(--housing); border-color:#000; color:var(--ink); }
+.grid2 { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+.grid3 { display:grid; grid-template-columns:repeat(3, 1fr); gap:20px; }
+.cap { font-size:13px; font-weight:500; color:#5C5A55; margin-top:10px; }
+.dark .cap { color:var(--ink-2); }
+.note { font-size:14px; color:#5C5A55; line-height:1.55; }
+code { font:500 13px ui-monospace, "SF Mono", Menlo, monospace; background:rgba(31,31,30,.07); padding:1px 5px; border-radius:4px; }
+
+/* ================================================================ SWATCHES */
+.sw-grid { display:grid; grid-template-columns:repeat(6, 1fr); gap:12px; }
+.sw { border-radius:12px; overflow:hidden; border:1px solid rgba(0,0,0,.12); background:#fff; }
+.dark .sw { background:#222220; border-color:#000; }
+.sw .swc { height:72px; position:relative; display:flex; align-items:flex-end; padding:8px 10px; font-weight:600; font-size:20px; }
+.sw .meta { padding:8px 10px 10px; font-size:13px; line-height:1.4; }
+.sw .meta b { display:block; font-weight:600; font-size:14px; }
+.sw .meta span { color:#5C5A55; font-variant-numeric:tabular-nums; }
+.dark .sw .meta span { color:#ABA79F; }
+
+table.t { width:100%; border-collapse:collapse; font-size:15px; }
+table.t th { text-align:left; font-weight:600; font-size:14px; color:#5C5A55; padding:8px 12px; border-bottom:1px solid #CBC6BC; }
+table.t td { padding:10px 12px; border-bottom:1px solid #DCD8D0; vertical-align:middle; }
+table.t td.r { font-variant-numeric:tabular-nums; font-weight:600; }
+.pair { display:inline-flex; align-items:center; justify-content:center; min-width:96px; height:32px; padding:0 10px; border-radius:6px; font-weight:600; font-size:14px; border:1px solid rgba(0,0,0,.1); }
+.pass { display:inline-block; font-size:13px; font-weight:600; padding:2px 8px; border-radius:999px; border:1px solid #47703A; color:#2E4D24; }
+
+/* type specimen */
+.ts { display:grid; grid-template-columns:200px 1fr 220px; align-items:baseline; gap:20px; padding:14px 0; border-bottom:1px solid #DCD8D0; }
+.ts .role { font-weight:600; font-size:15px; }
+.ts .spec { font-size:14px; color:#5C5A55; font-variant-numeric:tabular-nums; }
+
+/* radius + spacing + elevation */
+.rad { display:flex; gap:24px; align-items:flex-end; flex-wrap:wrap; }
+.rad > div { text-align:center; }
+.rad i { display:block; width:96px; height:72px; background:#FAF9F6; border:1.5px solid #1F1F1E; margin-bottom:8px; }
+.spc { display:flex; gap:20px; align-items:flex-end; flex-wrap:wrap; }
+.spc > div { text-align:center; font-size:13px; color:#5C5A55; font-variant-numeric:tabular-nums; }
+.spc i { display:block; background:#1F1F1E; height:12px; margin:0 auto 8px; }
+
+.xsec { position:relative; height:150px; border-radius:12px; background:#E3DFD7; overflow:hidden; }
+.mat { display:grid; grid-template-columns:repeat(4, 1fr); gap:16px; }
+.mat .m { height:120px; border-radius:var(--r-surface); display:flex; align-items:flex-end; padding:12px; font-size:14px; font-weight:600; }
+
+/* motion table */
+.ease { width:120px; height:48px; }
+
+/* ================================================================ KEY MATERIAL */
+.k {
+  --face:var(--key); --face-hi:var(--key-hi); --edge:var(--key-edge); --sk:var(--skirt); --legend:var(--ink);
+  position:relative; display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  min-height:48px; min-width:48px; padding:0 18px; border-radius:var(--r-key);
+  border:1px solid var(--edge); background:linear-gradient(180deg, var(--face-hi), var(--face));
+  color:var(--legend); font:500 16px/1.2 var(--sans); white-space:nowrap; cursor:pointer; user-select:none;
+  box-shadow:0 var(--travel) 0 var(--sk), 0 calc(var(--travel) + 3px) 6px -3px var(--shadow-c);
+  transform:translateY(0);
+  transition:transform calc(var(--motion) * var(--t-release)) var(--ease-out),
+             box-shadow calc(var(--motion) * var(--t-release)) var(--ease-out),
+             background-color var(--t-state), border-color var(--t-state);
+  margin-bottom:var(--travel);
+}
+.k:hover, .k.is-hover { --face-hi:var(--key-hi); --face:var(--key-hi); --edge:var(--ink-2); }
+.k:active, .k.is-pressed, .k.down {
+  transform:translateY(calc(var(--motion) * var(--travel)));
+  box-shadow:0 0 0 var(--sk), inset 0 2px 3px rgba(0,0,0,.16);
+  --face-hi:var(--key-down); --face:var(--key-down);
+  transition-duration:calc(var(--motion) * var(--t-press));
+}
+.k:focus-visible, .k.is-focus { outline:3px solid var(--focus); outline-offset:3px; }
+.k.scan { outline:4px solid var(--focus); outline-offset:4px; }
+.k[aria-disabled="true"] { --face:var(--key-off); --face-hi:var(--key-off); --edge:var(--line); --legend:var(--ink-3);
+  box-shadow:none; transform:translateY(var(--travel)); cursor:not-allowed; }
+.k svg.i { width:20px; height:20px; }
+
+/* graphite key: the primary action that is not Speak */
+.k.primary { --face:var(--primary); --face-hi:var(--primary-hi); --edge:var(--primary); --legend:var(--on-primary); --sk:#000; font-weight:600; }
+.dark .k.primary { --sk:#8C887F; }
+.k.primary:hover, .k.primary.is-hover { --face:var(--primary-hi); --face-hi:var(--primary-hi); }
+.k.primary:active, .k.primary.is-pressed { --face:var(--primary); --face-hi:var(--primary); }
+.k.primary[aria-disabled="true"] { --face:var(--key-off); --face-hi:var(--key-off); --legend:var(--ink-3); --edge:var(--line); }
+
+/* the signal key: Speak, Read aloud */
+.k.signal { --travel:3px; --face:var(--signal); --face-hi:var(--signal-hi); --edge:#1F1F1E; --legend:#1F1F1E; --sk:var(--signal-skirt);
+  border-width:1.5px; font-weight:650; font-size:17px; min-height:56px; padding:0 24px 0 20px; border-radius:12px; }
+.k.signal:hover, .k.signal.is-hover { --face-hi:#FAD060; --face:var(--signal-hi); }
+.k.signal:active, .k.signal.is-pressed, .k.signal.down { --face:#E3A410; --face-hi:#E3A410; }
+.k.signal[aria-disabled="true"] { --face:var(--key-off); --face-hi:var(--key-off); --edge:var(--key-edge); --legend:var(--ink-3); border-style:dashed; }
+.k.signal .lamp { width:10px; height:10px; border-radius:50%; background:#7A5A10; box-shadow:inset 0 1px 1px rgba(0,0,0,.4); transition:background var(--t-state), box-shadow var(--t-state); }
+.k.signal.down .lamp, .k.signal.latched .lamp { background:#FFF6DA; box-shadow:0 0 0 2px #1F1F1E, 0 0 10px 2px rgba(255,240,190,.9); }
+.k.signal[aria-disabled="true"] .lamp { background:var(--line); box-shadow:none; }
+.k.signal.latched { transform:translateY(calc(var(--motion) * 2px)); box-shadow:0 1px 0 var(--sk), inset 0 2px 3px rgba(0,0,0,.18); --face:#E8A912; --face-hi:#E8A912; }
+
+.k.flat { --face:transparent; --face-hi:transparent; border-color:transparent; box-shadow:none; margin-bottom:0; color:var(--ink); font-weight:600; padding:0 12px; }
+.k.flat:hover, .k.flat.is-hover { --face:var(--key-lit); --face-hi:var(--key-lit); border-color:transparent; }
+.k.flat:active, .k.flat.is-pressed { transform:none; box-shadow:inset 0 2px 3px rgba(0,0,0,.12); --face:var(--key-lit); --face-hi:var(--key-lit); }
+.k.danger { --legend:var(--danger); font-weight:600; }
+.k.danger-solid { --face:#B3261E; --face-hi:#C03229; --edge:#7E1A14; --legend:#fff; --sk:#7E1A14; font-weight:600; }
+.dark .k.danger-solid { --legend:#fff; }
+
+.k.round { border-radius:50%; padding:0; width:48px; height:48px;
+  background:radial-gradient(circle at 50% 35%, var(--face-hi), var(--face) 70%); }
+.k.round.lg { width:56px; height:56px; }
+.k.sq { padding:0; width:48px; }
+.k.round .emo { font-size:22px; line-height:1; }
+.k.round[aria-pressed="true"], .k.sq[aria-pressed="true"] { transform:translateY(calc(var(--motion) * 1px)); box-shadow:0 1px 0 var(--sk), inset 0 0 0 2px var(--ink); }
+
+/* suggestion word tile */
+.tile { font-size:18px; font-weight:500; min-height:48px; padding:0 15px; border-radius:var(--r-key); }
+.tile.punct { padding:0 12px; }
+.tile.lit { --face:var(--key-lit); --face-hi:var(--key-lit); --edge:var(--ink); }
+.tile.tag { --face:var(--display); --face-hi:var(--display); --legend:var(--ink-2); font-style:italic; font-weight:500; }
+.tile.code { --face:var(--primary); --face-hi:var(--primary-hi); --edge:var(--primary); --legend:var(--on-primary); --sk:#000; }
+.dark .tile.code { --sk:#8C887F; }
+.tile.starter { border-style:dashed; --face:var(--housing); --face-hi:var(--housing); }
+.tile.found { text-decoration:underline; text-decoration-thickness:2px; text-underline-offset:5px; }
+
+/* phrase chip */
+.chip { border-radius:999px; min-height:44px; padding:0 18px 0 14px; font-size:16px; }
+.chip .pin { color:var(--phrase); }
+.chip[aria-pressed="true"] .pin svg { fill:currentColor; }
+
+/* lane mark at the start of a row */
+.mark { flex-shrink:0; width:32px; height:32px; border-radius:8px; display:grid; place-items:center; color:#fff; font-size:13px; font-weight:700; }
+.mark svg.i { width:17px; height:17px; stroke-width:2; }
+.mark.phrase { background:var(--phrase); }
+.mark.history { background:var(--history); }
+.mark.model { background:transparent; color:var(--model); border:1.5px solid var(--key-edge); }
+.mark.starter { background:transparent; color:var(--ink); border:1.5px dashed var(--ink-2); }
+.mark.code { background:var(--primary); color:var(--on-primary); width:auto; padding:0 8px; }
+.dark .mark.phrase, .dark .mark.history { color:#1A1A19; }
+button.mark { cursor:pointer; }
+button.mark:focus-visible { outline:3px solid var(--focus); outline-offset:3px; }
+
+/* text field */
+.field { display:flex; flex-direction:column; gap:6px; }
+.field label { font-size:14px; font-weight:600; color:var(--ink-2); }
+.input { display:flex; align-items:center; gap:10px; height:48px; padding:0 14px; border-radius:var(--r-display); background:var(--display);
+  border:1px solid var(--key-edge); box-shadow:inset 0 2px 3px rgba(0,0,0,.10); font-size:17px; color:var(--ink); transition:border-color var(--t-state); }
+.input .ph { color:var(--ink-3); }
+.input.is-hover { border-color:var(--ink-2); }
+.input.is-focus { outline:3px solid var(--focus); outline-offset:3px; border-color:var(--ink); }
+.input.is-disabled { background:var(--key-off); border-style:dashed; box-shadow:none; color:var(--ink-3); }
+.input svg.i { color:var(--ink-2); }
+
+/* switch (toggle) */
+.sw-row { display:flex; align-items:center; gap:14px; min-height:48px; padding:0 4px; border-radius:var(--r-key); cursor:pointer; }
+.sw-row .lbl { font-weight:500; flex:1; }
+.tg { position:relative; width:72px; height:40px; border-radius:10px; background:var(--display); border:1px solid var(--key-edge);
+  box-shadow:inset 0 2px 4px rgba(0,0,0,.16); flex-shrink:0; }
+.tg::before, .tg::after { position:absolute; top:50%; transform:translateY(-50%); font-size:13px; font-weight:700; color:var(--ink-2); }
+.tg::before { content:"I"; left:13px; } .tg::after { content:"O"; right:11px; }
+.tg i { position:absolute; top:3px; left:3px; width:32px; height:32px; border-radius:7px; background:linear-gradient(180deg, var(--key-hi), var(--key));
+  border:1px solid var(--key-edge); box-shadow:0 2px 0 var(--skirt), 0 3px 5px -2px var(--shadow-c); z-index:1;
+  transition:left calc(var(--motion) * var(--t-state)) var(--ease-out); }
+.tg[aria-checked="true"] { background:var(--primary); border-color:var(--primary); }
+.tg[aria-checked="true"]::before { color:var(--on-primary); }
+.tg[aria-checked="true"] i { left:35px; }
+.sw-row .state { font-size:15px; font-weight:600; min-width:28px; color:var(--ink-2); font-variant-numeric:tabular-nums; }
+.sw-row.is-focus .tg, .sw-row:focus-visible .tg { outline:3px solid var(--focus); outline-offset:3px; }
+.sw-row:focus-visible { outline:none; }
+.sw-row.is-hover .tg i { border-color:var(--ink-2); }
+.sw-row.is-pressed .tg i { box-shadow:inset 0 2px 3px rgba(0,0,0,.16); }
+.sw-row.is-disabled { opacity:1; cursor:not-allowed; }
+.sw-row.is-disabled .lbl, .sw-row.is-disabled .state { color:var(--ink-3); }
+.sw-row.is-disabled .tg { border-style:dashed; box-shadow:none; background:var(--key-off); }
+.sw-row.is-disabled .tg i { box-shadow:none; background:var(--key-off); border-color:var(--line); }
+
+/* mode switch: a slide selector in the header */
+.mode { position:relative; display:grid; grid-template-columns:repeat(3, 1fr); height:48px; padding:3px; border-radius:11px; background:var(--header-track);
+  box-shadow:inset 0 2px 4px rgba(0,0,0,.5), 0 1px 0 rgba(255,255,255,.06); min-width:280px; }
+.mode .thumb { position:absolute; top:3px; bottom:3px; left:3px; width:calc((100% - 6px) / 3); border-radius:8px;
+  background:linear-gradient(180deg, #FFFFFF, #ECE9E2); box-shadow:0 2px 0 #9E998F, 0 3px 6px rgba(0,0,0,.5);
+  transition:transform calc(var(--motion) * var(--t-panel)) var(--ease-out); }
+.mode[data-on="1"] .thumb { transform:translateX(100%); }
+.mode[data-on="2"] .thumb { transform:translateX(200%); }
+.mode button { position:relative; z-index:1; font-weight:600; font-size:16px; color:var(--on-header-2); border-radius:8px; cursor:pointer;
+  transition:color var(--t-state); display:flex; align-items:center; justify-content:center; gap:6px; }
+.mode button[aria-pressed="true"] { color:#1F1F1E; }
+.mode button[aria-pressed="true"]::after { content:""; width:6px; height:6px; border-radius:50%; background:#1F1F1E; }
+.mode button:focus-visible, .mode button.is-focus { outline:3px solid #F5F3EE; outline-offset:2px; }
+.mode button.is-hover:not([aria-pressed="true"]) { color:#F5F3EE; background:rgba(255,255,255,.06); }
+.mode.is-disabled { opacity:.55; }
+
+/* header keys */
+.hk { --face:var(--header-key); --face-hi:#42413E; --edge:#4D4B47; --legend:var(--on-header); --sk:#000; font-weight:600; }
+.dark .hk { --face-hi:#2F2E2B; --edge:#3B3A37; }
+.hk:hover, .hk.is-hover { --face:#44433F; --face-hi:#4A4945; --edge:#6B6964; }
+.hk:active, .hk.is-pressed { --face:#2C2B29; --face-hi:#2C2B29; }
+.hk:focus-visible, .hk.is-focus { outline-color:#F5F3EE; }
+.avatar { width:26px; height:26px; border-radius:50%; background:#F5F3EE; color:#1F1F1E; display:grid; place-items:center; font-size:13px; font-weight:700; }
+
+/* surfaces */
+.sheet { background:var(--key); border:1px solid var(--line); border-radius:var(--r-surface);
+  box-shadow:0 1px 0 rgba(255,255,255,.6) inset, 0 1px 2px rgba(0,0,0,.06), 0 4px 12px -6px rgba(0,0,0,.10); }
+.dark .sheet { box-shadow:0 1px 0 rgba(255,255,255,.04) inset, 0 1px 2px rgba(0,0,0,.4); }
+.deck { background:var(--deck); border:1px solid var(--line); border-radius:var(--r-surface);
+  box-shadow:0 1px 0 rgba(255,255,255,.7) inset, 0 2px 0 var(--skirt), 0 10px 24px -12px var(--shadow-c); }
+.dark .deck { box-shadow:0 1px 0 rgba(255,255,255,.05) inset, 0 2px 0 #000, 0 10px 24px -12px rgba(0,0,0,.7); }
+.plate { background:var(--display); border-radius:var(--r-surface); box-shadow:inset 0 2px 5px rgba(0,0,0,.12); }
+.lifted { background:var(--deck); border:1px solid var(--line); border-radius:var(--r-surface); box-shadow:0 24px 48px -16px rgba(31,31,30,.38), 0 2px 6px rgba(31,31,30,.10); }
+
+/* dot grid, the perforation used sparingly */
+.perf { background-image:radial-gradient(circle, var(--grille-off) 1.6px, transparent 2px); background-size:10px 10px; }
+
+/* list row */
+.lrow { display:flex; align-items:center; gap:14px; min-height:72px; padding:12px 16px; border-radius:var(--r-key); cursor:pointer; position:relative; text-align:left; width:100%; color:var(--ink);
+  transition:background-color var(--t-state); }
+.lrow .tx { flex:1; min-width:0; }
+.lrow .t1 { font-size:17px; font-weight:600; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lrow .t2 { font-size:15px; color:var(--ink-2); display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lrow .tm { font-size:14px; color:var(--ink-2); font-variant-numeric:tabular-nums; align-self:flex-start; padding-top:3px; }
+.lrow:hover, .lrow.is-hover { background:var(--key-lit); }
+.lrow:focus-visible, .lrow.is-focus { outline:3px solid var(--focus); outline-offset:-3px; }
+.lrow.is-pressed { background:var(--key-down); box-shadow:inset 0 2px 3px rgba(0,0,0,.12); }
+.lrow[aria-current="true"] { background:var(--key); box-shadow:inset 4px 0 0 var(--ink), 0 1px 2px rgba(0,0,0,.08); }
+.lrow.is-disabled { color:var(--ink-3); cursor:not-allowed; }
+.lrow.is-disabled .t2 { color:var(--ink-3); }
+
+/* states table */
+.states { display:grid; grid-template-columns:180px repeat(5, 1fr); align-items:center; gap:0; border-top:1px solid #DCD8D0; }
+.states > div { padding:18px 12px; border-bottom:1px solid #DCD8D0; min-height:96px; display:flex; flex-direction:column; justify-content:center; align-items:flex-start; gap:6px; }
+.dark .states, .dark .states > div { border-color:#33322F; }
+.states .hd { min-height:0; padding:10px 12px; font-size:13px; font-weight:600; color:#5C5A55; }
+.dark .states .hd { color:var(--ink-2); }
+.states .nm { font-weight:600; font-size:15px; }
+.states .nm small { display:block; font-weight:400; font-size:13px; color:#5C5A55; margin-top:2px; }
+.dark .states .nm small { color:var(--ink-2); }
+
+/* dialog + toast */
+.dialog { width:440px; padding:24px; }
+.dialog h4 { font-size:20px; font-weight:650; letter-spacing:-.01em; display:flex; align-items:center; gap:10px; }
+.dialog p { color:var(--ink-2); margin-top:8px; font-size:16px; line-height:1.55; }
+.dialog .acts { display:flex; justify-content:flex-end; gap:12px; margin-top:24px; }
+.toast { display:flex; align-items:center; gap:14px; padding:10px 10px 10px 18px; border-radius:var(--r-surface); background:#242423; color:#F5F3EE; width:440px;
+  box-shadow:0 18px 36px -14px rgba(0,0,0,.45); border:1px solid #000; }
+.toast .lampd { width:10px; height:10px; border-radius:50%; background:#6CC46A; box-shadow:0 0 0 2px rgba(108,196,106,.25); flex-shrink:0; }
+.toast .msg { flex:1; font-size:16px; line-height:1.4; }
+.toast .msg small { display:block; color:#C9C5BC; font-size:14px; }
+
+/* ================================================================ WINDOW + SCREENS */
+.win { width:740px; height:940px; border-radius:var(--r-window); overflow:hidden; display:flex; flex-direction:column; background:var(--housing); color:var(--ink);
+  box-shadow:0 40px 80px -30px rgba(31,31,30,.55), 0 0 0 1px rgba(31,31,30,.25); position:relative; }
+.win.wide { width:1180px; }
+.hdr { height:64px; flex-shrink:0; background:var(--header); display:flex; align-items:center; gap:10px; padding:0 10px 0 84px; position:relative;
+  box-shadow:inset 0 -1px 0 rgba(0,0,0,.6), 0 1px 0 rgba(255,255,255,.04); }
+.hdr .lights { position:absolute; left:18px; top:50%; transform:translateY(-50%); display:flex; gap:8px; }
+.hdr .lights i { width:12px; height:12px; border-radius:50%; display:block; box-shadow:inset 0 0 0 .5px rgba(0,0,0,.35); }
+.hdr .space { min-height:48px; padding:0 12px 0 10px; font-size:16px; }
+.hdr .mode { flex:1; }
+.hdr .k { margin-bottom:0; }
+.body { flex:1; min-height:0; display:flex; flex-direction:column; padding:16px 20px 12px; gap:10px; }
+.lblrow { display:flex; align-items:center; gap:10px; min-height:44px; padding-left:4px; font-size:14px; font-weight:600; color:var(--ink-2); }
+.lblrow .ct { font-variant-numeric:tabular-nums; font-weight:500; color:var(--ink-3); }
+.lblrow .k { min-height:40px; font-size:15px; margin-left:auto; }
+.lblrow .k.flat { min-height:44px; }
+
+.msgs .m { display:flex; align-items:center; gap:14px; min-height:60px; padding:6px 8px 6px 18px; }
+.msgs .m + .m { border-top:1px solid var(--line); }
+.msgs .m .tx { flex:1; font-size:18px; line-height:1.4; }
+.msgs .m .tm { font-size:14px; color:var(--ink-2); font-variant-numeric:tabular-nums; }
+.msgs .m .k.round { width:44px; height:44px; margin-bottom:2px; }
+.msgs .m.new { animation:arrive calc(var(--motion) * 700ms) var(--ease-out); }
+@keyframes arrive { from { background:var(--key-lit); } to { background:transparent; } }
+
+.stripes { display:flex; flex-direction:column; gap:8px; }
+.stripe { display:flex; align-items:center; gap:8px; overflow:hidden; }
+.stripe .k { margin-bottom:2px; }
+.stripe .end { margin-left:auto; flex-shrink:0; }
+.words { display:flex; flex-wrap:wrap; gap:8px; padding-top:2px; }
+
+.composer { padding:14px; display:flex; flex-direction:column; gap:12px; }
+.display { position:relative; min-height:92px; padding:16px 18px; border-radius:var(--r-display); background:var(--display);
+  box-shadow:inset 0 2px 5px rgba(0,0,0,.14), inset 0 0 0 2px var(--ink); font-size:22px; line-height:1.4; color:var(--ink); }
+.dark .display { box-shadow:inset 0 2px 6px rgba(0,0,0,.8), inset 0 0 0 2px var(--ink-3); }
+.display .ghost { color:var(--ink-3); }
+.display .added { text-decoration:underline; text-decoration-color:var(--ink); text-decoration-thickness:3px; text-underline-offset:6px;
+  transition:text-decoration-color calc(var(--motion) * 1400ms) ease 600ms; }
+.display .added.fade { text-decoration-color:transparent; }
+.caret { display:inline-block; width:2px; height:1.15em; background:var(--ink); vertical-align:-.2em; margin-left:1px; animation:blink 1.1s steps(1) infinite; }
+@keyframes blink { 50% { opacity:0; } }
+body.rm .caret { animation:none; }
+@media (prefers-reduced-motion: reduce) { .caret { animation:none; } }
+.keys { display:flex; align-items:center; gap:8px; }
+.keys .sep { width:1px; height:32px; background:var(--line); margin:0 4px; }
+.keys .grow { flex:1; }
+.keys .k { margin-bottom:3px; }
+.hints { display:flex; gap:18px; justify-content:center; font-size:14px; color:var(--ink-2); padding:2px 0 0; }
+.kc { display:inline-flex; align-items:center; height:24px; padding:0 7px; border-radius:6px; border:1px solid var(--key-edge); background:var(--key);
+  box-shadow:0 1.5px 0 var(--skirt); font-size:13px; font-weight:600; color:var(--ink); margin-right:6px; }
+.out-dot { position:absolute; top:6px; right:6px; width:9px; height:9px; border-radius:50%; background:var(--live); box-shadow:0 0 0 2px var(--deck); }
+
+/* speaking card */
+.speaking { display:grid; grid-template-columns:auto 1fr; gap:18px; align-items:center; min-height:92px; padding:14px 18px; border-radius:var(--r-display);
+  background:var(--display); box-shadow:inset 0 2px 5px rgba(0,0,0,.14), inset 0 0 0 2px var(--ink); }
+.speaking .said { font-size:22px; line-height:1.4; }
+.speaking .said .w { color:var(--ink-3); transition:color calc(var(--motion) * 120ms); }
+.speaking .said .w.on { color:var(--ink); }
+.speaking .who { font-size:14px; font-weight:600; color:var(--ink-2); display:flex; align-items:center; gap:8px; margin-bottom:2px; }
+.grille { width:72px; height:72px; display:block; }
+.grille circle { fill:var(--grille-off); transition:fill calc(var(--motion) * 90ms); }
+.grille circle.on { fill:var(--grille-on); }
+
+/* dwell dial */
+.dial { position:absolute; top:-12px; right:-12px; width:26px; height:26px; border-radius:50%; background:var(--deck); box-shadow:0 0 0 2px var(--ink), 0 2px 4px rgba(0,0,0,.2);
+  display:none; z-index:3; }
+.dwelling .dial, .dial.show { display:block; }
+.dial::before { content:""; position:absolute; inset:3px; border-radius:50%;
+  background:conic-gradient(var(--ink) calc(var(--p, 0) * 360deg), transparent 0); }
+.dial::after { content:""; position:absolute; inset:-6px; border-radius:50%;
+  background:repeating-conic-gradient(from -1.5deg, var(--ink) 0 3deg, transparent 3deg 30deg);
+  -webkit-mask:radial-gradient(circle, transparent 15px, #000 15.5px, #000 18px, transparent 18.5px); mask:radial-gradient(circle, transparent 15px, #000 15.5px, #000 18px, transparent 18.5px); }
+.dwelling { --edge:var(--ink); }
+
+.bigdial { width:180px; height:180px; position:relative; border-radius:50%; background:var(--key); border:1px solid var(--key-edge);
+  box-shadow:0 3px 0 var(--skirt), 0 10px 20px -10px var(--shadow-c); }
+.bigdial .face { position:absolute; inset:18px; border-radius:50%; background:conic-gradient(var(--ink) calc(var(--p, 0) * 360deg), var(--display) 0); box-shadow:inset 0 2px 4px rgba(0,0,0,.12); }
+.bigdial .face::after { content:""; position:absolute; inset:14px; border-radius:50%; background:var(--key); box-shadow:0 1px 2px rgba(0,0,0,.15); }
+.bigdial .ticks { position:absolute; inset:4px; border-radius:50%; background:repeating-conic-gradient(from -1deg, var(--ink) 0 2deg, transparent 2deg 30deg);
+  -webkit-mask:radial-gradient(circle, transparent 74px, #000 75px); mask:radial-gradient(circle, transparent 74px, #000 75px); }
+.bigdial .val { position:absolute; inset:0; display:grid; place-content:center; text-align:center; z-index:2; font-variant-numeric:tabular-nums; }
+.bigdial .val b { font-size:28px; font-weight:650; letter-spacing:-.02em; }
+.bigdial .val span { font-size:13px; color:var(--ink-2); font-weight:500; }
+
+/* demo panels */
+.demo { display:grid; grid-template-columns:1fr 300px; gap:24px; align-items:start; }
+.demo .side { font-size:15px; line-height:1.6; color:#3F3E3B; }
+.demo .side p + p { margin-top:10px; }
+.ctlrow { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:14px; }
+.seg { display:inline-flex; padding:3px; gap:3px; border-radius:10px; background:var(--display); box-shadow:inset 0 2px 3px rgba(0,0,0,.12); }
+.seg button { min-height:40px; padding:0 12px; border-radius:7px; font-weight:600; font-size:14px; color:var(--ink-2); cursor:pointer; }
+.seg button[aria-pressed="true"] { background:var(--key-hi); color:var(--ink); box-shadow:0 1.5px 0 var(--skirt), 0 0 0 1px var(--key-edge); }
+.seg button:focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
+
+/* notes screen */
+.notes-body { flex:1; min-height:0; display:grid; grid-template-columns:300px 1fr; }
+.nlist { background:var(--housing); border-right:1px solid var(--line); padding:16px 12px; display:flex; flex-direction:column; gap:4px; }
+.nlist .lrow { min-height:76px; }
+.paper { background:var(--key); position:relative; overflow:hidden; }
+.doc { max-width:680px; margin:0 auto; padding:48px 40px; }
+.doc .meta { font-size:14px; color:var(--ink-2); font-variant-numeric:tabular-nums; margin-bottom:10px; }
+.doc h1 { font-size:36px; font-weight:650; letter-spacing:-.025em; line-height:1.15; margin-bottom:18px; }
+.doc .p { font-size:20px; line-height:1.6; color:var(--ink); }
+.doc .p + .p { margin-top:10px; }
+.doc h2 { font-size:24px; font-weight:650; letter-spacing:-.015em; margin:28px 0 6px; }
+.doc ul { list-style:none; padding:0; font-size:20px; line-height:1.6; }
+.doc ul li { padding-left:28px; position:relative; }
+.doc ul li::before { content:""; position:absolute; left:8px; top:.68em; width:7px; height:7px; background:var(--ink); border-radius:1px; }
+.doc .task { display:flex; align-items:center; gap:12px; font-size:20px; line-height:1.6; }
+.doc .task i { width:22px; height:22px; border-radius:5px; border:2px solid var(--ink); flex-shrink:0; display:grid; place-items:center; }
+.doc .task.done { color:var(--ink-2); text-decoration:line-through; }
+.doc .task.done i { background:var(--ink); }
+.doc .task.done i svg { color:var(--key); width:14px; height:14px; stroke-width:3; }
+.readbar { position:absolute; left:50%; bottom:24px; transform:translateX(-50%); display:flex; gap:8px; align-items:center; padding:8px; }
+.readbar .k { margin-bottom:3px; }
+
+/* screens grid */
+.screens { display:flex; gap:32px; flex-wrap:wrap; align-items:flex-start; }
+.screens figure { margin:0; }
+@media (max-width:1580px) { .screens .win:not(.wide) { zoom:.9; } }
+.screens figcaption { font-size:15px; font-weight:600; margin-bottom:12px; color:#2A2A28; }
+.screens figcaption span { font-weight:400; color:#5C5A55; }
+
+.logo { width:72px; height:72px; border-radius:16px; position:relative; background:linear-gradient(180deg, #FFFFFF, #F1EFEA); border:1.5px solid #1F1F1E;
+  box-shadow:0 4px 0 #1F1F1E, 0 10px 18px -8px rgba(0,0,0,.35); display:grid; place-items:center; margin-bottom:4px; }
+.logo b { font-size:26px; font-weight:700; letter-spacing:-.03em; color:#1F1F1E; }
+.logo i { position:absolute; top:9px; right:9px; width:9px; height:9px; border-radius:50%; background:#F2B01E; box-shadow:0 0 0 1.5px #1F1F1E; }
+.logo.sm { width:40px; height:40px; border-radius:10px; box-shadow:0 2.5px 0 #000; border-color:#000; }
+.logo.sm b { font-size:15px; } .logo.sm i { width:6px; height:6px; top:5px; right:5px; }
+.wordmark { font-size:28px; font-weight:650; letter-spacing:-.03em; }
+.wordmark span { color:#9C988F; font-weight:500; }
+
+.crit { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+.crit ul { padding-left:20px; line-height:1.6; color:#3F3E3B; font-size:15px; }
+.crit li + li { margin-top:6px; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-vol" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9z"/><path d="M19 3v4"/><path d="M21 5h-4"/></symbol>
+    <symbol id="i-chevs" viewBox="0 0 24 24"><path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/></symbol>
+    <symbol id="i-ret" viewBox="0 0 24 24"><path d="M20 4v7a4 4 0 0 1-4 4H4"/><path d="m9 10-5 5 5 5"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+    <symbol id="i-del" viewBox="0 0 24 24"><path d="M10 5a2 2 0 0 0-1.34.52l-5.5 5.5a1 1 0 0 0 0 1.46l5.5 5.5A2 2 0 0 0 10 19h9a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z"/><path d="m12 9 6 6"/><path d="m18 9-6 6"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="i-phones" viewBox="0 0 24 24"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></symbol>
+    <symbol id="i-present" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  </defs>
+</svg>
+
+<div class="page">
+
+<!-- ============================================================ MASTHEAD -->
+<header class="mast">
+  <div>
+    <div class="logo" aria-label="September mark"><b>Sep</b><i></i></div>
+  </div>
+  <div>
+    <div class="eyebrow">Design system exploration · Direction A · 2026-10-13</div>
+    <h1>Braun Instrument <span>for September</span></h1>
+    <p class="thesis">
+      September is a tool the user holds for hours a day, so this direction builds it like a Braun instrument.
+      Each control is a key with a visible edge and a short, honest travel when pressed.
+      A warm off-white housing and graphite legends keep the screen calm, and Speak is the one yellow key, the only colour that asks for attention.
+      Other colours sort suggestions by source, and a mark beside each row carries the same meaning for a reader who does not see colour.
+      The delight is in precision: keys that go down, a dial that fills while the eye rests on a word, and a speaker grille that moves with the voice.
+    </p>
+    <ul class="serves">
+      <li>Speak is the only yellow key. The user and the partner find it in one look.</li>
+      <li>Each control stays in its current position. The motor memory of the user stays valid.</li>
+      <li>Keys are 48px or larger. Speak is 56px high. Gaps between keys are 8px or more.</li>
+      <li>A pressed key goes down 2px and its face gets darker. A switch user or a gaze user sees each press.</li>
+      <li>The focus ring is a 3px graphite line with a 3px gap. The switch scan ring is 4px.</li>
+      <li>Reading text on Talk is 16px or larger. The composer text is 22px.</li>
+      <li>Each lane colour has a mark with an icon. No meaning comes from colour alone.</li>
+      <li>Under reduced motion, keys do not move. Their face and shadow still change.</li>
+    </ul>
+    <nav class="toc" aria-label="Sections">
+      <a href="#tokens">Tokens</a><a href="#primitives">Primitives</a><a href="#signature">Signature interactions</a><a href="#screens">Screens</a><a href="#critique">Weaknesses</a>
+      <label class="rmctl"><span>Simulate reduced motion</span>
+        <span class="sw-row light" role="switch" aria-checked="false" tabindex="0" id="rmSwitch" style="min-height:44px">
+          <span class="tg" aria-checked="false"><i></i></span><span class="state">Off</span>
+        </span>
+      </label>
+    </nav>
+  </div>
+</header>
+
+<!-- ============================================================ TOKENS -->
+<section class="sec" id="tokens">
+  <div class="sec-h"><span class="n">01</span><h2>Tokens</h2></div>
+  <p class="sec-p">The palette replaces indigo and zinc. A warm off-white and graphite pair does the work of the housing and the legends. Yellow is the signal and marks the key that makes September speak. Green and blue are functional: they sort suggestion rows by source.</p>
+
+  <h3 class="sub">Colour, light</h3>
+  <div class="sw-grid" id="swLight"></div>
+  <h3 class="sub">Colour, dark</h3>
+  <div class="panel dark"><div class="sw-grid" id="swDark"></div></div>
+
+  <h3 class="sub">Contrast of the main pairs (WCAG 2.2)</h3>
+  <div class="panel" style="padding:8px 16px">
+    <table class="t">
+      <thead><tr><th>Pair</th><th>Use</th><th>Light</th><th>Ratio</th><th>Dark</th><th>Ratio</th><th>Needs</th></tr></thead>
+      <tbody id="contrast"></tbody>
+    </table>
+  </div>
+
+  <div class="grid2" style="margin-top:20px">
+    <div>
+      <h3 class="sub">Type: Inter, one family</h3>
+      <div class="panel">
+        <p class="note" style="margin-bottom:12px">Inter replaces Noto Sans, Lexend, and Fraunces. Inter is a neo-grotesque in the line of Akzidenz-Grotesk, the face on Braun legends. Its optical-size axis keeps large titles tight and opens small text. The alternates <code>cv05</code> and <code>cv08</code> give a tailed l and a serifed I, so <b style="font-weight:600">Il1</b> stay distinct for a tired reader or a partner at a distance. Tabular figures set the times. Inter covers Latin, Greek, and Cyrillic, which is less than Noto.</p>
+        <div id="typescale"></div>
+      </div>
+    </div>
+    <div>
+      <h3 class="sub">Radius</h3>
+      <div class="panel">
+        <div class="rad">
+          <div><i style="border-radius:8px"></i><div class="cap">display 8</div></div>
+          <div><i style="border-radius:10px;width:72px;height:48px"></i><div class="cap">key 10</div></div>
+          <div><i style="border-radius:50%;width:56px;height:56px"></i><div class="cap">round key</div></div>
+          <div><i style="border-radius:14px"></i><div class="cap">surface 14</div></div>
+          <div><i style="border-radius:18px;width:120px"></i><div class="cap">window 18</div></div>
+        </div>
+        <p class="note" style="margin-top:14px">Corners are small and equal across a family, like the keys of the ET66. Round keys are for single-glyph actions: moods, speak again, More. The pill is gone, except on phrase chips.</p>
+      </div>
+      <h3 class="sub">Spacing (4px base)</h3>
+      <div class="panel">
+        <div class="spc">
+          <div><i style="width:4px"></i>4</div><div><i style="width:8px"></i>8</div><div><i style="width:12px"></i>12</div><div><i style="width:16px"></i>16</div>
+          <div><i style="width:20px"></i>20</div><div><i style="width:24px"></i>24</div><div><i style="width:32px"></i>32</div><div><i style="width:48px"></i>48</div><div><i style="width:64px"></i>64</div>
+        </div>
+        <p class="note" style="margin-top:14px">The gap between two keys is 8px at minimum. With gaze input on, the gap becomes 12px and keys grow to 56px. The header stays 64px.</p>
+      </div>
+    </div>
+  </div>
+
+  <h3 class="sub">Material and elevation</h3>
+  <div class="panel">
+    <div class="mat">
+      <div><div class="m plate" style="background:#E6E2DA">Display</div><p class="cap">Recessed. The composer window, fields, switch tracks. Inset shadow, 2px graphite keyline on the composer.</p></div>
+      <div><div class="m" style="background:#EDEBE6;border:1px solid #D8D4CC">Housing</div><p class="cap">Flat. The body behind everything. No shadow.</p></div>
+      <div><div class="m sheet">Sheet</div><p class="cap">One hairline, 1px shadow. Messages, the note paper, cards.</p></div>
+      <div><div class="m deck">Deck</div><p class="cap">Raised with a 2px skirt. The composer and the reading bar: the parts the hand works on.</p></div>
+    </div>
+    <div class="grid2" style="margin-top:20px;align-items:center">
+      <div class="xsec" aria-label="Cross-section of a key at rest and pressed">
+        <svg viewBox="0 0 560 150" width="100%" height="150" aria-hidden="true">
+          <rect x="0" y="112" width="560" height="38" fill="#CFCAC0"/>
+          <text x="16" y="138" font-family="Inter" font-size="13" font-weight="600" fill="#3F3E3B">Housing</text>
+          <!-- rest key -->
+          <rect x="90" y="62" width="150" height="50" rx="10" fill="#C3BEB4"/>
+          <rect x="90" y="58" width="150" height="50" rx="10" fill="#FAF9F6" stroke="#85817A"/>
+          <text x="165" y="89" text-anchor="middle" font-family="Inter" font-size="16" font-weight="500" fill="#1F1F1E">Rest</text>
+          <path d="M252 58v50" stroke="#1F1F1E" stroke-width="1.5"/><path d="M247 58h10M247 108h10" stroke="#1F1F1E" stroke-width="1.5"/>
+          <text x="262" y="78" font-family="Inter" font-size="12" fill="#3F3E3B">48 tall</text>
+          <text x="262" y="96" font-family="Inter" font-size="12" fill="#3F3E3B">2px skirt</text>
+          <!-- pressed key -->
+          <rect x="350" y="62" width="150" height="50" rx="10" fill="#EFEDE8" stroke="#85817A"/>
+          <text x="425" y="93" text-anchor="middle" font-family="Inter" font-size="16" font-weight="500" fill="#1F1F1E">Pressed</text>
+          <path d="M512 58v4" stroke="#1F1F1E" stroke-width="1.5"/>
+          <text x="520" y="66" font-family="Inter" font-size="12" fill="#3F3E3B">2px</text>
+          <text x="16" y="28" font-family="Inter" font-size="13" font-weight="600" fill="#3F3E3B">A key, seen from the side</text>
+        </svg>
+      </div>
+      <p class="note">A key has a face, a 1px edge, and a skirt below it that reads as its side. A press moves the face down by the height of the skirt, so the key sits flush with the housing. The face gets darker at the same time. Speak has a 3px skirt and travels 3px. A latched key, such as a chosen mood or Speak while it plays, stays 1–2px down until it is released.</p>
+    </div>
+  </div>
+
+  <h3 class="sub">Motion</h3>
+  <div class="panel" style="padding:8px 16px">
+    <table class="t">
+      <thead><tr><th>Token</th><th>Duration</th><th>Easing</th><th>Used for</th><th>Under reduced motion</th></tr></thead>
+      <tbody>
+        <tr><td><code>--t-press</code></td><td class="r">60ms</td><td>out <code>.2,.8,.2,1</code></td><td>A key goes down</td><td>No movement. Face and inset shadow change at once.</td></tr>
+        <tr><td><code>--t-release</code></td><td class="r">140ms</td><td>out <code>.2,.8,.2,1</code></td><td>A key comes back up. No overshoot.</td><td>Same as press.</td></tr>
+        <tr><td><code>--t-state</code></td><td class="r">160ms</td><td>linear colour</td><td>Hover, lit tiles, switch thumb</td><td>Thumb jumps. Colour change stays.</td></tr>
+        <tr><td><code>--t-panel</code></td><td class="r">220ms</td><td>out</td><td>Mode thumb slides, sheets open</td><td>Instant.</td></tr>
+        <tr><td><code>--t-send</code></td><td class="r">260ms</td><td>out</td><td>Spoken sentence lands in the message sheet</td><td>Row appears with a tint, no slide.</td></tr>
+        <tr><td><code>--dwell</code></td><td class="r">0.6–2.0s</td><td>linear</td><td>Dwell dial sweep. Set by the user.</td><td>Dial fills in four steps of a quarter.</td></tr>
+      </tbody>
+    </table>
+    <p class="note" style="padding:12px 0 8px">Motion is opt-out with one variable. Every duration is <code>calc(var(--motion) * t)</code>, and every travel is <code>calc(var(--motion) * 2px)</code>. The media query and the switch at the top of this page set <code>--motion: 0</code>. No meaning depends on movement.</p>
+  </div>
+</section>
+
+<!-- ============================================================ PRIMITIVES -->
+<section class="sec" id="primitives">
+  <div class="sec-h"><span class="n">02</span><h2>Primitives</h2></div>
+  <p class="sec-p">Each row shows the five states with forced classes. Hover only adds a lighter face and a darker edge. Nothing appears on hover that is not already on the screen.</p>
+
+  <div class="panel light" style="padding:8px 20px">
+    <div class="states" id="states"></div>
+  </div>
+
+  <h3 class="sub">Dark</h3>
+  <div class="panel dark" style="padding:8px 20px">
+    <div class="states" id="statesDark"></div>
+  </div>
+
+  <h3 class="sub">Surfaces, list rows, dialog, toast</h3>
+  <div class="grid2">
+    <div class="panel light">
+      <div class="sheet" style="padding:6px">
+        <button class="lrow" aria-current="true"><span class="tx"><span class="t1">Breathing clinic</span><span class="t2">Ask about the night mask first.</span></span><span class="tm">10:42</span></button>
+        <button class="lrow is-hover"><span class="tx"><span class="t1">Care plan</span><span class="t2">Morning: 8:00 tablets, then porridge.</span></span><span class="tm">Mon</span></button>
+        <button class="lrow is-focus"><span class="tx"><span class="t1">Things to tell Sam</span><span class="t2">The garden photos, the new chair.</span></span><span class="tm">Sun</span></button>
+        <button class="lrow is-pressed"><span class="tx"><span class="t1">Holiday ideas</span><span class="t2">Somewhere flat, with a lift.</span></span><span class="tm">3 Oct</span></button>
+        <button class="lrow is-disabled" aria-disabled="true"><span class="tx"><span class="t1">Archived note</span><span class="t2">Read only.</span></span><span class="tm">Aug</span></button>
+      </div>
+      <p class="cap">List row: current, hover, focus, pressed, disabled. The current row is a raised key with a 4px graphite bar, so it does not depend on tint.</p>
+    </div>
+    <div class="panel light" style="display:flex;flex-direction:column;gap:20px;align-items:center;background:#DCD8CF">
+      <div class="lifted dialog" role="dialog" aria-labelledby="dlgT">
+        <h4 id="dlgT">Delete Dr Patel?</h4>
+        <p>This deletes the space and every message in it. You cannot undo this.</p>
+        <div class="acts">
+          <button class="k">Keep it</button>
+          <button class="k danger-solid is-focus"><svg class="i"><use href="#i-trash"/></svg>Delete space</button>
+        </div>
+      </div>
+      <div class="toast" role="status">
+        <span class="lampd" aria-hidden="true"></span>
+        <span class="msg">Voice saved<small>Rachel speaks your next message.</small></span>
+        <button class="k round hk" aria-label="Close" style="width:44px;height:44px"><svg class="i"><use href="#i-x"/></svg></button>
+      </div>
+      <p class="cap" style="text-align:center">Dialog: a lifted deck. The destructive key is red with a trash glyph and the words "Delete space". The toast is a graphite slab with a status lamp and a 44px close key. It stays 15 seconds.</p>
+    </div>
+  </div>
+
+  <h3 class="sub">Brand mark</h3>
+  <div class="panel light" style="display:flex;gap:40px;align-items:center">
+    <div class="logo"><b>Sep</b><i></i></div>
+    <div class="logo sm"><b>Sep</b><i></i></div>
+    <div class="wordmark">Sep<span>tember</span></div>
+    <p class="note" style="max-width:52ch">The keycap mark stays, seen from the front instead of from above. It is an off-white key with a graphite keyline and skirt, an Inter 700 legend, and a yellow lamp in the corner. The lamp is the Speak colour. The wordmark keeps the ghosted "tember" for autocomplete.</p>
+  </div>
+</section>
+
+<!-- ============================================================ SIGNATURE -->
+<section class="sec" id="signature">
+  <div class="sec-h"><span class="n">03</span><h2>Signature interactions</h2></div>
+  <p class="sec-p">The three demonstrations below are live. Use a mouse, the Tab key, or the scan control. Turn on "Simulate reduced motion" at the top to see the reduced versions.</p>
+
+  <!-- (a) dwell -->
+  <h3 class="sub">a. Dwell and switch scanning</h3>
+  <div class="panel light demo" style="align-items:center">
+    <div>
+      <div class="sheet" style="padding:18px">
+        <div class="display" id="dwDisplay" style="min-height:64px;font-size:22px">I would like <span class="caret"></span></div>
+        <div class="words" id="dwTiles" style="margin-top:18px;gap:12px"></div>
+        <div class="ctlrow">
+          <span class="note" style="font-weight:600">Dwell time</span>
+          <span class="seg" id="dwTime">
+            <button aria-pressed="false" data-ms="800">0.8 s</button><button aria-pressed="true" data-ms="1200">1.2 s</button><button aria-pressed="false" data-ms="1600">1.6 s</button>
+          </span>
+          <button class="k" id="scanBtn" style="margin-left:auto">Start switch scan</button>
+          <button class="k primary" id="switchBtn" aria-disabled="true">Switch press</button>
+          <button class="k flat" id="dwReset">Reset</button>
+        </div>
+      </div>
+    </div>
+    <div class="side">
+      <div class="bigdial" id="bigdial" style="margin:0 auto 16px"><div class="ticks"></div><div class="face"></div><div class="val"><b id="dwVal">1.2 s</b><span id="dwState">Dwelling</span></div></div>
+      <p>Rest the pointer on a word. A dial appears on the corner of the key and fills like the minute hand of a Braun clock. The key edge turns graphite. At a full turn the key presses itself and the word goes into the display.</p>
+      <p>Move away before the turn ends and the dial empties. Switch scan moves a 4px ring from key to key. The switch press, or the space bar, takes the key in the ring.</p>
+    </div>
+  </div>
+
+  <!-- (b) speak -->
+  <h3 class="sub">b. The Speak moment</h3>
+  <div class="panel light demo">
+    <div>
+      <div class="sheet msgs" id="spMsgs" style="margin-bottom:14px">
+        <div class="m"><span class="tx">Morning. Thanks for fitting me in.</span><span class="tm">10:31</span><button class="k round" aria-label="Speak again"><svg class="i"><use href="#i-vol"/></svg></button></div>
+        <div class="m"><span class="tx">The new dose makes me very tired after lunch.</span><span class="tm">10:36</span><button class="k round" aria-label="Speak again"><svg class="i"><use href="#i-vol"/></svg></button></div>
+      </div>
+      <div class="deck composer" id="spDeck">
+        <div id="spSlot"></div>
+        <div class="keys">
+          <button class="k sq" aria-label="Undo"><svg class="i"><use href="#i-undo"/></svg></button>
+          <button class="k sq" aria-label="Delete last word"><svg class="i"><use href="#i-del"/></svg></button>
+          <span class="grow"></span>
+          <button class="k flat" id="spWrite" hidden>Write next</button>
+          <button class="k" id="spStop" hidden><svg class="i"><use href="#i-stop"/></svg>Stop</button>
+          <button class="k signal" id="spKey"><span class="lamp" aria-hidden="true"></span><svg class="i"><use href="#i-vol"/></svg><span id="spLabel">Speak</span></button>
+        </div>
+      </div>
+    </div>
+    <div class="side">
+      <p>Speak is a latching key. A press moves it down 3px, and it stays 2px down while the voice plays. Its lamp lights and its legend changes to "Speaking". The display becomes a speaker: a round perforated grille moves with the level of the voice, and each word goes from grey to graphite as the voice says it.</p>
+      <p>At the end the key releases, the sentence goes into the message sheet with a short tint, and the display is empty for the next sentence. Stop is a normal key beside it, with a word and a glyph.</p>
+      <div class="ctlrow"><button class="k" id="spReset">Reset demo</button></div>
+    </div>
+  </div>
+
+  <!-- (c) accept -->
+  <h3 class="sub">c. A suggestion goes into the composer</h3>
+  <div class="panel light demo">
+    <div>
+      <div class="stripes" id="acRows" style="margin-bottom:14px"></div>
+      <div class="deck composer">
+        <div class="display" id="acDisplay"></div>
+      </div>
+    </div>
+    <div class="side">
+      <p>Point at a tile or move focus to it. The tiles up to that word light as one group, and the display shows the words in grey after the caret. A press takes the group. The keys go down one after another, 30ms apart, like a run of keys under a finger.</p>
+      <p>The new words carry a 3px graphite underline that fades after a second, so the eye finds what changed. Under reduced motion the keys go down together and the underline stays for two seconds.</p>
+      <div class="ctlrow"><button class="k" id="acReset">Reset demo</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ SCREENS -->
+<section class="sec" id="screens">
+  <div class="sec-h"><span class="n">04</span><h2>Screens</h2></div>
+  <p class="sec-p">The floating panel at 740 by 940 points. Every control keeps the position it has today: header, the messages, the suggestion rows, the word row, the composer, and the key line.</p>
+  <div class="screens">
+    <figure id="talkLightFig"><figcaption>Talk, light <span>· the draft is "Can we"</span></figcaption><div id="talkLight"></div></figure>
+    <figure><figcaption>Talk, dark <span>· the voice plays</span></figcaption><div id="talkDark"></div></figure>
+  </div>
+  <div class="screens" style="margin-top:40px">
+    <figure><figcaption>Notes, light <span>· list beside the note, from 52rem of body width</span></figcaption>
+      <div class="win wide light" id="notesWin"></div>
+    </figure>
+  </div>
+</section>
+
+<!-- ============================================================ CRITIQUE -->
+<section class="sec" id="critique">
+  <div class="sec-h"><span class="n">05</span><h2>Weaknesses</h2></div>
+  <div class="crit">
+    <div class="panel"><ul>
+      <li>Skeuomorphic depth costs pixels. The skirt and the shadow add 2–3px to every key and make dense rows less dense.</li>
+      <li>Yellow is weak against the off-white housing (1.6:1). Speak relies on its graphite keyline and its legend for its edge, not on the fill.</li>
+      <li>Graphite and warm grey are calm, but some users can read it as cold or as a medical device, the opposite of the current indigo warmth.</li>
+      <li>Inter has less script coverage than Noto. Users who write in Devanagari, Arabic, or CJK get a fallback face.</li>
+    </ul></div>
+    <div class="panel"><ul>
+      <li>The dwell dial is small (26px). On a big screen across the room, it can be hard to see. A setting for a full-key fill can be necessary.</li>
+      <li>The key metaphor puts many edges on the screen. With four rows of tiles, the Talk body is busier than the flat current design.</li>
+      <li>Two lane colours (green, blue) and graphite code rows are a small set. A new source needs a new mark, not a new colour.</li>
+      <li>A latched Speak key that stays down can look stuck to a new user. The legend "Speaking" and the Stop key carry the meaning.</li>
+    </ul></div>
+  </div>
+</section>
+
+</div>
+
+<script>
+/* ---------------------------------------------------------------- data */
+const SW_LIGHT = [
+  ["Housing","#EDEBE6","Body"],["Key","#FAF9F6","Key face, sheet"],["Display","#E6E2DA","Recessed window"],["Edge","#85817A","Key boundary"],
+  ["Ink","#1F1F1E","Legends, text"],["Ink 2","#5C5A55","Secondary text"],["Signal","#F2B01E","Speak only"],["Graphite","#2A2A28","Primary key"],
+  ["Header","#242423","Panel header"],["Phrase","#47703A","Kept phrases lane"],["History","#2F6690","Said before lane"],["Danger","#B3261E","Delete"],
+];
+const SW_DARK = [
+  ["Housing","#1A1A19","Body"],["Key","#2A2927","Key face, sheet"],["Display","#101010","Recessed window"],["Edge","#757169","Key boundary"],
+  ["Ink","#EEEBE4","Legends, text"],["Ink 2","#ABA79F","Secondary text"],["Signal","#F2B01E","Speak only"],["Primary","#EEEBE4","Primary key"],
+  ["Header","#0E0E0D","Panel header"],["Phrase","#8DBA6E","Kept phrases lane"],["History","#7FB0D6","Said before lane"],["Danger","#F08A80","Delete"],
+];
+function lum(h){h=h.replace('#','');return [0,2,4].map(i=>parseInt(h.substr(i,2),16)/255).map(v=>v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);}
+function ratio(a,b){const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
+function swatches(el, list, bg){
+  el.innerHTML = list.map(([n,h,r])=>{
+    const txt = lum(h) > .25 ? "#1F1F1E" : "#F5F3EE";
+    return `<div class="sw"><div class="swc" style="background:${h};color:${txt}">Aa</div><div class="meta"><b>${n}</b>${r}<br><span>${h} · ${ratio(h,bg).toFixed(2)} on housing</span></div></div>`;
+  }).join("");
+}
+swatches(document.getElementById("swLight"), SW_LIGHT, "#EDEBE6");
+swatches(document.getElementById("swDark"), SW_DARK, "#1A1A19");
+
+const PAIRS = [
+  ["Ink on housing","Body text, labels","#1F1F1E","#EDEBE6","#EEEBE4","#1A1A19","4.5"],
+  ["Ink on key","Tile legends, messages","#1F1F1E","#FAF9F6","#EEEBE4","#2A2927","4.5"],
+  ["Ink on display","Composer text","#1F1F1E","#E6E2DA","#EEEBE4","#101010","4.5"],
+  ["Ink 2 on housing","Section labels, times","#5C5A55","#EDEBE6","#ABA79F","#1A1A19","4.5"],
+  ["Ink 3 on display","Preview, placeholder","#66635C","#E6E2DA","#8C887F","#101010","4.5"],
+  ["Ink on signal","Speak legend","#1F1F1E","#F2B01E","#1F1F1E","#F2B01E","4.5"],
+  ["Keyline on housing","Speak boundary","#1F1F1E","#EDEBE6","#1F1F1E","#1A1A19","3.0"],
+  ["Edge on housing","Key boundary","#85817A","#EDEBE6","#757169","#1A1A19","3.0"],
+  ["Legend on header","Header text","#F5F3EE","#242423","#EEEBE4","#0E0E0D","4.5"],
+  ["Legend on mode track","Unselected modes","#C9C5BC","#161615","#ABA79F","#000000","4.5"],
+  ["On primary","Graphite key legend","#F5F3EE","#2A2A28","#1A1A19","#EEEBE4","4.5"],
+  ["Phrase lane","Mark, pin glyph","#47703A","#FAF9F6","#8DBA6E","#2A2927","3.0"],
+  ["History lane","Mark glyph","#2F6690","#FAF9F6","#7FB0D6","#2A2927","3.0"],
+  ["Danger key","Delete legend","#FFFFFF","#B3261E","#FFFFFF","#B3261E","4.5"],
+  ["Focus ring","On housing","#1F1F1E","#EDEBE6","#EEEBE4","#1A1A19","3.0"],
+];
+document.getElementById("contrast").innerHTML = PAIRS.map(([n,u,f1,b1,f2,b2,need])=>{
+  const r1=ratio(f1,b1), r2=ratio(f2,b2);
+  return `<tr><td>${n}</td><td class="note">${u}</td><td><span class="pair" style="color:${f1};background:${b1}">${f1}</span></td><td class="r">${r1.toFixed(2)}:1</td>
+  <td><span class="pair" style="color:${f2};background:${b2}">${f2}</span></td><td class="r">${r2.toFixed(2)}:1</td><td><span class="pass">${need}:1 met</span></td></tr>`;
+}).join("");
+
+const TYPE = [
+  ["Display","32 / 38 · 650 · −0.025em","Notes title",32,650,"-.025em"],
+  ["Note heading","24 / 30 · 650","Section heading",24,650,"-.015em"],
+  ["Composer","22 / 31 · 400","Can we try a smaller dose?",22,400,"0"],
+  ["Token","18 / 22 · 500","try  talk  change",18,500,"0"],
+  ["Message","18 / 25 · 400","Morning. Thanks for fitting me in.",18,400,"0"],
+  ["UI / body","16 / 24 · 500 / 400","Speak · Keep it · See all",16,500,"0"],
+  ["Label","14 / 20 · 600","Said today",14,600,"0"],
+  ["Meta","14 / 20 · 500 · tnum","10:31  10:36",14,500,"0"],
+];
+document.getElementById("typescale").innerHTML = TYPE.map(([r,s,t,px,w,ls])=>
+  `<div class="ts" style="grid-template-columns:120px 1fr"><div><div class="role">${r}</div><div class="spec">${s}</div></div><div style="font-size:${px}px;font-weight:${w};letter-spacing:${ls};line-height:1.25;font-variant-numeric:tabular-nums">${t}</div></div>`).join("")
+  + `<p class="note" style="margin-top:12px">Sentence case everywhere. No all-caps. 14px is the floor, and only for labels and times. Reading text on Talk is 16px or larger.</p>`;
+
+/* ---------------------------------------------------------------- states */
+const ic = (id) => `<svg class="i"><use href="#i-${id}"/></svg>`;
+const STATE_NAMES = ["Rest","Hover","Focus visible","Pressed","Disabled"];
+const STATE_CLS = ["","is-hover","is-focus","is-pressed","dis"];
+function st(cls, s, inner, extra="") {
+  const dis = s === "dis" ? ' aria-disabled="true"' : "";
+  const c = s === "dis" ? "" : s;
+  return `<button class="k ${cls} ${c}"${dis} ${extra}>${inner}</button>`;
+}
+const PRIMS = [
+  ["Signal key","Speak, Read aloud", s => st("signal", s, `<span class="lamp"></span>${ic("vol")}Speak`)],
+  ["Primary key","Graphite, one per view", s => st("primary", s, "Create space")],
+  ["Secondary key","Default key", s => st("", s, "Keep it")],
+  ["Icon key","Round, 48px", s => st("round", s, ic("undo"), 'aria-label="Undo"')],
+  ["Word tile","18px legend", s => st("tile", s, "smaller")],
+  ["Phrase chip","Pin in phrase green", s => st("chip", s, `<span class="pin">${ic("pin")}</span>Can I have a drink?`)],
+  ["Text field","Recessed display", s => {
+    const m = {"":"", "is-hover":"is-hover", "is-focus":"is-focus", "is-pressed":"is-focus", "dis":"is-disabled"}[s];
+    const val = s === "is-pressed" ? `Dr P<span class="caret"></span>` : `<span class="ph">Search spaces</span>`;
+    return `<div class="input ${m}" style="width:100%">${ic("search")}${val}</div>`;
+  }],
+  ["Switch","72 × 40, with I / O", s => {
+    const m = {"":"", "is-hover":"is-hover", "is-focus":"is-focus", "is-pressed":"is-pressed", "dis":"is-disabled"}[s];
+    const on = s === "is-focus" || s === "is-pressed";
+    return `<span class="sw-row ${m}" role="switch" aria-checked="${on}"><span class="tg" aria-checked="${on}"><i></i></span><span class="state">${on ? "On" : "Off"}</span></span>`;
+  }],
+  ["Mode switch","Slide selector, header", s => {
+    const m = {"":"", "is-hover":"", "is-focus":"", "is-pressed":"", "dis":"is-disabled"}[s];
+    const on = s === "is-pressed" ? 1 : 0;
+    const b = (i, t) => `<button aria-pressed="${i===on}" class="${s==="is-hover"&&i===1?"is-hover":""} ${s==="is-focus"&&i===1?"is-focus":""}">${t}</button>`;
+    return `<div style="background:#242423;padding:8px;border-radius:12px;width:100%"><div class="mode ${m}" data-on="${on}" style="min-width:0;height:44px"><span class="thumb"></span>${b(0,"Talk")}${b(1,"Notes")}${b(2,"Agent")}</div></div>`;
+  }],
+];
+function renderStates(el){
+  let html = `<div class="hd"></div>` + STATE_NAMES.map(n=>`<div class="hd">${n}</div>`).join("");
+  for (const [n, sub, f] of PRIMS) {
+    html += `<div class="nm">${n}<small>${sub}</small></div>`;
+    html += STATE_CLS.map(s => `<div>${f(s)}</div>`).join("");
+  }
+  el.innerHTML = html;
+}
+renderStates(document.getElementById("states"));
+renderStates(document.getElementById("statesDark"));
+
+/* ---------------------------------------------------------------- reduced motion switch */
+const RM_MQ = matchMedia("(prefers-reduced-motion: reduce)");
+const reduced = () => RM_MQ.matches || document.body.classList.contains("rm");
+const rmSwitch = document.getElementById("rmSwitch");
+function toggleRM(){
+  const on = !document.body.classList.contains("rm");
+  document.body.classList.toggle("rm", on);
+  rmSwitch.setAttribute("aria-checked", on);
+  rmSwitch.querySelector(".tg").setAttribute("aria-checked", on);
+  rmSwitch.querySelector(".state").textContent = on ? "On" : "Off";
+}
+rmSwitch.addEventListener("click", toggleRM);
+rmSwitch.addEventListener("keydown", e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); toggleRM(); } });
+
+/* press animation helper: a key goes down, then up */
+function pressKey(el, hold = 110) {
+  el.classList.add("down");
+  setTimeout(() => el.classList.remove("down"), hold);
+}
+
+/* ---------------------------------------------------------------- (a) dwell */
+(() => {
+  const words = ["some","water","to","sit","up","please","."];
+  const tilesEl = document.getElementById("dwTiles");
+  const display = document.getElementById("dwDisplay");
+  const big = document.getElementById("bigdial");
+  const dwState = document.getElementById("dwState");
+  const dwVal = document.getElementById("dwVal");
+  let ms = 1200, timer = null, start = 0, current = null, typed = "I would like";
+  tilesEl.innerHTML = words.map(w => `<button class="k tile ${w==="."?"punct":""}" data-w="${w}">${w}<span class="dial" aria-hidden="true"></span></button>`).join("");
+  const tiles = [...tilesEl.children];
+  // A sample dwell at 60% on load, so a still image shows the dial. The first pointer move clears it.
+  tiles[1].classList.add("dwelling"); tiles[1].style.setProperty("--p", .6); big.style.setProperty("--p", .6);
+  tilesEl.addEventListener("pointerenter", () => { tiles[1].classList.remove("dwelling"); tiles[1].style.setProperty("--p", 0); }, { once:true, capture:true });
+  const setP = (el, p) => { el.style.setProperty("--p", p); big.style.setProperty("--p", p); };
+  function stop() {
+    cancelAnimationFrame(timer); timer = null;
+    if (current) { current.classList.remove("dwelling"); setP(current, 0); }
+    current = null; dwState.textContent = "Ready";
+  }
+  function take(el) {
+    pressKey(el, 160);
+    const w = el.dataset.w;
+    typed += (w === "." ? "" : " ") + w;
+    display.innerHTML = `${typed} <span class="caret"></span>`;
+  }
+  function begin(el) {
+    if (current === el) return;
+    stop(); current = el; start = performance.now();
+    el.classList.add("dwelling"); dwState.textContent = "Dwelling";
+    const tick = (now) => {
+      let p = Math.min(1, (now - start) / ms);
+      if (reduced()) p = Math.floor(p * 4) / 4;
+      setP(el, p);
+      if (p >= 1) { dwState.textContent = "Pressed"; const e = el; stop(); take(e); dwState.textContent = "Pressed"; return; }
+      timer = requestAnimationFrame(tick);
+    };
+    timer = requestAnimationFrame(tick);
+  }
+  tiles.forEach(t => {
+    t.addEventListener("pointerenter", () => begin(t));
+    t.addEventListener("pointerleave", () => { if (current === t) stop(); });
+    t.addEventListener("click", () => { stop(); take(t); });
+  });
+  document.querySelectorAll("#dwTime button").forEach(b => b.addEventListener("click", () => {
+    document.querySelectorAll("#dwTime button").forEach(x => x.setAttribute("aria-pressed", x === b));
+    ms = +b.dataset.ms; dwVal.textContent = (ms/1000).toFixed(1) + " s";
+  }));
+  document.getElementById("dwReset").addEventListener("click", () => { typed = "I would like"; display.innerHTML = `${typed} <span class="caret"></span>`; });
+  // switch scan
+  const scanBtn = document.getElementById("scanBtn"), sw = document.getElementById("switchBtn");
+  let scanI = -1, scanT = null;
+  function scanStep() {
+    tiles.forEach(t => t.classList.remove("scan"));
+    scanI = (scanI + 1) % tiles.length; tiles[scanI].classList.add("scan");
+  }
+  function scanToggle() {
+    if (scanT) { clearInterval(scanT); scanT = null; tiles.forEach(t => t.classList.remove("scan")); scanBtn.textContent = "Start switch scan"; sw.setAttribute("aria-disabled","true"); return; }
+    scanI = -1; scanStep(); scanT = setInterval(scanStep, ms + 300); scanBtn.textContent = "Stop switch scan"; sw.removeAttribute("aria-disabled");
+  }
+  scanBtn.addEventListener("click", scanToggle);
+  const pick = () => { if (scanT && scanI >= 0) { take(tiles[scanI]); clearInterval(scanT); scanT = setInterval(scanStep, ms + 300); } };
+  sw.addEventListener("click", pick);
+  document.addEventListener("keydown", e => { if (scanT && e.key === " " && e.target === document.body) { e.preventDefault(); pick(); } });
+})();
+
+/* ---------------------------------------------------------------- grille */
+function grilleSVG() {
+  // concentric rings of perforations, like the T3 speaker field
+  let c = `<circle cx="36" cy="36" r="2.6" data-r="0"/>`;
+  const rings = [[8,6],[15,12],[22,18],[29,24]];
+  rings.forEach(([rad,n], ri) => { for (let i=0;i<n;i++){ const a = (i/n)*Math.PI*2 + ri*0.2; c += `<circle cx="${(36+Math.cos(a)*rad).toFixed(2)}" cy="${(36+Math.sin(a)*rad).toFixed(2)}" r="2.6" data-r="${ri+1}"/>`; } });
+  return `<svg class="grille" viewBox="0 0 72 72" aria-hidden="true">${c}</svg>`;
+}
+function driveGrille(svg, on) {
+  const dots = [...svg.querySelectorAll("circle")];
+  if (!on) { dots.forEach(d => d.classList.remove("on")); return; }
+  if (reduced()) { dots.forEach(d => d.classList.toggle("on", +d.dataset.r <= 1)); return; }
+  const level = 1 + Math.floor(Math.random() * 4.2);
+  dots.forEach(d => d.classList.toggle("on", +d.dataset.r <= level));
+}
+
+/* ---------------------------------------------------------------- (b) speak */
+(() => {
+  const sentence = "Can we try a smaller dose in the morning?";
+  const slot = document.getElementById("spSlot"), key = document.getElementById("spKey"), label = document.getElementById("spLabel");
+  const stopK = document.getElementById("spStop"), writeK = document.getElementById("spWrite"), msgs = document.getElementById("spMsgs");
+  let timer = null, gTimer = null, playing = false;
+  const idle = () => { slot.innerHTML = `<div class="display">${sentence}<span class="caret"></span></div>`; key.removeAttribute("aria-disabled"); };
+  idle();
+  function finish(spoken) {
+    clearInterval(timer); clearInterval(gTimer); playing = false;
+    key.classList.remove("latched"); label.textContent = "Speak"; stopK.hidden = true; writeK.hidden = true;
+    if (spoken) {
+      const row = document.createElement("div"); row.className = "m new";
+      row.innerHTML = `<span class="tx">${sentence}</span><span class="tm">10:42</span><button class="k round" aria-label="Speak again">${ic("vol")}</button>`;
+      msgs.appendChild(row);
+      if (msgs.children.length > 3) msgs.removeChild(msgs.firstElementChild);
+    }
+    slot.innerHTML = `<div class="display"><span class="ghost">Type, or press a row</span><span class="caret"></span></div>`;
+    key.setAttribute("aria-disabled","true");
+  }
+  key.addEventListener("click", () => {
+    if (playing || key.getAttribute("aria-disabled") === "true") return;
+    playing = true;
+    key.classList.add("down");
+    setTimeout(() => { key.classList.remove("down"); key.classList.add("latched"); }, 120);
+    label.textContent = "Speaking";
+    stopK.hidden = false; writeK.hidden = false;
+    const words = sentence.split(" ");
+    slot.innerHTML = `<div class="speaking"><span>${grilleSVG()}</span><div><div class="who">Speaking · Rachel</div><div class="said">${words.map(w=>`<span class="w">${w}</span>`).join(" ")}</div></div></div>`;
+    const g = slot.querySelector(".grille"), ws = [...slot.querySelectorAll(".w")];
+    let i = 0;
+    gTimer = setInterval(() => driveGrille(g, true), 110);
+    timer = setInterval(() => { if (i < ws.length) ws[i++].classList.add("on"); else { driveGrille(g, false); finish(true); } }, 330);
+  });
+  stopK.addEventListener("click", () => finish(false));
+  writeK.addEventListener("click", () => finish(true));
+  document.getElementById("spReset").addEventListener("click", () => { finish(false); idle(); });
+})();
+
+/* ---------------------------------------------------------------- (c) accept */
+(() => {
+  const rowsEl = document.getElementById("acRows"), display = document.getElementById("acDisplay");
+  const ROWS = [
+    { lane:"model", mark:ic("spark"), label:"From AI Assistance", tokens:["try","a","smaller","dose","in","the","morning","?"] },
+    { lane:"history", mark:ic("clock"), label:"You said this before", tokens:["talk","about","the","breathing","test","?"] },
+    { lane:"phrase", mark:ic("pin"), label:"Keep this phrase", tokens:["go","outside","for","a","bit","?"] },
+  ];
+  let draft = "Can we", taken = ROWS.map(() => 0);
+  function render(preview = "") {
+    display.innerHTML = `${draft}${preview ? ` <span class="ghost">${preview}</span>` : ""}<span class="caret"></span>`;
+  }
+  function build() {
+    rowsEl.innerHTML = ROWS.map((r, ri) => {
+      const toks = r.tokens.slice(taken[ri]);
+      if (!toks.length) return "";
+      return `<div class="stripe" data-row="${ri}"><span class="mark ${r.lane}" role="img" aria-label="${r.label}">${r.mark}</span>${
+        toks.map((t, ti) => `<button class="k tile ${t==="?"?"punct":""}" data-i="${ti}">${t}</button>`).join("")
+      }<button class="k sq end" aria-label="Speak this row">${ic("ret")}</button></div>`;
+    }).join("");
+    rowsEl.querySelectorAll(".stripe").forEach(row => {
+      const ri = +row.dataset.row, tiles = [...row.querySelectorAll(".tile")];
+      const light = (i) => { tiles.forEach((t, j) => t.classList.toggle("lit", i !== null && j <= i)); render(i === null ? "" : tiles.slice(0, i+1).map(t=>t.textContent).join(" ").replace(" ?","?")); };
+      tiles.forEach((t, i) => {
+        t.addEventListener("pointerenter", () => light(i));
+        t.addEventListener("focus", () => light(i));
+        t.addEventListener("blur", () => light(null));
+        t.addEventListener("click", () => {
+          const group = tiles.slice(0, i+1);
+          const stagger = reduced() ? 0 : 30;
+          group.forEach((g, j) => setTimeout(() => pressKey(g, 120), j * stagger));
+          const words = group.map(g => g.textContent).join(" ").replace(" ?","?");
+          setTimeout(() => {
+            taken[ri] += i + 1;
+            const before = draft;
+            draft = `${before} ${words}`;
+            build();
+            display.innerHTML = `${before} <span class="added">${words}</span><span class="caret"></span>`;
+            const a = display.querySelector(".added");
+            if (reduced()) setTimeout(() => a.classList.add("fade"), 2000);
+            else requestAnimationFrame(() => requestAnimationFrame(() => a.classList.add("fade")));
+          }, group.length * stagger + 140);
+        });
+      });
+      row.addEventListener("pointerleave", () => light(null));
+    });
+  }
+  build(); render();
+  document.getElementById("acReset").addEventListener("click", () => { draft = "Can we"; taken = ROWS.map(() => 0); build(); render(); });
+})();
+
+/* ---------------------------------------------------------------- screens */
+function header(mode, space) {
+  return `<div class="hdr">
+    <div class="lights"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i></div>
+    <button class="k hk space"><span class="avatar">${space[0]}</span>${space}${ic("down")}</button>
+    <div class="mode" data-on="${mode}"><span class="thumb"></span>
+      <button aria-pressed="${mode===0}">Talk</button><button aria-pressed="${mode===1}">Notes</button><button aria-pressed="${mode===2}">Agent</button>
+    </div>
+    <button class="k round hk" aria-label="More">${ic("more")}</button>
+  </div>`;
+}
+function talkScreen(opts) {
+  const { dark, speaking } = opts;
+  const msgs = [
+    ["Morning. Thanks for fitting me in.","10:31"],
+    ["The new dose makes me very tired after lunch.","10:36"],
+    ["I sleep for two hours, then I feel sick.","10:39"],
+  ];
+  const tok = (arr, cls="") => arr.map(t => `<button class="k tile ${cls} ${t==="?"||t==="."?"punct":""}">${t}</button>`).join("");
+  const rows = speaking ? [
+    ["model", ic("spark"), "From AI Assistance", tok(["Is","there","something","I","can","take","instead","?"])],
+    ["model", ic("spark"), "From AI Assistance", tok(["How","long","until","it","settles","?"])],
+    ["phrase", ic("pin"), "You keep this phrase", tok(["Please","give","me","a","moment","."])],
+    ["history", ic("clock"), "You said this before", tok(["Can","you","write","that","down","?"])],
+  ] : [
+    ["code", "cw", "Code cw", tok(["call","the","nurse","when","you","can","."], "code")],
+    ["model", ic("spark"), "From AI Assistance", tok(["try","a","smaller","dose","in","the","morning","?"])],
+    ["history", ic("clock"), "You said this before", tok(["talk","about","the","breathing","test","?"])],
+    ["phrase", ic("pin"), "You keep this phrase", tok(["go","outside","for","a","bit","?"])],
+  ];
+  const stripes = rows.map(([lane, m, label, tiles]) =>
+    `<div class="stripe"><span class="mark ${lane}" role="img" aria-label="${label}">${m}</span>${tiles}<button class="k sq end ${lane==="code"?"primary":""}" aria-label="Speak this row">${ic("ret")}</button></div>`).join("");
+  const words = speaking ? "" : `<div class="words">${["try","talk","change","move","stop"].map(w=>`<button class="k tile">${w}</button>`).join("")}<button class="k tile tag">${ic("wave")}sighs</button></div>`;
+  const moods = [["😊","Warm"],["😄","Playful"],["😔","Low"],["😤","Frustrated"],["😠","Angry"]];
+  const display = speaking
+    ? `<div class="speaking"><span>${grilleSVG()}</span><div><div class="who">Speaking to the call · Rachel</div><div class="said">${"Can we try a smaller dose in the morning?".split(" ").map((w,i)=>`<span class="w ${i<6?"on":""}">${w}</span>`).join(" ")}</div></div></div>`
+    : `<div class="display">Can we<span class="caret"></span></div>`;
+  const speakKey = speaking
+    ? `<button class="k" style="min-height:56px"><svg class="i"><use href="#i-stop"/></svg>Stop</button><button class="k signal latched"><span class="lamp"></span>${ic("vol")}Speaking</button>`
+    : `<button class="k signal"><span class="lamp"></span>${ic("vol")}Speak</button>`;
+  return `<div class="win ${dark ? "dark" : "light"}">
+    ${header(0, "Dr Patel")}
+    <div class="body">
+      <div class="lblrow">Said today <span class="ct">${speaking ? 4 : 3}</span><button class="k flat">See all</button></div>
+      <div class="sheet msgs">${msgs.map(([t,tm])=>`<div class="m"><span class="tx">${t}</span><span class="tm">${tm}</span><button class="k round" aria-label="Speak again">${ic("vol")}</button></div>`).join("")}</div>
+      <div class="lblrow" style="min-height:32px;margin-top:4px">${speaking ? "Next" : "Suggestions"}</div>
+      <div class="stripes">${stripes}</div>
+      ${words}
+      <div style="flex:1"></div>
+      <div class="deck composer">
+        ${display}
+        <div class="keys">
+          <button class="k sq" aria-label="Undo">${ic("undo")}</button>
+          <button class="k sq" aria-label="Delete last word">${ic("del")}</button>
+          <button class="k sq" aria-label="Clear">${ic("trash")}</button>
+          <span class="grow"></span>
+          ${speaking ? "" : moods.map(([e,l],i)=>`<button class="k round" aria-label="Mood: ${l}" aria-pressed="${i===2}"><span class="emo">${e}</span></button>`).join("")}
+          <button class="k round" aria-label="Sound output: Speakers. September Microphone on" style="position:relative">${ic("phones")}<span class="out-dot"></span></button>
+          ${speakKey}
+        </div>
+      </div>
+      <div class="hints">${speaking
+        ? `<span><span class="kc">Esc</span>stops</span><span>Typing starts the next sentence</span>`
+        : `<span><span class="kc">Return</span>speaks</span><span><span class="kc">Shift-Return</span>new line</span><span><span class="kc">⌘K</span>spaces</span>`}</div>
+    </div>
+  </div>`;
+}
+document.getElementById("talkLight").innerHTML = talkScreen({ dark:false });
+document.getElementById("talkDark").innerHTML = talkScreen({ dark:true, speaking:true });
+{
+  const g = document.querySelector("#talkDark .grille");
+  [...g.querySelectorAll("circle")].forEach(d => d.classList.toggle("on", +d.dataset.r <= 2));
+  if (!reduced()) setInterval(() => driveGrille(g, true), 140);
+}
+
+document.getElementById("notesWin").innerHTML = `
+  ${header(1, "Dr Patel")}
+  <div class="notes-body">
+    <div class="nlist">
+      <div class="input" style="margin:0 4px 10px;height:48px">${ic("search")}<span class="ph">Search notes</span></div>
+      <button class="lrow"><span class="mark model" style="width:36px;height:36px">${ic("info")}</span><span class="tx"><span class="t1">About this space</span><span class="t2">Dr Patel, neurology, every second Monday.</span></span></button>
+      <button class="lrow" aria-current="true"><span class="tx"><span class="t1">Breathing clinic</span><span class="t2">Ask about the night mask first.</span></span><span class="tm">10:42</span></button>
+      <button class="lrow"><span class="tx"><span class="t1">Medicine changes</span><span class="t2">Riluzole: morning and night.</span></span><span class="tm">Mon</span></button>
+      <button class="lrow"><span class="tx"><span class="t1">Questions for October</span><span class="t2">Is a feeding tube a choice yet?</span></span><span class="tm">Sun</span></button>
+      <button class="lrow"><span class="tx"><span class="t1">Sleep log</span><span class="t2">Woke at 3:10, 4:40, and 6:00.</span></span><span class="tm">3 Oct</span></button>
+      <button class="lrow"><span class="tx"><span class="t1">Physio exercises</span><span class="t2">Ten shoulder rolls, slow.</span></span><span class="tm">28 Sep</span></button>
+      <div style="flex:1"></div>
+      <button class="k" style="margin:0 4px">${ic("plus")}New note</button>
+    </div>
+    <div class="paper">
+      <div class="doc">
+        <div class="meta">Changed today at 10:42 · 214 words</div>
+        <h1>Breathing clinic</h1>
+        <p class="p">Ask about the night mask first. I wake three times most nights, and my head aches in the morning.</p>
+        <h2>To ask</h2>
+        <ul><li>Can the mask be smaller across the nose?</li><li>Is the pressure the same all night?</li><li>Who do we call if the machine stops?</li></ul>
+        <h2>To bring</h2>
+        <div class="task done"><i>${ic("check")}</i>Sleep log for September</div>
+        <div class="task"><i></i>The list of medicines</div>
+        <div class="task"><i></i>Questions from Sam</div>
+      </div>
+      <div class="deck readbar">
+        <button class="k signal"><span class="lamp"></span>${ic("vol")}Read aloud</button>
+        <button class="k">${ic("present")}Present</button>
+        <button class="k">${ic("spark")}Suggestions</button>
+        <button class="k round" aria-label="More">${ic("more")}</button>
+      </div>
+    </div>
+  </div>`;
+// Open with #talk-only to show the light Talk screen alone, for a still image.
+if (location.hash === "#talk-only") {
+  document.body.style.padding = "0";
+  const talk = document.getElementById("talkLight");
+  document.body.innerHTML = document.querySelector("body > svg").outerHTML + talk.outerHTML;
+  document.body.lastElementChild.style.cssText = "padding:40px;display:inline-block";
+}
+</script>
+</body>
+</html>

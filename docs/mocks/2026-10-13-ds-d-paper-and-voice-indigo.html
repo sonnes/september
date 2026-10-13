@@ -1,0 +1,1035 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>September design system, direction D: Paper &amp; Voice, indigo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&family=Atkinson+Hyperlegible+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
+<style>
+/* ------------------------------------------------------------ tokens */
+:root, [data-theme="light"] {
+  --paper:#f3f1ec;      /* ground */
+  --paper-2:#e9e6df;    /* recess, hover wash */
+  --sheet:#fbfaf7;      /* raised sheet */
+  --ink:#1b1a24;        /* text, focus */
+  --ink-2:#565466;      /* secondary text */
+  --ink-3:#66647a;      /* times, hints */
+  --hair:#e1ded6;       /* dividers: never interactive */
+  --rule:#85828f;       /* control edges: always interactive */
+  --accent:#4f46e5;     /* indigo 600: Speak, primary fill */
+  --on-accent:#ffffff;
+  --accent-ink:#4338ca; /* indigo 700: text, edge, seal */
+  --accent-wash:#e4e2f6;
+  --danger:#b42318;
+  --focus:#4f46e5;
+  --shadow-sheet:0 1px 0 rgba(27,26,36,.05), 0 10px 28px -18px rgba(27,26,36,.30);
+  --shadow-float:0 1px 0 rgba(27,26,36,.05), 0 24px 48px -20px rgba(27,26,36,.38);
+  --lip:0 2px 0 rgba(27,26,36,.16);
+  --impress:inset 0 2px 3px rgba(27,26,36,.20), inset 0 0 0 1px rgba(27,26,36,.10);
+  color-scheme:light;
+}
+[data-theme="dark"] {
+  --paper:#13121a;
+  --paper-2:#211f2c;
+  --sheet:#1c1b25;
+  --ink:#ecebf3;
+  --ink-2:#a9a7b8;
+  --ink-3:#9a98ab;
+  --hair:#2f2d3c;
+  --rule:#78758a;
+  --accent:#5850ec;
+  --on-accent:#ffffff;
+  --accent-ink:#a5b4fc;
+  --accent-wash:#2a2747;
+  --danger:#ff8a7a;
+  --focus:#a5b4fc;
+  --shadow-sheet:0 1px 0 rgba(255,255,255,.03) inset, 0 12px 30px -18px rgba(0,0,0,.8);
+  --shadow-float:0 1px 0 rgba(255,255,255,.04) inset, 0 24px 48px -18px rgba(0,0,0,.85);
+  --lip:0 2px 0 rgba(0,0,0,.55);
+  --impress:inset 0 2px 4px rgba(0,0,0,.6), inset 0 0 0 1px rgba(0,0,0,.4);
+  color-scheme:dark;
+}
+:root {
+  --ui:"Atkinson Hyperlegible Next", system-ui, sans-serif;
+  --voice:"Newsreader", Georgia, serif;
+  --mono:"Atkinson Hyperlegible Mono", ui-monospace, monospace;
+  --r-key:10px; --r-tile:12px; --r-sheet:18px; --r-window:22px;
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s6:24px; --s8:32px; --s12:48px;
+  --t-press:90ms; --t-quick:140ms; --t-settle:360ms; --t-stamp:480ms;
+  --ease-out:cubic-bezier(.2,0,0,1);
+  --ease-settle:cubic-bezier(.2,.8,.2,1);
+  --dwell:1200ms;
+}
+
+* { box-sizing:border-box; margin:0; padding:0; }
+[hidden] { display:none !important; }
+html { background:#e7e4dd; }
+body { font-family:var(--ui); color:#1b1a24; -webkit-font-smoothing:antialiased; font-size:16px; line-height:1.55; padding:56px 40px 96px; }
+button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; }
+svg { display:block; }
+.page { max-width:1540px; margin:0 auto; }
+
+/* ------------------------------------------------------------ doc chrome */
+.masthead { display:grid; grid-template-columns:auto 1fr; gap:28px; align-items:start; padding-bottom:40px; border-bottom:1px solid #d9d5cc; }
+.eyebrow { font-size:15px; font-weight:600; color:#4338ca; }
+h1.title { font-family:var(--voice); font-weight:500; font-size:64px; line-height:1.02; letter-spacing:-.02em; margin:4px 0 18px; }
+h1.title em { font-style:italic; font-weight:400; color:#565466; }
+.thesis { font-family:var(--voice); font-size:23px; line-height:1.5; max-width:62ch; color:#1b1a24; }
+.serves { display:grid; grid-template-columns:repeat(4, 1fr); gap:24px; margin-top:28px; max-width:1180px; }
+.serves div { border-top:2px solid #1b1a24; padding-top:10px; font-size:15px; color:#565466; }
+.serves b { display:block; color:#1b1a24; font-size:16px; margin-bottom:2px; }
+
+section.part { padding:56px 0 8px; }
+.part > h2 { font-family:var(--voice); font-weight:500; font-size:38px; letter-spacing:-.01em; line-height:1.1; display:flex; align-items:baseline; gap:16px; }
+.part > h2 .n { font-family:var(--mono); font-size:15px; color:#4338ca; letter-spacing:0; }
+.part > p.lede { color:#565466; max-width:78ch; margin-top:8px; font-size:16px; }
+.sub { font-size:15px; font-weight:700; margin:32px 0 12px; display:flex; align-items:center; gap:10px; }
+.sub::after { content:""; flex:1; height:1px; background:#d9d5cc; }
+
+/* Logo: the Sep key, now a paper key with a power light */
+.sepkey { width:96px; height:96px; border-radius:24px; background:#4f46e5; border:1.5px solid #4338ca; padding:9px; box-shadow:0 4px 0 #4338ca, 0 18px 30px -18px rgba(27,26,36,.5); position:relative; display:grid; place-items:center; }
+.sepkey span { width:100%; height:100%; border-radius:16px; background:#fbfaf7; display:grid; place-items:center; box-shadow:inset 0 -3px 0 #e4e2f6; font-family:var(--voice); font-weight:600; font-size:34px; letter-spacing:-.02em; color:#4338ca; }
+.sepkey i { display:none; }
+.wordmark { font-family:var(--voice); font-size:30px; font-weight:500; margin-top:14px; letter-spacing:-.01em; }
+.wordmark { color:#4338ca; } .wordmark span { color:#a5b4fc; }
+
+/* ------------------------------------------------------------ tokens section */
+.palettes { display:grid; grid-template-columns:1fr 1fr; gap:24px; }
+.pal { border-radius:var(--r-sheet); padding:24px; background:var(--paper); color:var(--ink); border:1px solid var(--hair); }
+.pal h3 { font-size:16px; font-weight:700; margin-bottom:14px; display:flex; justify-content:space-between; }
+.pal h3 small { font-weight:500; color:var(--ink-2); font-size:14px; }
+.sw { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+.sw div { border-radius:12px; border:1px solid var(--hair); overflow:hidden; background:var(--sheet); }
+.sw .chip { height:64px; border-bottom:1px solid var(--hair); }
+.sw p { padding:8px 10px 10px; font-size:13px; line-height:1.35; color:var(--ink-2); }
+.sw p b { display:block; color:var(--ink); font-size:14px; }
+.sw p code { font-family:var(--mono); font-size:12px; }
+
+.tokgrid { display:grid; grid-template-columns:1.25fr 1fr; gap:24px; }
+.card-doc { background:#fbfaf7; border:1px solid #e1ded6; border-radius:var(--r-sheet); padding:24px 26px; box-shadow:0 10px 28px -18px rgba(27,26,36,.3); }
+.card-doc h3 { font-size:16px; font-weight:700; margin-bottom:12px; }
+.typerow { display:grid; grid-template-columns:150px 1fr; gap:18px; align-items:baseline; padding:10px 0; border-top:1px solid #e1ded6; }
+.typerow:first-of-type { border-top:0; }
+.typerow .k { font-size:13px; color:#565466; line-height:1.4; }
+.typerow .k b { display:block; color:#1b1a24; font-size:14px; }
+.tbl { width:100%; border-collapse:collapse; font-size:14px; }
+.tbl th { text-align:left; font-weight:700; color:#1b1a24; padding:8px 10px 8px 0; border-bottom:1.5px solid #1b1a24; }
+.tbl td { padding:9px 10px 9px 0; border-bottom:1px solid #e1ded6; color:#565466; vertical-align:top; }
+.tbl td:first-child { color:#1b1a24; font-weight:600; white-space:nowrap; }
+.tbl code, .mono { font-family:var(--mono); font-size:13px; }
+.pass { font-family:var(--mono); font-size:12px; font-weight:500; border:1px solid #85828f; border-radius:6px; padding:1px 6px; color:#1b1a24; white-space:nowrap; }
+.radii { display:flex; gap:18px; align-items:flex-end; margin-top:6px; }
+.radii div { text-align:center; font-size:13px; color:#565466; }
+.radii i { display:block; width:72px; height:56px; border:1.5px solid #85828f; background:#fbfaf7; margin-bottom:6px; }
+.spacing { display:flex; gap:10px; align-items:flex-end; margin-top:6px; }
+.spacing div { text-align:center; font-size:12px; color:#565466; font-family:var(--mono); }
+.spacing i { display:block; background:#1b1a24; height:10px; margin:0 auto 6px; border-radius:2px; }
+.materials { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-top:6px; }
+.materials figure { text-align:left; font-size:13px; color:#565466; }
+.materials figure b { display:block; color:#1b1a24; font-size:14px; }
+.mat { height:84px; border-radius:14px; margin-bottom:10px; display:grid; place-items:center; font-size:14px; color:#1b1a24; font-weight:600; }
+
+/* ------------------------------------------------------------ primitives */
+.prim-wrap { border-radius:24px; padding:28px; background:var(--paper); color:var(--ink); border:1px solid var(--hair); }
+.prim-head { display:flex; align-items:center; gap:14px; margin-bottom:6px; }
+.prim-grid { display:grid; grid-template-columns:200px repeat(5, 1fr); gap:0; }
+.prim-grid > .h { font-size:13px; font-weight:700; color:var(--ink-2); padding:10px 8px; border-bottom:1.5px solid var(--ink); }
+.prim-grid > .l { font-size:15px; font-weight:700; padding:22px 8px; border-bottom:1px solid var(--hair); display:flex; flex-direction:column; justify-content:center; }
+.prim-grid > .l small { font-weight:400; color:var(--ink-2); font-size:13px; line-height:1.35; margin-top:2px; }
+.prim-grid > .c { padding:22px 8px; border-bottom:1px solid var(--hair); display:flex; align-items:center; }
+.prim-two { display:grid; grid-template-columns:1fr 1fr 1fr; gap:24px; margin-top:28px; }
+.prim-two > div { min-width:0; }
+.prim-two h4 { font-size:15px; font-weight:700; margin-bottom:4px; }
+.prim-two p.d { font-size:14px; color:var(--ink-2); margin-bottom:14px; }
+
+/* Focus: one indigo ring for mouse, keyboard, and switch. Never removed. */
+:focus { outline:none; }
+:focus-visible, .is-focus { outline:3px solid var(--focus) !important; outline-offset:3px !important; }
+
+/* Key: every button is a key with an edge and a lip. Pressed = impressed. */
+.key { display:inline-flex; align-items:center; justify-content:center; gap:10px; min-height:48px; padding:0 20px; border-radius:var(--r-key);
+  font-family:var(--ui); font-size:16px; font-weight:600; color:var(--ink); background:var(--sheet); border:1.5px solid var(--rule); box-shadow:var(--lip);
+  transition:background var(--t-quick) var(--ease-out), box-shadow var(--t-press) var(--ease-out), transform var(--t-press) var(--ease-out), border-color var(--t-quick); white-space:nowrap; }
+.key svg { width:20px; height:20px; flex-shrink:0; }
+.key:hover, .key.is-hover { background:var(--paper-2); border-color:var(--ink); }
+.key:active, .key.is-pressed { transform:translateY(2px); box-shadow:var(--impress); background:var(--paper-2); }
+.key[aria-disabled="true"], .key:disabled { color:var(--ink-3); border-style:dashed; box-shadow:none; background:transparent; cursor:not-allowed; transform:none; }
+.key.primary { background:var(--accent); color:var(--on-accent); border-color:var(--accent-ink); font-weight:700; }
+.key.primary:hover, .key.primary.is-hover { background:var(--accent); border-color:var(--ink); box-shadow:var(--lip), inset 0 0 0 1px var(--ink); }
+.key.primary:active, .key.primary.is-pressed { background:var(--accent); box-shadow:inset 0 3px 4px rgba(0,0,0,.28), inset 0 0 0 1px var(--accent-ink); }
+.key.primary[aria-disabled="true"] { background:transparent; color:var(--ink-3); border-color:var(--rule); }
+.key.big { min-height:60px; padding:0 26px; font-size:18px; border-radius:14px; }
+.key.icon { width:48px; padding:0; }
+.key.icon.big { width:60px; }
+.key.quiet { border-color:transparent; background:transparent; box-shadow:none; text-decoration:underline; text-decoration-thickness:1.5px; text-underline-offset:5px; text-decoration-color:var(--rule); padding:0 10px; min-height:44px; }
+.key.quiet:hover, .key.quiet.is-hover { background:var(--paper-2); text-decoration-color:var(--ink); }
+.key.danger { color:var(--danger); border-color:var(--danger); }
+.key kbd { font-family:var(--mono); font-size:12px; font-weight:500; border:1px solid currentColor; border-radius:5px; padding:0 5px; opacity:.85; }
+
+/* Word tile: the user's possible words, in the voice serif. */
+.tile { position:relative; display:inline-flex; align-items:center; justify-content:center; height:50px; min-width:50px; padding:0 16px; border-radius:var(--r-tile);
+  font-family:var(--voice); font-size:21px; font-weight:500; color:var(--ink); background:var(--sheet); border:1.5px solid var(--rule); box-shadow:var(--lip);
+  transition:background var(--t-quick) var(--ease-out), box-shadow var(--t-press), transform var(--t-press), border-color var(--t-quick); white-space:nowrap; flex-shrink:0; }
+.tile:hover, .tile.is-hover { background:var(--paper-2); border-color:var(--ink); }
+.tile:active, .tile.is-pressed { transform:translateY(2px); box-shadow:var(--impress); background:var(--paper-2); }
+.tile[aria-disabled="true"] { color:var(--ink-3); border-style:dashed; box-shadow:none; background:transparent; }
+.tile.punct { min-width:44px; padding:0 12px; font-weight:600; }
+.tile.enter { width:56px; padding:0; color:var(--accent-ink); border-color:var(--accent-ink); }
+.tile.enter svg { width:22px; height:22px; }
+.tile.open { border-style:dashed; box-shadow:none; background:transparent; }
+.tile.more { border-style:dashed; box-shadow:none; background:transparent; color:var(--ink-2); font-family:var(--ui); }
+.tile.tag { font-family:var(--ui); font-size:16px; font-style:normal; gap:6px; background:var(--accent-wash); border-color:var(--accent-ink); color:var(--ink); }
+.tile.tag svg { width:16px; height:16px; color:var(--accent-ink); }
+
+/* Phrase chip: a whole kept sentence */
+.phrase { display:inline-flex; align-items:center; gap:10px; min-height:48px; padding:0 18px 0 14px; border-radius:var(--r-tile); background:var(--sheet); border:1.5px solid var(--rule); box-shadow:var(--lip);
+  font-family:var(--voice); font-size:19px; color:var(--ink); transition:background var(--t-quick), transform var(--t-press), box-shadow var(--t-press); white-space:nowrap; }
+.phrase svg { width:18px; height:18px; color:var(--ink-2); flex-shrink:0; }
+.phrase:hover, .phrase.is-hover { background:var(--paper-2); border-color:var(--ink); }
+.phrase:active, .phrase.is-pressed { transform:translateY(2px); box-shadow:var(--impress); }
+.phrase[aria-disabled="true"] { color:var(--ink-3); border-style:dashed; box-shadow:none; background:transparent; }
+
+/* Field */
+.field { display:flex; flex-direction:column; gap:6px; width:100%; }
+.field label { font-size:15px; font-weight:600; }
+.input { height:52px; width:100%; border-radius:var(--r-key); border:1.5px solid var(--rule); background:var(--sheet); padding:0 16px; font:400 18px var(--ui); color:var(--ink); box-shadow:inset 0 2px 0 rgba(0,0,0,.04); }
+.input::placeholder { color:var(--ink-3); }
+.input.is-hover { border-color:var(--ink); }
+.input.is-pressed { border-color:var(--ink); background:var(--paper-2); }
+.input:disabled { border-style:dashed; background:transparent; color:var(--ink-3); }
+
+/* Switch: a slide key. State is written, not only coloured. */
+.switch { display:inline-flex; align-items:center; gap:12px; min-height:48px; padding:0 4px; font-weight:600; }
+.switch .track { width:64px; height:36px; border-radius:18px; background:var(--paper-2); border:1.5px solid var(--rule); position:relative; box-shadow:inset 0 2px 3px rgba(0,0,0,.10); transition:background var(--t-quick); }
+.switch .knob { position:absolute; top:3px; left:3px; width:27px; height:27px; border-radius:50%; background:var(--sheet); border:1.5px solid var(--rule); box-shadow:0 2px 0 rgba(0,0,0,.18); transition:left var(--t-settle) var(--ease-settle); display:grid; place-items:center; }
+.switch[aria-checked="true"] .track { background:var(--ink); border-color:var(--ink); }
+.switch[aria-checked="true"] .knob { left:31px; border-color:var(--ink); }
+.switch[aria-checked="true"] .knob::after { content:""; width:9px; height:9px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 1px var(--accent-ink); }
+.switch .st { font-size:14px; font-weight:600; color:var(--ink-2); min-width:26px; }
+.switch.is-hover .track { border-color:var(--ink); }
+.switch.is-pressed .knob { transform:scale(.92); }
+.switch[aria-disabled="true"] { color:var(--ink-3); }
+.switch[aria-disabled="true"] .track { border-style:dashed; background:transparent; box-shadow:none; }
+.switch[aria-disabled="true"] .knob { box-shadow:none; border-style:dashed; }
+
+/* Mode switch: a recessed channel with a raised sheet for the current mode */
+.modes { display:flex; align-items:stretch; height:48px; padding:4px; border-radius:13px; background:var(--paper-2); box-shadow:inset 0 2px 3px rgba(0,0,0,.10), inset 0 0 0 1.5px var(--rule); gap:2px; }
+.modes button { flex:1; display:flex; align-items:center; justify-content:center; gap:8px; border-radius:9px; font-size:16px; font-weight:500; color:var(--ink-2); padding:0 14px; position:relative; transition:background var(--t-quick), color var(--t-quick); }
+.modes button svg { width:18px; height:18px; }
+.modes button:hover, .modes button.is-hover { color:var(--ink); background:color-mix(in srgb, var(--sheet) 50%, transparent); }
+.modes button[aria-pressed="true"] { background:var(--sheet); color:var(--ink); font-weight:700; box-shadow:0 1px 0 rgba(0,0,0,.08), 0 0 0 1.5px var(--rule); }
+.modes button[aria-pressed="true"]::after { content:""; position:absolute; left:50%; bottom:5px; width:16px; height:3px; margin-left:-8px; border-radius:2px; background:var(--accent); }
+.modes button.is-pressed { box-shadow:var(--impress); }
+.modes button[aria-disabled="true"] { color:var(--ink-3); text-decoration:line-through; text-decoration-thickness:1px; }
+
+/* Sheet */
+.sheet { background:var(--sheet); border:1px solid var(--hair); border-radius:var(--r-sheet); box-shadow:var(--shadow-sheet); }
+.sheet.pad { padding:20px 22px; }
+
+/* List row */
+.row { display:grid; grid-template-columns:1fr auto; gap:2px 12px; align-items:baseline; min-height:72px; padding:12px 16px 12px 18px; border-radius:12px; position:relative; text-align:left; width:100%; transition:background var(--t-quick); }
+.row b { font-size:17px; font-weight:700; }
+.row .t { font-family:var(--mono); font-size:13px; color:var(--ink-3); }
+.row .f { grid-column:1 / -1; font-family:var(--voice); font-size:17px; color:var(--ink-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.row:hover, .row.is-hover { background:var(--paper-2); }
+.row[aria-current="true"] { background:var(--sheet); box-shadow:0 0 0 1.5px var(--rule), var(--lip); }
+.row[aria-current="true"]::before { content:""; position:absolute; left:6px; top:14px; bottom:14px; width:3px; border-radius:2px; background:var(--ink); }
+.row.is-pressed { box-shadow:var(--impress); background:var(--paper-2); }
+
+/* Dialog and toast */
+.dialog { width:100%; max-width:440px; background:var(--sheet); border-radius:20px; box-shadow:var(--shadow-float), 0 0 0 1px var(--hair); padding:26px 26px 22px; }
+.dialog h3 { font-size:22px; font-weight:700; line-height:1.25; }
+.dialog p { color:var(--ink-2); margin-top:8px; font-size:16px; }
+.dialog p q { font-family:var(--voice); font-size:18px; color:var(--ink); quotes:"\201C" "\201D"; }
+.dialog .acts { display:flex; justify-content:flex-end; gap:12px; margin-top:22px; }
+.scrim { background:color-mix(in srgb, var(--paper) 60%, transparent); border-radius:18px; padding:28px; display:grid; place-items:center; border:1px dashed var(--hair); }
+.toast { display:flex; align-items:center; gap:14px; background:var(--ink); color:var(--paper); border-radius:16px; padding:10px 10px 10px 18px; box-shadow:var(--shadow-float); max-width:460px; }
+.toast .mk { width:26px; height:26px; border-radius:50%; border:1.5px solid #a5b4fc; display:grid; place-items:center; flex-shrink:0; }
+.toast .mk svg { width:14px; height:14px; color:#a5b4fc; }
+.toast p { flex:1; font-size:16px; line-height:1.35; }
+.toast p small { display:block; font-size:13px; opacity:.75; }
+.toast .key { background:transparent; color:var(--paper); border-color:color-mix(in srgb, var(--paper) 55%, transparent); box-shadow:none; min-height:44px; }
+.toast .key.icon { width:44px; }
+.toast .key:focus-visible { outline-color:#a5b4fc !important; }
+
+/* ------------------------------------------------------------ signature demos */
+.demos { display:grid; grid-template-columns:repeat(3, 1fr); gap:24px; }
+.demo { background:var(--paper); color:var(--ink); border-radius:24px; border:1px solid var(--hair); padding:24px; display:flex; flex-direction:column; gap:14px; min-width:0; }
+.demo h3 { font-family:var(--voice); font-weight:500; font-size:26px; line-height:1.15; }
+.demo h3 .n { font-family:var(--mono); font-size:14px; color:var(--accent-ink); display:block; margin-bottom:4px; }
+.demo p.d { color:var(--ink-2); font-size:15px; }
+.demo .ctl { display:flex; gap:10px; flex-wrap:wrap; margin-top:auto; padding-top:6px; }
+.stage-box { background:var(--sheet); border-radius:var(--r-sheet); border:1px solid var(--hair); padding:18px; box-shadow:var(--shadow-sheet); }
+
+/* (a) dwell frame: a hairline draws around the tile, then the tile is pressed */
+.dwell { position:relative; }
+.dwell .frame { position:absolute; inset:-6px; width:calc(100% + 12px); height:calc(100% + 12px); pointer-events:none; overflow:visible; }
+.dwell .frame rect { fill:none; stroke:var(--accent-ink); stroke-width:3; stroke-dasharray:var(--len) var(--len); stroke-dashoffset:var(--len); stroke-linecap:round; }
+.dwell.dwelling .frame rect { animation:draw var(--dwell) linear forwards; }
+.dwell.dwelling { border-color:var(--accent-ink); background:var(--accent-wash); }
+@keyframes draw { to { stroke-dashoffset:0; } }
+.dwell .corners { position:absolute; inset:-7px; pointer-events:none; display:none; }
+.dwell .corners i { position:absolute; width:14px; height:14px; border:0 solid var(--accent-ink); opacity:0; }
+.dwell .corners i:nth-child(1){ top:0; left:0; border-top-width:3px; border-left-width:3px; border-top-left-radius:8px; }
+.dwell .corners i:nth-child(2){ top:0; right:0; border-top-width:3px; border-right-width:3px; border-top-right-radius:8px; }
+.dwell .corners i:nth-child(3){ bottom:0; right:0; border-bottom-width:3px; border-right-width:3px; border-bottom-right-radius:8px; }
+.dwell .corners i:nth-child(4){ bottom:0; left:0; border-bottom-width:3px; border-left-width:3px; border-bottom-left-radius:8px; }
+.dwell.fired { transform:translateY(2px); box-shadow:var(--impress); }
+.dwell-grid { display:flex; flex-wrap:wrap; gap:14px; padding:6px; }
+.scanrow { display:flex; gap:10px; align-items:center; padding:8px 10px 8px 18px; border-radius:14px; position:relative; }
+.scanrow.scan { background:var(--paper-2); }
+.scanrow.scan::before { content:""; position:absolute; left:4px; top:8px; bottom:8px; width:4px; border-radius:2px; background:var(--ink); }
+.scanrow .tile.scan { outline:3px solid var(--focus); outline-offset:3px; }
+.readout { font-family:var(--mono); font-size:13px; color:var(--ink-3); min-height:20px; }
+
+/* (b) speak */
+.msgs { display:flex; flex-direction:column; }
+.msg { display:grid; grid-template-columns:auto 1fr auto; gap:14px; align-items:center; min-height:62px; padding:6px 8px 6px 16px; border-top:1px solid var(--hair); }
+.msg:first-child { border-top:0; }
+.msg time { font-family:var(--mono); font-size:13px; color:var(--ink-3); width:46px; }
+.msg .s { font-family:var(--voice); font-size:20px; line-height:1.35; color:var(--ink); }
+.msg .again { width:44px; height:44px; border-radius:var(--r-key); display:grid; place-items:center; color:var(--ink-2); border:1.5px solid transparent; }
+.msg .again:hover { border-color:var(--rule); background:var(--paper-2); }
+.msg .again svg { width:20px; height:20px; }
+.msg.new { animation:rise var(--t-settle) var(--ease-settle) both; }
+@keyframes rise { from { opacity:0; transform:translateY(14px); } }
+/* the seal: a small letterpress impression with the word Said */
+.seal { display:inline-flex; align-items:center; gap:5px; height:26px; padding:0 9px 0 7px; border-radius:7px; border:1.5px solid var(--accent-ink); color:var(--accent-ink); font:600 13px var(--ui); white-space:nowrap; transform:rotate(-2deg);
+  box-shadow:inset 0 1px 2px color-mix(in srgb, var(--accent-ink) 30%, transparent); background:color-mix(in srgb, var(--accent-wash) 70%, transparent); }
+.seal svg { width:13px; height:13px; }
+.seal.stamp { animation:stamp var(--t-stamp) var(--ease-settle) both; }
+@keyframes stamp { 0% { opacity:0; transform:rotate(-2deg) scale(1.6); } 55% { opacity:1; transform:rotate(-2deg) scale(.94); } 100% { opacity:1; transform:rotate(-2deg) scale(1); } }
+
+.composer { background:var(--sheet); border-radius:var(--r-sheet); border:1.5px solid var(--rule); box-shadow:var(--shadow-sheet); padding:16px 16px 14px 20px; position:relative; }
+.composer:focus-within { border-color:var(--ink); }
+.composer .text { font-family:var(--voice); font-size:30px; line-height:1.3; min-height:80px; color:var(--ink); outline:none; letter-spacing:-.005em; }
+.composer .text .ph { color:var(--ink-3); }
+.composer .caret { display:inline-block; width:2.5px; height:1.05em; background:var(--accent); vertical-align:-.15em; margin-left:2px; border-radius:1px; animation:blink 1.1s steps(1) infinite; }
+@keyframes blink { 50% { opacity:0; } }
+.composer .tools { display:flex; align-items:center; gap:8px; margin-top:10px; }
+.composer .tools .gap { flex:1; }
+.composer .speaking { display:none; }
+.composer.playing .text, .composer.playing .tools { display:none; }
+.composer.playing .speaking { display:flex; flex-direction:column; gap:14px; }
+.speaking .line { font-family:var(--voice); font-size:28px; line-height:1.4; }
+.speaking .line span { transition:color var(--t-quick); background-image:linear-gradient(var(--accent), var(--accent)); background-size:0% 3px; background-repeat:no-repeat; background-position:0 92%; color:var(--ink-3); }
+.speaking .line span.done { color:var(--ink); background-size:0% 3px; }
+.speaking .line span.now { color:var(--ink); background-size:100% 3px; transition:background-size 240ms linear, color var(--t-quick); }
+.speaking .spbar { display:flex; align-items:center; gap:12px; }
+.speaking .spbar p { flex:1; font-size:14px; color:var(--ink-2); }
+.voicewave { display:flex; gap:3px; align-items:center; height:22px; }
+.voicewave i { width:3px; border-radius:2px; background:var(--accent-ink); height:6px; animation:wave 900ms ease-in-out infinite; }
+.voicewave i:nth-child(2){ animation-delay:-.2s } .voicewave i:nth-child(3){ animation-delay:-.4s } .voicewave i:nth-child(4){ animation-delay:-.6s }
+@keyframes wave { 50% { height:20px; } }
+
+/* (c) accept: the word settles into the line */
+.settle { display:inline; animation:settle var(--t-settle) var(--ease-settle) both; background-image:linear-gradient(var(--accent), var(--accent)); background-repeat:no-repeat; background-position:0 95%; background-size:100% 2px; animation-name:settle, underline-fade; animation-duration:var(--t-settle), 1400ms; animation-timing-function:var(--ease-settle), ease; animation-fill-mode:both, forwards; }
+@keyframes settle { from { opacity:.25; letter-spacing:.14em; filter:blur(1.2px); } to { opacity:1; letter-spacing:-.005em; filter:none; } }
+@keyframes underline-fade { 0%,60% { background-size:100% 2px; } 100% { background-size:100% 0px; } }
+.tile.taken { animation:taken 520ms var(--ease-out); }
+@keyframes taken { 0% { transform:translateY(2px); box-shadow:var(--impress); background:var(--paper-2); } 100% { transform:none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration:0ms !important; }
+  .composer .caret { animation:none; }
+  .msg.new, .seal.stamp, .tile.taken, .voicewave i { animation:none !important; }
+  .settle { animation:underline-fade 1400ms steps(1, end) forwards !important; }
+  .dwell .frame { display:none; }
+  .dwell .corners { display:block; }
+  .speaking .line span.now { transition:none; }
+}
+/* the toggle at the top lets a reviewer preview the reduced-motion rules */
+.rm *, .rm *::before, .rm *::after { transition-duration:0ms !important; }
+.rm .msg.new, .rm .seal.stamp, .rm .tile.taken, .rm .voicewave i, .rm .composer .caret { animation:none !important; }
+.rm .settle { animation:underline-fade 1400ms steps(1, end) forwards !important; }
+.rm .dwell .frame { display:none; }
+.rm .dwell .corners { display:block; }
+
+/* ------------------------------------------------------------ panel windows */
+.screens { display:grid; grid-template-columns:740px 740px; gap:40px; justify-content:center; }
+.screens figcaption { font-size:14px; color:#565466; margin-top:12px; text-align:center; }
+.win { width:740px; height:940px; border-radius:var(--r-window); overflow:hidden; display:flex; flex-direction:column; position:relative; background:var(--paper); color:var(--ink);
+  box-shadow:0 40px 80px -30px rgba(27,26,36,.5), 0 0 0 1px rgba(27,26,36,.14); font-family:var(--ui); }
+.win.wide { width:1200px; height:860px; }
+.bar { height:64px; flex-shrink:0; display:flex; align-items:center; gap:10px; padding:0 12px 0 84px; border-bottom:1px solid var(--hair); background:var(--paper); position:relative; }
+.lights { position:absolute; left:18px; top:26px; display:flex; gap:8px; }
+.lights i { width:12px; height:12px; border-radius:50%; display:block; box-shadow:inset 0 0 0 .5px rgba(0,0,0,.18); }
+.spacebtn { display:inline-flex; align-items:center; gap:10px; height:48px; padding:0 12px 0 8px; border-radius:var(--r-key); font-weight:700; font-size:16px; border:1.5px solid var(--rule); background:var(--sheet); box-shadow:var(--lip); max-width:200px; }
+.spacebtn .mono-seal { width:30px; height:30px; border-radius:8px; display:grid; place-items:center; font-family:var(--voice); font-weight:600; font-size:18px; background:var(--ink); color:var(--paper); }
+.spacebtn svg { width:16px; height:16px; color:var(--ink-2); }
+.bar .modes { flex:1; }
+.bar .more { width:48px; height:48px; }
+
+.body { flex:1; min-height:0; display:flex; flex-direction:column; padding:8px 24px 14px; gap:10px; }
+.lbl { display:flex; align-items:center; gap:8px; min-height:44px; padding-left:4px; font-size:15px; font-weight:700; color:var(--ink); }
+.lbl .count { font-family:var(--mono); font-weight:500; font-size:13px; color:var(--ink-3); }
+.lbl .sp { flex:1; }
+.lbl .key.quiet { font-size:15px; }
+.sugg { display:flex; flex-direction:column; gap:10px; }
+.srow { display:flex; align-items:center; gap:8px; min-width:0; }
+.srow .mark { width:24px; flex-shrink:0; display:grid; place-items:center; color:var(--ink-2); }
+.srow .mark svg { width:18px; height:18px; }
+.srow .mark.kept { color:var(--ink); }
+.srow .tile { height:54px; font-size:21px; padding:0 15px; }
+.srow .tile.punct { padding:0 10px; min-width:40px; }
+.srow .tile.enter { width:52px; }
+.srow .tiles { display:flex; gap:8px; overflow:hidden; min-width:0; flex:0 1 auto; }
+.sugg-h { display:flex; align-items:center; gap:8px; padding-left:4px; font-size:15px; font-weight:700; min-height:28px; }
+.sugg-h .w { font-weight:500; font-size:14px; color:var(--ink-2); display:inline-flex; gap:6px; align-items:center; }
+.sugg-h .w i { width:6px; height:6px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 1px var(--accent-ink); }
+.hints { display:flex; justify-content:center; gap:18px; font-size:14px; color:var(--ink-2); }
+.hints kbd { font-family:var(--mono); font-size:12px; border:1px solid var(--rule); border-radius:5px; padding:0 5px; color:var(--ink); margin-right:4px; box-shadow:0 1px 0 var(--rule); }
+.moods { display:flex; gap:4px; padding:3px; border-radius:12px; background:var(--paper-2); box-shadow:inset 0 0 0 1.5px var(--rule); }
+.moods button { width:44px; height:44px; border-radius:9px; font-size:22px; display:grid; place-items:center; position:relative; filter:saturate(.8); }
+.moods button:hover { background:var(--sheet); }
+.moods button[aria-pressed="true"] { background:var(--sheet); box-shadow:0 0 0 1.5px var(--ink); filter:none; }
+.moods button[aria-pressed="true"]::after { content:""; position:absolute; bottom:-1px; width:12px; height:3px; border-radius:2px; background:var(--accent); }
+.audio { display:inline-flex; align-items:center; gap:4px; width:auto !important; padding:0 10px !important; }
+.audio svg:last-child { width:14px; height:14px; color:var(--ink-2); }
+.speak { min-width:132px; }
+
+/* notes screen */
+.notes-layout { flex:1; min-height:0; display:grid; grid-template-columns:300px 1fr; }
+.nlist { border-right:1px solid var(--hair); padding:16px 14px; display:flex; flex-direction:column; gap:6px; overflow:hidden; }
+.nlist .input { height:48px; font-size:16px; padding-left:42px; }
+.nlist .search { position:relative; margin-bottom:8px; }
+.nlist .search svg { position:absolute; left:14px; top:14px; width:20px; height:20px; color:var(--ink-2); }
+.nlist .newnote { margin-top:auto; }
+.doc { position:relative; overflow:hidden; }
+.doc .inner { max-width:640px; margin:0 auto; padding:56px 40px 140px; }
+.doc .ntitle { font-family:var(--voice); font-size:44px; font-weight:500; letter-spacing:-.015em; line-height:1.1; }
+.doc .meta { font-family:var(--mono); font-size:13px; color:var(--ink-3); margin:10px 0 28px; display:flex; gap:14px; }
+.doc .nb { font-family:var(--voice); font-size:21px; line-height:1.65; }
+.doc .nb h3 { font-family:var(--voice); font-weight:600; font-size:26px; margin:26px 0 6px; }
+.doc .nb ul { list-style:none; }
+.doc .nb li { padding-left:26px; position:relative; }
+.doc .nb li::before { content:""; position:absolute; left:6px; top:.78em; width:8px; height:1.5px; background:var(--ink); }
+.doc .nb li.task::before { width:16px; height:16px; top:.38em; left:0; border:1.5px solid var(--rule); border-radius:4px; background:var(--sheet); }
+.doc .nb li.task.done { color:var(--ink-3); text-decoration:line-through; text-decoration-thickness:1px; }
+.doc .nb li.task.done::before { background:var(--ink); border-color:var(--ink); }
+.doc .nb li.task.done::after { content:""; position:absolute; left:4px; top:.58em; width:8px; height:4px; border-left:2px solid var(--paper); border-bottom:2px solid var(--paper); transform:rotate(-45deg); }
+.doc .nb mark { background:none; box-shadow:inset 0 -.32em 0 var(--accent-wash); color:inherit; }
+.doc .nb .reading { box-shadow:-10px 0 0 var(--accent-wash), 10px 0 0 var(--accent-wash); background:var(--accent-wash); border-radius:3px; }
+.readbar { position:absolute; left:50%; bottom:22px; transform:translateX(-50%); display:flex; gap:8px; padding:8px; border-radius:18px; background:var(--sheet); box-shadow:var(--shadow-float), 0 0 0 1px var(--hair); white-space:nowrap; }
+
+/* checklist + contrast table */
+.a11y { display:grid; grid-template-columns:1.2fr 1fr; gap:24px; }
+.a11y ul { padding-left:20px; color:#565466; }
+.a11y li { margin:6px 0; }
+.a11y li b { color:#1b1a24; }
+.weak li { margin:8px 0; }
+.toggle-rm { position:fixed; right:20px; top:20px; z-index:50; display:flex; gap:8px; }
+.toggle-rm .key { background:#fbfaf7; color:#1b1a24; }
+</style>
+</head>
+<body>
+<div class="toggle-rm" data-theme="light">
+  <button class="key" id="rmToggle" aria-pressed="false">Preview reduced motion: Off</button>
+</div>
+<div class="page" id="page">
+
+<!-- ================================================================ masthead -->
+<header class="masthead" id="top">
+  <div>
+    <div class="sepkey" aria-label="September mark"><span>Sep</span><i></i></div>
+    <div class="wordmark">Sep<span>tember</span></div>
+  </div>
+  <div>
+    <div class="eyebrow">Design system · Direction D · Indigo revision</div>
+    <h1 class="title">Paper &amp; Voice <em>— the words are the interface</em></h1>
+    <p class="thesis">The screen is warm paper, and the controls are quiet keys printed on it. The words that the user says, or can say, are set in a book serif. Everything that the machine says is set in a plain sans. One indigo, the September brand colour, marks Speak, focus, and the seal. It is the only colour that asks for action. Delight comes from typography and from care: a word settles into the line, a spoken sentence gets a small "Said" seal, and a gaze dwell draws a frame before it presses.</p>
+    <div class="serves">
+      <div><b>Less to read</b>Two typefaces with two jobs. The user knows at a glance which text is theirs.</div>
+      <div><b>Less to hunt</b>Every control keeps its current place. Only the material and the feedback change.</div>
+      <div><b>Less glare</b>Warm paper, not white. Ink at 15:1 for text that a partner reads across a room.</div>
+      <div><b>Clear at rest</b>Every key has a visible edge and lip at rest. Hover and focus add to it. They never reveal it.</div>
+    </div>
+  </div>
+</header>
+
+<!-- ================================================================ tokens -->
+<section class="part" id="p1">
+  <h2><span class="n">01</span>Tokens</h2>
+  <p class="lede">Two rules carry the system. First, the user's words are in Newsreader, and the interface is in Atkinson Hyperlegible Next. Second, a hairline is paper, and a rule is a control: a divider is never darker than 1.5:1, and the edge of anything you can press is always 3:1 or more.</p>
+
+  <div class="sub">Colour</div>
+  <div class="palettes">
+    <div class="pal" data-theme="light">
+      <h3>Day paper <small>light</small></h3>
+      <div class="sw">
+        <div><div class="chip" style="background:#f3f1ec"></div><p><b>Paper</b><code>#F3F1EC</code> ground</p></div>
+        <div><div class="chip" style="background:#fbfaf7"></div><p><b>Sheet</b><code>#FBFAF7</code> raised surface</p></div>
+        <div><div class="chip" style="background:#e9e6df"></div><p><b>Paper 2</b><code>#E9E6DF</code> recess, hover</p></div>
+        <div><div class="chip" style="background:#e1ded6"></div><p><b>Hairline</b><code>#E1DED6</code> dividers only</p></div>
+        <div><div class="chip" style="background:#1b1a24"></div><p><b>Ink</b><code>#1B1A24</code> text, focus</p></div>
+        <div><div class="chip" style="background:#565466"></div><p><b>Ink 2</b><code>#565466</code> secondary</p></div>
+        <div><div class="chip" style="background:#85828f"></div><p><b>Rule</b><code>#85828F</code> control edges</p></div>
+        <div><div class="chip" style="background:#b42318"></div><p><b>Danger</b><code>#B42318</code> with icon + word</p></div>
+        <div><div class="chip" style="background:#4f46e5"></div><p><b>Indigo 600</b><code>#4F46E5</code> Speak, white text, focus</p></div>
+        <div><div class="chip" style="background:#4338ca"></div><p><b>Indigo 700</b><code>#4338CA</code> text, edge, seal</p></div>
+        <div><div class="chip" style="background:#e4e2f6"></div><p><b>Indigo wash</b><code>#E4E2F6</code> reading line, tags</p></div>
+        <div><div class="chip" style="background:#66647a"></div><p><b>Ink 3</b><code>#66647A</code> times, hints</p></div>
+      </div>
+    </div>
+    <div class="pal" data-theme="dark">
+      <h3>Night paper <small>dark</small></h3>
+      <div class="sw">
+        <div><div class="chip" style="background:#13121a"></div><p><b>Paper</b><code>#13121A</code> ground</p></div>
+        <div><div class="chip" style="background:#1c1b25"></div><p><b>Sheet</b><code>#1C1B25</code> raised surface</p></div>
+        <div><div class="chip" style="background:#211f2c"></div><p><b>Paper 2</b><code>#211F2C</code> recess, hover</p></div>
+        <div><div class="chip" style="background:#2f2d3c"></div><p><b>Hairline</b><code>#2F2D3C</code> dividers only</p></div>
+        <div><div class="chip" style="background:#ecebf3"></div><p><b>Ink</b><code>#ECEBF3</code> text, focus</p></div>
+        <div><div class="chip" style="background:#a9a7b8"></div><p><b>Ink 2</b><code>#A9A7B8</code> secondary</p></div>
+        <div><div class="chip" style="background:#78758a"></div><p><b>Rule</b><code>#78758A</code> control edges</p></div>
+        <div><div class="chip" style="background:#ff8a7a"></div><p><b>Danger</b><code>#FF8A7A</code> with icon + word</p></div>
+        <div><div class="chip" style="background:#5850ec"></div><p><b>Indigo, dark</b><code>#5850EC</code> Speak, white text</p></div>
+        <div><div class="chip" style="background:#a5b4fc"></div><p><b>Indigo 300</b><code>#A5B4FC</code> text, edge, focus, seal</p></div>
+        <div><div class="chip" style="background:#2a2747"></div><p><b>Indigo wash</b><code>#2A2747</code> reading line, tags</p></div>
+        <div><div class="chip" style="background:#9a98ab"></div><p><b>Ink 3</b><code>#9A98AB</code> times, hints</p></div>
+      </div>
+    </div>
+  </div>
+  <p class="lede" style="margin-top:14px"><b style="color:#1b1a24">Why indigo on warm paper.</b> Indigo is the September brand, so it carries Speak, focus, the dwell line, the seal, and the Sep key. The paper is warm and the ink has a little violet in it, so the indigo sits on the page like printing ink, not like a screen glow. The neutrals keep the warmth; the ink and the rule lean slightly toward indigo so the two families meet. Indigo is never the only signal: each indigo mark also has a shape or a word.</p>
+
+  <div class="tokgrid" style="margin-top:28px">
+    <div class="card-doc">
+      <h3>Type</h3>
+      <div class="typerow"><div class="k"><b>Composer</b>Newsreader 500 · 28/1.3</div><div style="font-family:var(--voice); font-size:28px; font-weight:500; line-height:1.3">Could we sit by the window?</div></div>
+      <div class="typerow"><div class="k"><b>Note title</b>Newsreader 500 · 44/1.1</div><div style="font-family:var(--voice); font-size:44px; font-weight:500; line-height:1.1; letter-spacing:-.015em">Holiday</div></div>
+      <div class="typerow"><div class="k"><b>Word tile</b>Newsreader 500 · 20–21</div><div style="font-family:var(--voice); font-size:21px; font-weight:500">please · give · me · a · moment</div></div>
+      <div class="typerow"><div class="k"><b>Message, note body</b>Newsreader 400 · 19–21/1.4–1.65</div><div style="font-family:var(--voice); font-size:19px">Thursday is the physio appointment. Ravi is driving me.</div></div>
+      <div class="typerow"><div class="k"><b>UI label</b>Atkinson Next 600–700 · 16</div><div style="font-size:16px; font-weight:700">Said today · Speak · See all</div></div>
+      <div class="typerow"><div class="k"><b>UI body</b>Atkinson Next 400 · 16/1.55</div><div style="font-size:16px">Write a message below, then press Speak.</div></div>
+      <div class="typerow"><div class="k"><b>Small</b>Atkinson Next 500 · 14 (floor)</div><div style="font-size:14px; color:#565466">Return speaks · Shift-Return starts a new line</div></div>
+      <div class="typerow"><div class="k"><b>Data</b>Atkinson Mono 400 · 13</div><div class="mono" style="color:#66647a">10:42 · 112 words · ⌘K</div></div>
+      <p style="font-size:14px; color:#565466; margin-top:12px">Atkinson Hyperlegible Next replaces Noto Sans for the interface. The Braille Institute drew it so that I, l, 1 and O, 0 cannot be confused, which matters at a distance and with low vision. Newsreader replaces Fraunces and covers every user word. It has optical sizes for screen reading, so 19px messages and 44px titles both stay crisp. No text that a person must read is in capitals.</p>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:24px">
+      <div class="card-doc">
+        <h3>Radius</h3>
+        <div class="radii">
+          <div><i style="border-radius:10px"></i>Key 10</div>
+          <div><i style="border-radius:12px"></i>Tile 12</div>
+          <div><i style="border-radius:18px"></i>Sheet 18</div>
+          <div><i style="border-radius:22px"></i>Window 22</div>
+        </div>
+        <p style="font-size:14px; color:#565466; margin-top:12px">No pills. Every control is a soft square key, like a Braun calculator. The switch track is the one round form, because it slides.</p>
+      </div>
+      <div class="card-doc">
+        <h3>Spacing <span class="mono" style="font-weight:400; color:#66647a">4px base</span></h3>
+        <div class="spacing">
+          <div><i style="width:4px"></i>4</div><div><i style="width:8px"></i>8</div><div><i style="width:12px"></i>12</div><div><i style="width:16px"></i>16</div><div><i style="width:24px"></i>24</div><div><i style="width:32px"></i>32</div><div><i style="width:48px"></i>48</div>
+        </div>
+        <p style="font-size:14px; color:#565466; margin-top:12px">Targets: 48px minimum for keys and tiles, 60px for Speak and gaze-driven keys. Adjacent targets keep at least 7px of paper between them.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="tokgrid" style="margin-top:24px">
+    <div class="card-doc">
+      <h3>Material and elevation</h3>
+      <div class="materials">
+        <figure><div class="mat" style="background:#f3f1ec; border:1px solid #e1ded6">Paper</div><b>0 · Paper</b>The ground. No shadow.</figure>
+        <figure><div class="mat" style="background:#e9e6df; box-shadow:inset 0 2px 3px rgba(0,0,0,.1), inset 0 0 0 1.5px #85828f">Recess</div><b>−1 · Recess</b>Channels: the mode switch, mood keys.</figure>
+        <figure><div class="mat" style="background:#fbfaf7; border:1.5px solid #85828f; box-shadow:0 2px 0 rgba(27,26,36,.16)">Key</div><b>+1 · Key</b>Rule edge and a 2px lip. Pressed: the lip goes and an inner shadow appears.</figure>
+        <figure><div class="mat" style="background:#fbfaf7; border:1px solid #e1ded6; box-shadow:0 1px 0 rgba(27,26,36,.05), 0 24px 48px -20px rgba(27,26,36,.38)">Float</div><b>+2 · Float</b>Dialogs, toasts, the read bar.</figure>
+      </div>
+    </div>
+    <div class="card-doc">
+      <h3>Motion</h3>
+      <table class="tbl">
+        <tr><th>Token</th><th>Value</th><th>Use</th></tr>
+        <tr><td>press</td><td><code>90ms ease-out</code></td><td>Key goes down 2px</td></tr>
+        <tr><td>quick</td><td><code>140ms (.2,0,0,1)</code></td><td>Hover, colour, mode</td></tr>
+        <tr><td>settle</td><td><code>360ms (.2,.8,.2,1)</code></td><td>Word into line, new message</td></tr>
+        <tr><td>stamp</td><td><code>480ms (.2,.8,.2,1)</code></td><td>The Said seal</td></tr>
+        <tr><td>dwell</td><td><code>1200ms linear</code></td><td>User setting, 600–3000ms</td></tr>
+      </table>
+      <p style="font-size:14px; color:#565466; margin-top:10px"><b style="color:#1b1a24">Reduced motion:</b> nothing moves or scales. The dwell frame becomes four corner marks that appear in steps. The seal and the new message appear at once. The indigo underline on an accepted word stays for 1.4s, then goes, with no fade. The spoken-word mark jumps from word to word.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ primitives -->
+<section class="part" id="p2">
+  <h2><span class="n">02</span>Primitives</h2>
+  <p class="lede">States are shown with classes so that all of them are visible at once. Every control is visible at rest. Hover makes the edge ink. Focus adds a 3px indigo ring with a 3px gap, the same ring for keyboard and switch scanning. Pressed removes the lip and prints the key into the paper. Disabled loses its lip and gets a dashed edge, so the state does not depend on a lighter colour.</p>
+
+  <div class="prim-wrap" data-theme="light" style="margin-top:22px">
+    <div class="prim-grid">
+      <div class="h">Primitive</div><div class="h">Rest</div><div class="h">Hover</div><div class="h">Focus visible</div><div class="h">Pressed</div><div class="h">Disabled</div>
+
+      <div class="l">Primary key<small>Speak. 60px. Indigo 600 fill, white text, indigo 700 edge.</small></div>
+      <div class="c"><button class="key primary big"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>Speak</button></div>
+      <div class="c"><button class="key primary big is-hover"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>Speak</button></div>
+      <div class="c"><button class="key primary big is-focus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>Speak</button></div>
+      <div class="c"><button class="key primary big is-pressed"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>Speak</button></div>
+      <div class="c"><button class="key primary big" aria-disabled="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>Speak</button></div>
+
+      <div class="l">Secondary key<small>48px. Sheet with rule edge.</small></div>
+      <div class="c"><button class="key">Present</button></div>
+      <div class="c"><button class="key is-hover">Present</button></div>
+      <div class="c"><button class="key is-focus">Present</button></div>
+      <div class="c"><button class="key is-pressed">Present</button></div>
+      <div class="c"><button class="key" aria-disabled="true">Present</button></div>
+
+      <div class="l">Icon key<small>48×48. Always has a name for screen readers.</small></div>
+      <div class="c"><button class="key icon" aria-label="Undo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button></div>
+      <div class="c"><button class="key icon is-hover" aria-label="Undo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button></div>
+      <div class="c"><button class="key icon is-focus" aria-label="Undo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button></div>
+      <div class="c"><button class="key icon is-pressed" aria-label="Undo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button></div>
+      <div class="c"><button class="key icon" aria-disabled="true" aria-label="Undo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button></div>
+
+      <div class="l">Word tile<small>50px. Serif, because it is a word the user can say.</small></div>
+      <div class="c"><button class="tile">moment</button></div>
+      <div class="c"><button class="tile is-hover">moment</button></div>
+      <div class="c"><button class="tile is-focus">moment</button></div>
+      <div class="c"><button class="tile is-pressed">moment</button></div>
+      <div class="c"><button class="tile" aria-disabled="true">moment</button></div>
+
+      <div class="l">Phrase chip<small>A kept sentence. The pin shows it is kept.</small></div>
+      <div class="c"><button class="phrase"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 3H8v2l1 1v5l-3 3v2h5v6l1 1 1-1v-6h5v-2l-3-3V6l1-1z"/></svg>I need a short rest</button></div>
+      <div class="c"><button class="phrase is-hover"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 3H8v2l1 1v5l-3 3v2h5v6l1 1 1-1v-6h5v-2l-3-3V6l1-1z"/></svg>I need a short rest</button></div>
+      <div class="c"><button class="phrase is-focus"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 3H8v2l1 1v5l-3 3v2h5v6l1 1 1-1v-6h5v-2l-3-3V6l1-1z"/></svg>I need a short rest</button></div>
+      <div class="c"><button class="phrase is-pressed"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 3H8v2l1 1v5l-3 3v2h5v6l1 1 1-1v-6h5v-2l-3-3V6l1-1z"/></svg>I need a short rest</button></div>
+      <div class="c"><button class="phrase" aria-disabled="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 3H8v2l1 1v5l-3 3v2h5v6l1 1 1-1v-6h5v-2l-3-3V6l1-1z"/></svg>I need a short rest</button></div>
+
+      <div class="l">Text input<small>52px, 18px text, label always above.</small></div>
+      <div class="c" style="padding-right:16px"><div class="field"><label>Space name</label><input class="input" value="Family" /></div></div>
+      <div class="c" style="padding-right:16px"><div class="field"><label>Space name</label><input class="input is-hover" value="Family" /></div></div>
+      <div class="c" style="padding-right:16px"><div class="field"><label>Space name</label><input class="input is-focus" value="Family" /></div></div>
+      <div class="c" style="padding-right:16px"><div class="field"><label>Space name</label><input class="input is-pressed" value="Family|" /></div></div>
+      <div class="c" style="padding-right:16px"><div class="field"><label style="color:var(--ink-3)">Space name</label><input class="input" value="Family" disabled /></div></div>
+
+      <div class="l">Switch<small>Slide key. The word On or Off is always shown.</small></div>
+      <div class="c"><button class="switch" role="switch" aria-checked="true"><span class="track"><span class="knob"></span></span><span class="st">On</span></button></div>
+      <div class="c"><button class="switch is-hover" role="switch" aria-checked="false"><span class="track"><span class="knob"></span></span><span class="st">Off</span></button></div>
+      <div class="c"><button class="switch is-focus" role="switch" aria-checked="true"><span class="track"><span class="knob"></span></span><span class="st">On</span></button></div>
+      <div class="c"><button class="switch is-pressed" role="switch" aria-checked="true"><span class="track"><span class="knob"></span></span><span class="st">On</span></button></div>
+      <div class="c"><button class="switch" role="switch" aria-checked="false" aria-disabled="true"><span class="track"><span class="knob"></span></span><span class="st">Off</span></button></div>
+
+      <div class="l">Mode switch<small>Recessed channel. Current mode is raised, bold, and has a tick.</small></div>
+      <div class="c" style="grid-column:span 5; gap:20px; flex-wrap:wrap">
+        <div class="modes" style="width:320px"><button aria-pressed="true">Talk</button><button>Notes</button><button>Agent</button></div>
+        <div class="modes" style="width:320px"><button aria-pressed="true">Talk</button><button class="is-hover">Notes</button><button>Agent</button></div>
+        <div class="modes" style="width:320px"><button aria-pressed="true">Talk</button><button class="is-focus">Notes</button><button class="is-pressed" style="display:none"></button><button>Agent</button></div>
+        <div class="modes" style="width:320px"><button aria-pressed="true">Talk</button><button class="is-pressed">Notes</button><button aria-disabled="true">Agent</button></div>
+        <span style="font-size:13px; color:var(--ink-2); width:100%">Rest · Hover on Notes · Focus on Notes · Pressed Notes with Agent disabled (struck through, not only grey)</span>
+      </div>
+
+      <div class="l">List row<small>72px. Current row is a raised sheet with an ink bar.</small></div>
+      <div class="c"><button class="row"><b>Holiday</b><span class="t">10:42</span><span class="f">I want you to bring a paper</span></button></div>
+      <div class="c"><button class="row is-hover"><b>Holiday</b><span class="t">10:42</span><span class="f">I want you to bring a paper</span></button></div>
+      <div class="c"><button class="row is-focus"><b>Holiday</b><span class="t">10:42</span><span class="f">I want you to bring a paper</span></button></div>
+      <div class="c"><button class="row is-pressed"><b>Holiday</b><span class="t">10:42</span><span class="f">I want you to bring a paper</span></button></div>
+      <div class="c"><button class="row" aria-current="true"><b>Holiday</b><span class="t">10:42</span><span class="f">I want you to bring a paper</span></button></div>
+    </div>
+    <p style="font-size:13px; color:var(--ink-2); margin-top:10px">The last list row cell shows the current (selected) state; list rows have no disabled state.</p>
+
+    <div class="prim-two">
+      <div>
+        <h4>Card / sheet</h4>
+        <p class="d">One sheet above the paper. A hairline and a long soft shadow, like a card laid on a desk.</p>
+        <div class="sheet pad">
+          <div style="font-size:15px; font-weight:700; margin-bottom:4px">About this space</div>
+          <p style="font-family:var(--voice); font-size:19px; line-height:1.45">Family at home. Ravi, Anu, and the kids. I like short replies and a bit of humour.</p>
+          <div style="display:flex; gap:10px; margin-top:14px"><button class="key">Edit</button><button class="key quiet">Read aloud</button></div>
+        </div>
+      </div>
+      <div>
+        <h4>Dialog</h4>
+        <p class="d">Floats over a soft paper scrim. The safe choice comes first. The danger key has an icon and a word.</p>
+        <div class="scrim">
+          <div class="dialog" role="dialog" aria-labelledby="dlg-t">
+            <h3 id="dlg-t">Delete this note?</h3>
+            <p><q>Holiday</q> and its 112 words go away. You cannot undo this.</p>
+            <div class="acts">
+              <button class="key">Keep note</button>
+              <button class="key danger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Delete note</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <h4>Toast</h4>
+        <p class="d">An ink slip at the top centre. It stays 15 seconds and has a close key, so a slow reader is never rushed.</p>
+        <div class="toast" role="status">
+          <span class="mk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg></span>
+          <p>Kept in Phrases<small>"I need a short rest"</small></p>
+          <button class="key">Undo</button>
+          <button class="key icon" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </div>
+        <div class="toast" role="status" data-theme="dark" style="margin-top:14px; background:#ecebf3; color:#13121a">
+          <span class="mk" style="border-color:#4338ca"><svg viewBox="0 0 24 24" fill="none" stroke="#4338ca" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg></span>
+          <p>Note saved<small>Holiday · 112 words</small></p>
+          <button class="key" style="color:#13121a; border-color:#565466">Open</button>
+        </div>
+        <p style="font-size:13px; color:#565466; margin-top:8px">Second toast: the dark-theme version, a paper slip on night paper.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ signature interactions -->
+<section class="part" id="p3">
+  <h2><span class="n">03</span>Signature interactions</h2>
+  <p class="lede">All three are live. Use the key at the top right of the page to preview the reduced-motion version without changing your system setting.</p>
+
+  <div class="demos" style="margin-top:22px">
+    <!-- (a) -->
+    <div class="demo" data-theme="light">
+      <h3><span class="n">a · gaze and switch</span>A hairline that completes a frame</h3>
+      <p class="d">Rest your pointer on a word for 1.2 seconds. A line draws around the tile, clockwise from the top left. When the frame closes, the key prints into the paper and the word is chosen. Look away and the line goes back. A switch user steps through rows, then words; the current row gets an ink bar and the current word gets the focus ring.</p>
+      <div class="stage-box">
+        <div class="dwell-grid" id="dwellGrid">
+          <button class="tile dwell">tea</button>
+          <button class="tile dwell">water</button>
+          <button class="tile dwell">please</button>
+          <button class="tile dwell">later</button>
+        </div>
+        <div class="readout" id="dwellOut" aria-live="polite">Rest on a word.</div>
+      </div>
+      <div class="stage-box" style="padding:10px" id="scanBox">
+        <div class="scanrow" data-r="0"><button class="tile">Yes</button><button class="tile">No</button><button class="tile">Maybe</button></div>
+        <div class="scanrow" data-r="1"><button class="tile">Thank</button><button class="tile">you</button><button class="tile punct">.</button></div>
+      </div>
+      <div class="ctl"><button class="key" id="scanStep">Switch press: step</button><button class="key" id="scanPick">Switch press: choose</button></div>
+    </div>
+
+    <!-- (b) -->
+    <div class="demo" data-theme="light">
+      <h3><span class="n">b · speak</span>The sentence goes out, and gets a seal</h3>
+      <p class="d">Press Speak. The key prints down. The composer turns into the speaking line, and an indigo rule moves under each word as the voice says it, so the room can follow. When the voice ends, the sentence rises into Said today and receives a small "Said" seal, like a stamp on a letter.</p>
+      <div class="stage-box" style="padding:6px 6px">
+        <div class="msgs" id="speakMsgs">
+          <div class="msg"><time>10:31</time><span class="s">I would like tea, please. Not too hot.</span><button class="again" aria-label="Say again"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7"/></svg></button></div>
+        </div>
+      </div>
+      <div class="composer" id="speakComposer">
+        <div class="text" id="speakText">Can we sit by the window for a while?<span class="caret"></span></div>
+        <div class="speaking" aria-live="polite">
+          <div class="line" id="speakLine"></div>
+          <div class="spbar"><span class="voicewave" aria-hidden="true"><i></i><i></i><i></i><i></i></span><p>Speaking. Typing starts the next sentence.</p><button class="key" id="stopBtn"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop <kbd>Esc</kbd></button></div>
+        </div>
+        <div class="tools">
+          <span class="gap"></span>
+          <button class="key primary big speak" id="speakBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>Speak</button>
+        </div>
+      </div>
+      <div class="ctl"><button class="key" id="speakReset">Reset</button></div>
+    </div>
+
+    <!-- (c) -->
+    <div class="demo" data-theme="light">
+      <h3><span class="n">c · accept</span>A word settles into the line</h3>
+      <p class="d">Choose a tile. The tile prints down. The word arrives in the composer loosely spaced and soft, then its letters close up into the sentence in 360ms, with a short indigo underline that says "this just arrived". The underline goes after 1.4 seconds. Nothing flies across the screen, so the eye does not have to follow.</p>
+      <div class="composer">
+        <div class="text" id="acceptText"><span>I would like</span><span class="caret"></span></div>
+      </div>
+      <div class="srow" style="flex-wrap:wrap" id="acceptTiles">
+        <span class="mark" aria-label="From AI Assistance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/></svg></span>
+        <button class="tile">some</button><button class="tile">tea</button><button class="tile">to</button><button class="tile">a</button><button class="tile">rest</button><button class="tile punct">.</button>
+      </div>
+      <div class="ctl"><button class="key" id="acceptReset">Reset</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ screens -->
+<section class="part" id="p4">
+  <h2><span class="n">04</span>Talk, in the panel</h2>
+  <p class="lede">The panel at 740×940. Every control is where it is today: the space key, Talk/Notes/Agent, and More in the 64px header; Said today with See all; the last three messages; the suggestion rows; the composer with Undo, Delete word, Clear, the five moods, sound output, and Speak; the key hints.</p>
+
+  <div class="screens" style="margin-top:26px">
+    <figure>
+      <div class="win" id="talkLight" data-theme="light">
+        <!--TALK-->
+      </div>
+      <figcaption>Day paper</figcaption>
+    </figure>
+    <figure>
+      <div class="win" data-theme="dark" id="talkDark"></div>
+      <figcaption>Night paper</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="part" id="p5">
+  <h2><span class="n">05</span>Notes, list and note</h2>
+  <p class="lede">From 52rem of body, the list is a column beside the note. The note is set like a page of a book: the title and body are the user's words, so they are in Newsreader. The line being read aloud has an indigo wash, so a partner can follow. The read bar floats at the bottom.</p>
+  <div style="display:flex; justify-content:center; margin-top:26px">
+    <div class="win wide" data-theme="light">
+      <div class="bar">
+        <div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+        <button class="spacebtn"><span class="mono-seal">F</span>Family<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg></button>
+        <div class="modes" role="group" aria-label="Space mode" style="max-width:520px; margin:0 auto">
+          <button><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Talk</button>
+          <button aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>Notes</button>
+          <button><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13v2M15 13v2"/></svg>Agent</button>
+        </div>
+        <button class="key icon more" aria-label="More"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+      </div>
+      <div class="notes-layout">
+        <nav class="nlist" aria-label="Notes">
+          <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="input" placeholder="Find a note" aria-label="Find a note" /></div>
+          <button class="row"><b>About</b><span class="t">Sep 2</span><span class="f">Family at home. Ravi, Anu, and the kids.</span></button>
+          <button class="row" aria-current="true"><b>Holiday</b><span class="t">10:42</span><span class="f">I want you to bring a paper and write</span></button>
+          <button class="row"><b>Thursday physio</b><span class="t">Mon</span><span class="f">Ask about the new neck support</span></button>
+          <button class="row"><b>Tin and the Magic Door</b><span class="t">Oct 9</span><span class="f">Once there was a small tin robot who</span></button>
+          <button class="row"><b>Shopping</b><span class="t">Oct 4</span><span class="f">Straws, the soft bread, oranges</span></button>
+          <button class="key newnote"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>New note</button>
+        </nav>
+        <article class="doc">
+          <div class="inner">
+            <div class="ntitle">Holiday</div>
+            <div class="meta"><span>Saved</span><span>112 words</span><span>10:42</span></div>
+            <div class="nb">
+              <p>I want you to bring a paper and write down your <b>daily time table</b>. <span class="reading">Breakfast is at eight, then one hour of reading.</span></p>
+              <h3>After lunch</h3>
+              <p>The rest of the time is up to you. You can have <b>one hour of TV</b> after you finish.</p>
+              <ul style="margin-top:10px">
+                <li class="task done">Pack the swimming bag</li>
+                <li class="task">Call Grandma on Sunday</li>
+                <li class="task">Library books back by Friday</li>
+              </ul>
+            </div>
+          </div>
+          <div class="readbar" role="toolbar" aria-label="Note actions">
+            <button class="key primary"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop reading</button>
+            <button class="key"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 4l14 8-14 8z"/></svg>Present</button>
+            <button class="key"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h10M4 18h7"/></svg>Suggestions <kbd>⌘J</kbd></button>
+            <button class="key icon" aria-label="More actions"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+          </div>
+        </article>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ a11y -->
+<section class="part" id="p6">
+  <h2><span class="n">06</span>Accessibility and honest limits</h2>
+  <div class="a11y" style="margin-top:20px">
+    <div class="card-doc">
+      <h3>Contrast, computed (WCAG 2.x)</h3>
+      <table class="tbl">
+        <tr><th>Pair</th><th>Light</th><th>Dark</th><th>Need</th></tr>
+        <tr><td>Ink on sheet</td><td><span class="pass">16.49</span></td><td><span class="pass">14.39</span></td><td>4.5</td></tr>
+        <tr><td>Ink on paper</td><td><span class="pass">15.25</span></td><td><span class="pass">15.71</span></td><td>4.5</td></tr>
+        <tr><td>Ink 2 on sheet</td><td><span class="pass">7.05</span></td><td><span class="pass">7.22</span></td><td>4.5</td></tr>
+        <tr><td>Ink 3 on sheet (times, hints)</td><td><span class="pass">5.48</span></td><td><span class="pass">6.05</span></td><td>4.5</td></tr>
+        <tr><td>White on indigo fill (Speak)</td><td><span class="pass">6.29</span></td><td><span class="pass">5.56</span></td><td>4.5</td></tr>
+        <tr><td>White on indigo 700 (hover edge, seal)</td><td><span class="pass">7.90</span></td><td>n/a</td><td>4.5</td></tr>
+        <tr><td>Indigo text on sheet</td><td><span class="pass">7.57</span></td><td><span class="pass">8.54</span></td><td>4.5</td></tr>
+        <tr><td>Indigo text on paper</td><td><span class="pass">7.00</span></td><td><span class="pass">9.33</span></td><td>4.5</td></tr>
+        <tr><td>Indigo text on indigo wash</td><td><span class="pass">6.21</span></td><td><span class="pass">7.12</span></td><td>4.5</td></tr>
+        <tr><td>Ink on indigo wash (reading line)</td><td><span class="pass">13.53</span></td><td><span class="pass">11.99</span></td><td>4.5</td></tr>
+        <tr><td>Indigo fill against paper</td><td><span class="pass">5.57</span></td><td><span class="pass">3.34</span></td><td>3.0</td></tr>
+        <tr><td>Indigo fill against sheet</td><td><span class="pass">6.02</span></td><td><span class="pass">3.06</span>²</td><td>3.0</td></tr>
+        <tr><td>Focus ring on paper</td><td><span class="pass">5.57</span></td><td><span class="pass">9.33</span></td><td>3.0</td></tr>
+        <tr><td>Focus ring on recess (mode channel)</td><td><span class="pass">5.04</span></td><td><span class="pass">8.54</span></td><td>3.0</td></tr>
+        <tr><td>Rule (key edge) on sheet</td><td><span class="pass">3.60</span></td><td><span class="pass">3.82</span></td><td>3.0</td></tr>
+        <tr><td>Rule on paper</td><td><span class="pass">3.33</span></td><td><span class="pass">4.17</span></td><td>3.0</td></tr>
+        <tr><td>Danger on sheet</td><td><span class="pass">6.30</span></td><td><span class="pass">7.44</span></td><td>4.5</td></tr>
+        <tr><td>Toast mark (indigo 300) on ink slip</td><td><span class="pass">8.64</span></td><td>n/a</td><td>3.0</td></tr>
+      </table>
+      <p style="font-size:13px; color:#565466; margin-top:8px">Light focus ring is indigo 600, 3px, with a 3px paper gap, so it shows around the indigo Speak key too. Dark focus ring is indigo 300. ² The dark Speak fill is close to 3:1 on its own, so it keeps its indigo 300 edge (8.54:1).</p>
+    </div>
+    <div class="card-doc">
+      <h3>Checks</h3>
+      <ul>
+        <li><b>Targets:</b> keys and tiles 48px, Speak and gaze keys 60px, list rows 72px. At least 7px between targets.</li>
+        <li><b>Focus:</b> one 3px indigo ring with a 3px gap on every control, and an ink bar on the scanned row.</li>
+        <li><b>Visible at rest:</b> every control has a 3:1 edge and a lip before hover. Quiet text keys keep an underline.</li>
+        <li><b>Not colour alone:</b> the current mode is raised, bold, and ticked. Switch state is written. Disabled is dashed. Danger has an icon and a word. Kept rows have a filled pin.</li>
+        <li><b>Type:</b> Talk text is 16px or more, the composer is 28px, and the floor anywhere is 13px mono for times only. No capitals for reading text.</li>
+        <li><b>Motion:</b> all motion has a reduced form. Dwell time is a user setting.</li>
+      </ul>
+      <h3 style="margin-top:18px">Weak points of this direction</h3>
+      <ul class="weak">
+        <li><b>Warm paper is less bright than white.</b> In a sunny room or on a dim iPad, the 15:1 ink still holds, but the sheet and paper steps (1.04:1) nearly vanish. The edges carry the structure, so they must stay at 3:1.</li>
+        <li><b>Two typefaces cost more to ship.</b> Newsreader and Atkinson Next load about 180 KB more than one family, and Newsreader has weaker coverage for non-Latin scripts than Noto.</li>
+        <li><b>Serif word tiles are less fast to scan</b> than sans for some readers with low vision or dyslexia. This needs a setting, or a test with users, before it ships.</li>
+        <li><b>Quiet can read as dull.</b> The delight is small and typographic. A user who wants a bright, personal app may find it too reserved.</li>
+        <li><b>Indigo and focus share one colour.</b> The current mode, Speak, and the focus ring are all indigo. Focus stays clear because it is a ring with a gap, but a switch user sees more indigo on screen at once than with a neutral ring.</li>
+        <li><b>Dark Speak is quieter.</b> White text needs indigo at 5.5:1, so the dark fill is only 3.1:1 against night paper. The indigo 300 edge carries the shape.</li>
+        <li><b>Cool on warm.</b> Indigo on cream reads more like a stationery set than a Braun tool. The single-key "this is the one" punch of orange is softer.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+</div>
+
+<!-- ============================================ Talk window template (cloned into light and dark) -->
+<template id="talkTpl">
+  <div class="bar">
+    <div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+    <button class="spacebtn" aria-label="Space: Family. Switch space"><span class="mono-seal">F</span>Family<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg></button>
+    <div class="modes" role="group" aria-label="Space mode">
+      <button aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Talk</button>
+      <button><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>Notes</button>
+      <button><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13v2M15 13v2"/></svg>Agent</button>
+    </div>
+    <button class="key icon more" aria-label="More"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+  </div>
+  <div class="body">
+    <section aria-label="Messages" style="margin-top:auto">
+      <div class="lbl">Said today <span class="count">14</span><span class="sp"></span><button class="key quiet">See all</button></div>
+      <div class="sheet msgs" style="padding:2px 6px">
+        <div class="msg"><time>10:31</time><span class="s">I would like tea, please. Not too hot.</span><button class="again" aria-label="Say again"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7"/></svg></button></div>
+        <div class="msg"><time>10:38</time><span class="s">Thursday is the physio. Ravi is driving me.</span><button class="again" aria-label="Say again"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7"/></svg></button></div>
+        <div class="msg"><time>10:42</time><span class="s">Thank you for staying with me today. <span class="seal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg>Said</span></span><button class="again" aria-label="Say again"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7"/></svg></button></div>
+      </div>
+    </section>
+
+    <section aria-label="Suggestions" class="sugg" style="margin-top:6px">
+      <div class="sugg-h">Suggestions <span class="w"><i></i>Writing new ones</span></div>
+      <div class="srow"><span class="mark kept" aria-label="You keep this phrase"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 3H8v2l1 1v5l-3 3v2h5v6l1 1 1-1v-6h5v-2l-3-3V6l1-1z"/></svg></span>
+        <div class="tiles"><button class="tile">Please</button><button class="tile">give</button><button class="tile">me</button><button class="tile">a</button><button class="tile">moment</button><button class="tile punct">.</button></div>
+        <button class="tile enter" aria-label="Insert this phrase"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4"/></svg></button></div>
+      <div class="srow"><span class="mark kept" aria-label="You keep this phrase"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 3H8v2l1 1v5l-3 3v2h5v6l1 1 1-1v-6h5v-2l-3-3V6l1-1z"/></svg></span>
+        <div class="tiles"><button class="tile">I</button><button class="tile">need</button><button class="tile">a</button><button class="tile">short</button><button class="tile">rest</button><button class="tile punct">.</button></div>
+        <button class="tile enter" aria-label="Insert this phrase"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4"/></svg></button></div>
+      <div class="srow"><span class="mark" aria-label="From AI Assistance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/></svg></span>
+        <div class="tiles"><button class="tile">Could</button><button class="tile">you</button><button class="tile">say</button><button class="tile">that</button><button class="tile">again</button><button class="tile punct">?</button></div>
+        <button class="tile enter" aria-label="Insert this phrase"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4"/></svg></button></div>
+      <div class="srow"><span class="mark" aria-label="An opening"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 7 5 5-5 5M13 7l5 5-5 5"/></svg></span>
+        <div class="tiles"><button class="tile open">I</button><button class="tile open">would</button><button class="tile open">like</button><button class="tile more" aria-label="More words">···</button></div></div>
+      <div class="srow"><span class="mark" aria-label="An opening"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 7 5 5-5 5M13 7l5 5-5 5"/></svg></span>
+        <div class="tiles"><button class="tile open">Could</button><button class="tile open">you</button><button class="tile open">please</button><button class="tile more" aria-label="More words">···</button></div></div>
+    </section>
+
+    <div class="composer" style="margin-top:6px">
+      <div class="text">Could we sit by the <span class="settle-static">window</span><span class="caret"></span></div>
+      <div class="tools">
+        <button class="key icon" aria-label="Undo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+        <button class="key icon" aria-label="Delete last word"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 5H9l-7 7 7 7h12z"/><path d="m12 9 6 6M18 9l-6 6"/></svg></button>
+        <button class="key icon" aria-label="Clear"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
+        <span class="gap"></span>
+        <div class="moods" role="group" aria-label="Mood">
+          <button aria-label="Mood: Warm" aria-pressed="true">😊</button><button aria-label="Mood: Playful">😄</button><button aria-label="Mood: Low">😔</button><button aria-label="Mood: Frustrated">😣</button><button aria-label="Mood: Angry">😠</button>
+        </div>
+        <button class="key icon audio" aria-label="Sound output: Speakers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="3" y="14" width="4" height="7" rx="1.5"/><rect x="17" y="14" width="4" height="7" rx="1.5"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></button>
+        <button class="key primary big speak"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>Speak</button>
+      </div>
+    </div>
+    <div class="hints"><span><kbd>Return</kbd>speaks</span><span><kbd>Shift-Return</kbd>starts a new line</span><span><kbd>⌘K</kbd>spaces</span></div>
+  </div>
+</template>
+
+<script>
+// Mock review: #only=id shows one block, #run starts the three demos
+const ho=location.hash.match(/only=([\w-]+)/); if(ho) addEventListener('DOMContentLoaded',()=>{const el=document.getElementById(ho[1]); document.body.replaceChildren(el); document.body.style.padding='0'; document.body.style.background='transparent';});
+
+// Talk windows
+const tpl = document.getElementById('talkTpl');
+for (const id of ['talkLight', 'talkDark']) document.getElementById(id).replaceChildren(tpl.content.cloneNode(true));
+document.querySelectorAll('.settle-static').forEach(n => { n.style.boxShadow = 'inset 0 -2px 0 var(--accent)'; });
+
+// Reduced-motion preview
+const rm = document.getElementById('rmToggle');
+rm.addEventListener('click', () => {
+  const on = document.body.classList.toggle('rm');
+  rm.setAttribute('aria-pressed', on);
+  rm.textContent = 'Preview reduced motion: ' + (on ? 'On' : 'Off');
+});
+const reduced = () => document.body.classList.contains('rm') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// (a) dwell
+const dwellMs = 1200;
+const out = document.getElementById('dwellOut');
+document.querySelectorAll('.dwell').forEach(tile => {
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg'); svg.setAttribute('class', 'frame'); svg.setAttribute('aria-hidden', 'true');
+  const rect = document.createElementNS(svgNS, 'rect'); svg.appendChild(rect); tile.appendChild(svg);
+  const corners = document.createElement('span'); corners.className = 'corners'; corners.innerHTML = '<i></i><i></i><i></i><i></i>'; tile.appendChild(corners);
+  const size = () => { const w = tile.offsetWidth + 12, h = tile.offsetHeight + 12;
+    rect.setAttribute('x', 1.5); rect.setAttribute('y', 1.5); rect.setAttribute('width', w - 3); rect.setAttribute('height', h - 3); rect.setAttribute('rx', 16);
+    tile.style.setProperty('--len', (2 * (w + h)).toFixed(0)); };
+  requestAnimationFrame(size); document.fonts && document.fonts.ready.then(size);
+  let timers = [];
+  const clear = () => { timers.forEach(clearTimeout); timers = []; tile.classList.remove('dwelling'); corners.querySelectorAll('i').forEach(i => i.style.opacity = 0); };
+  tile.addEventListener('pointerenter', () => {
+    clear(); size(); tile.classList.remove('fired');
+    void tile.offsetWidth; tile.classList.add('dwelling');
+    corners.querySelectorAll('i').forEach((i, k) => timers.push(setTimeout(() => i.style.opacity = 1, (k + 1) * dwellMs / 4 - 1)));
+    out.textContent = 'Looking at "' + tile.firstChild.textContent + '"…';
+    timers.push(setTimeout(() => { tile.classList.add('fired'); out.textContent = 'Chose "' + tile.firstChild.textContent + '".';
+      setTimeout(() => { tile.classList.remove('fired'); clear(); }, 450); }, dwellMs));
+  });
+  tile.addEventListener('pointerleave', () => { clear(); if (!tile.classList.contains('fired')) out.textContent = 'Rest on a word.'; });
+});
+// switch scanning: row, then item
+const rows = [...document.querySelectorAll('#scanBox .scanrow')];
+let scan = { level: 'row', r: -1, i: -1 };
+const paint = () => {
+  rows.forEach((row, k) => { row.classList.toggle('scan', scan.level === 'row' ? k === scan.r : k === scan.r);
+    [...row.children].forEach((t, j) => t.classList.toggle('scan', scan.level === 'item' && k === scan.r && j === scan.i)); });
+};
+document.getElementById('scanStep').addEventListener('click', () => {
+  if (scan.level === 'row') scan.r = (scan.r + 1) % rows.length; else scan.i = (scan.i + 1) % rows[scan.r].children.length; paint(); });
+document.getElementById('scanPick').addEventListener('click', () => {
+  if (scan.r < 0) return;
+  if (scan.level === 'row') { scan.level = 'item'; scan.i = 0; paint(); return; }
+  const t = rows[scan.r].children[scan.i]; t.classList.add('is-pressed'); out.textContent = 'Switch chose "' + t.textContent + '".';
+  setTimeout(() => { t.classList.remove('is-pressed'); scan = { level: 'row', r: -1, i: -1 }; paint(); }, 450); });
+
+// (b) speak
+const sc = document.getElementById('speakComposer'), sline = document.getElementById('speakLine'), stext = document.getElementById('speakText');
+const msgs = document.getElementById('speakMsgs');
+const SENT = 'Can we sit by the window for a while?';
+let speakTimer = null;
+const finish = (stopped) => {
+  clearInterval(speakTimer); sc.classList.remove('playing');
+  if (stopped) return;
+  const now = new Date(); const t = now.toTimeString().slice(0, 5);
+  const row = document.createElement('div'); row.className = 'msg new';
+  row.innerHTML = '<time>' + t + '</time><span class="s">' + SENT + ' <span class="seal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg>Said</span></span><button class="again" aria-label="Say again"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7"/></svg></button>';
+  msgs.querySelectorAll('.seal').forEach(s => s.remove());
+  msgs.appendChild(row);
+  const seal = row.querySelector('.seal'); seal.style.opacity = 0;
+  setTimeout(() => { seal.style.opacity = ''; seal.classList.add('stamp'); }, reduced() ? 0 : 300);
+  stext.innerHTML = '<span class="ph">Write the next sentence…</span><span class="caret"></span>';
+  document.getElementById('speakBtn').setAttribute('aria-disabled', 'true');
+};
+document.getElementById('speakBtn').addEventListener('click', e => {
+  if (e.currentTarget.getAttribute('aria-disabled') === 'true') return;
+  e.currentTarget.classList.add('is-pressed');
+  setTimeout(() => {
+    document.getElementById('speakBtn').classList.remove('is-pressed');
+    sline.innerHTML = SENT.split(' ').map(w => '<span>' + w + '</span>').join(' ');
+    sc.classList.add('playing');
+    const words = [...sline.children]; let k = 0;
+    const tick = () => { words.forEach((w, j) => { w.className = j < k ? 'done' : j === k ? 'now' : ''; }); k++; if (k > words.length) finish(false); };
+    tick(); speakTimer = setInterval(tick, 300);
+  }, 140);
+});
+document.getElementById('stopBtn').addEventListener('click', () => finish(true));
+document.getElementById('speakReset').addEventListener('click', () => {
+  clearInterval(speakTimer); sc.classList.remove('playing');
+  [...msgs.children].slice(1).forEach(n => n.remove());
+  stext.innerHTML = SENT + '<span class="caret"></span>';
+  document.getElementById('speakBtn').removeAttribute('aria-disabled');
+});
+
+// (c) accept
+const at = document.getElementById('acceptText');
+document.querySelectorAll('#acceptTiles .tile').forEach(tile => tile.addEventListener('click', () => {
+  tile.classList.remove('taken'); void tile.offsetWidth; tile.classList.add('taken');
+  const w = tile.textContent; const caret = at.querySelector('.caret');
+  const punct = /^[.,?!]$/.test(w);
+  const span = document.createElement('span'); span.className = 'settle'; span.textContent = w;
+  at.insertBefore(document.createTextNode(punct ? '' : ' '), caret); at.insertBefore(span, caret);
+}));
+if (/run/.test(location.hash)) addEventListener('load', () => {
+  document.querySelectorAll('#acceptTiles .tile')[1].click();
+  document.getElementById('speakBtn').click();
+  setTimeout(() => document.querySelector('.dwell').dispatchEvent(new PointerEvent('pointerenter')), 50);
+  document.getElementById('scanStep').click(); document.getElementById('scanPick').click(); document.getElementById('scanStep').click();
+});
+document.getElementById('acceptReset').addEventListener('click', () => { at.innerHTML = '<span>I would like</span><span class="caret"></span>'; });
+</script>
+</body>
+</html>
