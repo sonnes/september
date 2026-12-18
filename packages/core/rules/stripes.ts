@@ -80,8 +80,11 @@ export type Match = "prefix" | "contains";
  * start of a word, so "ate" does not find "water". Tags and case do not count.
  */
 export function matchTyped(text: string, typed: string): Match | null {
-  const lower = stripTags(typed).toLowerCase();
-  const words = stripTags(text).toLowerCase();
+  return matchWords(stripTags(text).toLowerCase(), stripTags(typed).toLowerCase());
+}
+
+/** `matchTyped` on words that are already without tags and in lower case. */
+function matchWords(words: string, lower: string): Match | null {
   if (!lower || words === lower) return null;
   if (words.startsWith(lower)) return "prefix";
   for (let at = words.indexOf(lower, 1); at > 0; at = words.indexOf(lower, at + 1)) {
@@ -111,22 +114,42 @@ function foundRange(tokens: string[], typed: string): [number, number] | null {
  * Sentences from past messages that hold the typed text, newest messages first.
  * History matches require nonempty typed text.
  */
-export function historyMatches(typed: string, history: string[]): string[] {
+export function historyMatches(typed: string, history: readonly string[]): string[] {
   const lower = stripTags(typed).toLowerCase();
   if (!lower) return [];
+  return historySentences(history)
+    .filter((one) => matchWords(one.words, lower))
+    .map((one) => one.phrase);
+}
 
+interface HistorySentence {
+  phrase: string;
+  /** The words of the sentence, without tags and in lower case. */
+  words: string;
+}
+
+const segmented = new WeakMap<readonly string[], HistorySentence[]>();
+
+/**
+ * The sentences of the past messages, newest first, each one once. A list of
+ * messages splits once, so a key press does not split the whole history again.
+ */
+function historySentences(history: readonly string[]): HistorySentence[] {
+  const held = segmented.get(history);
+  if (held) return held;
   const seen = new Set<string>();
-  const out: string[] = [];
+  const out: HistorySentence[] = [];
   for (let i = history.length - 1; i >= 0; i--) {
     for (const { segment } of SENTENCES.segment(history[i])) {
       const phrase = segment.trim();
       const key = phrase.toLowerCase();
       const words = stripTags(key);
-      if (!words || seen.has(key) || !matchTyped(phrase, typed)) continue;
+      if (!words || seen.has(key)) continue;
       seen.add(key);
-      out.push(phrase);
+      out.push({ phrase, words });
     }
   }
+  segmented.set(history, out);
   return out;
 }
 
@@ -172,16 +195,26 @@ export function composeSuggestions({
   mdPhrases: string[];
   /** Sentence-opening prefixes — rendered as starter rows, not speakable as-is. */
   starters?: string[];
-  history: string[];
+  history: readonly string[];
   llm: string[];
 }): Suggestion[] {
   const lower = stripTags(typed).toLowerCase();
   const out: Suggestion[] = [];
   const seen = new Set<string>();
+  // The words of a row, read once for the key and both matches.
+  const keys = new Map<string, string>();
+  const keyOf = (text: string) => {
+    let key = keys.get(text);
+    if (key === undefined) {
+      key = stripTags(text).toLowerCase();
+      keys.set(text, key);
+    }
+    return key;
+  };
 
   // The words decide, so one sentence with two sets of tags is one row.
   const push = (text: string, source: SuggestionSource) => {
-    const key = stripTags(text).toLowerCase();
+    const key = keyOf(text);
     if (seen.has(key) || key === lower) return;
     seen.add(key);
     out.push({ text, source });
@@ -189,7 +222,7 @@ export function composeSuggestions({
   const pushAll = (texts: string[], source: SuggestionSource) => {
     for (const text of texts) push(text, source);
   };
-  const by = (match: Match) => (text: string) => matchTyped(text, typed) === match;
+  const by = (match: Match) => (text: string) => matchWords(keyOf(text), lower) === match;
 
   // Nothing typed: the rows are the phrases that the user keeps, and then the
   // starters. History answers nothing here, and the model fills what is left.

@@ -42,4 +42,27 @@ describe("stripeRows", () => {
     const rows = stripeRows({ ...input, text: "See you", fromModel: ["Something else"], selected: first });
     expect(rows[0].text).toBe("See you at the park later");
   });
+
+  it("reads the phrases of a space once while the phrases stay the same", () => {
+    let reads = 0;
+    const watched = (text: string, extra: Partial<SavedPhrase> = {}): SavedPhrase => {
+      const row = phrase(text, extra);
+      return Object.defineProperty({ ...row }, "kind", {
+        enumerable: true,
+        get: () => {
+          reads++;
+          return row.kind;
+        },
+      });
+    };
+    const spacePhrases = [watched("I need a drink of water"), watched("Let me", { kind: "starter" })];
+
+    const first = stripeRows({ ...input, spacePhrases });
+    const before = reads;
+    const again = stripeRows({ ...input, text: "I", spacePhrases });
+
+    expect(first.map((row) => row.text)).toEqual(["I need a drink of water", "Let me"]);
+    expect(again.map((row) => row.text)).toContain("I need a drink of water");
+    expect(reads).toBe(before);
+  });
 });

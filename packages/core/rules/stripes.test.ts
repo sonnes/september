@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   composeSuggestions,
   historyMatches,
@@ -208,5 +208,21 @@ describe("insertAtEnd", () => {
     expect(insertAtEnd("", "hello")).toBe("hello");
     expect(insertAtEnd("I want", "tea")).toBe("I want tea");
     expect(insertAtEnd("I want ", "tea")).toBe("I want tea");
+  });
+});
+
+describe("history segmentation", () => {
+  it("splits each past message into sentences once, however many keys the user types", () => {
+    const segment = vi.spyOn(Intl.Segmenter.prototype, "segment");
+    const history = ["I need water. I need help.", "Can I go out?"];
+    try {
+      expect(historyMatches("I", history)).toEqual(["Can I go out?", "I need water.", "I need help."]);
+      const once = segment.mock.calls.length;
+      expect(historyMatches("I need", history)).toEqual(["I need water.", "I need help."]);
+      expect(historyMatches("Can", history)).toEqual(["Can I go out?"]);
+      expect(segment.mock.calls.length).toBe(once);
+    } finally {
+      segment.mockRestore();
+    }
   });
 });

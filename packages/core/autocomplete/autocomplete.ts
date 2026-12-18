@@ -20,6 +20,11 @@ export class Autocomplete {
   private readonly user = new NgramModel();
   private readonly spaces = new Map<string, NgramModel>();
   private readonly frequency = new Map<string, number>();
+  /**
+   * The known words by their first letter, most frequent first. A count
+   * clears it, and the next completion sorts it again.
+   */
+  private ranked: Map<string, string[]> | null = null;
 
   /**
    * The dictionary goes to the word counts only. A flat word list holds no
@@ -54,11 +59,12 @@ export class Autocomplete {
   completions(prefix: string, limit: number): string[] {
     if (!prefix) return [];
     const lower = prefix.toLowerCase();
-    return [...this.frequency]
-      .filter(([word]) => word.startsWith(lower))
-      .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
-      .slice(0, limit)
-      .map(([word]) => word);
+    const out: string[] = [];
+    for (const word of this.rankedWords().get(lower[0]) ?? []) {
+      if (out.length >= limit) break;
+      if (word.startsWith(lower)) out.push(word);
+    }
+    return out;
   }
 
   /** The words most likely to follow the context, best first. */
@@ -100,6 +106,23 @@ export class Autocomplete {
 
   private count(word: string, weight: number): void {
     this.frequency.set(word, (this.frequency.get(word) ?? 0) + weight);
+    this.ranked = null;
+  }
+
+  /** The words by first letter, by count, and then by code units, so a key press sorts nothing. */
+  private rankedWords(): Map<string, string[]> {
+    if (this.ranked) return this.ranked;
+    const words = [...this.frequency].sort(
+      ([a, x], [b, y]) => y - x || (a < b ? -1 : a > b ? 1 : 0),
+    );
+    const ranked = new Map<string, string[]>();
+    for (const [word] of words) {
+      const bucket = ranked.get(word[0]);
+      if (bucket) bucket.push(word);
+      else ranked.set(word[0], [word]);
+    }
+    this.ranked = ranked;
+    return ranked;
   }
 
   /**

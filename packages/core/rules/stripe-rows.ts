@@ -4,7 +4,7 @@
  */
 
 import { matchCode, trailingWord } from "./phrases/codes.ts";
-import { isKept, topPhrases, topRows } from "./phrases/rows.ts";
+import { topPhrases, topRows } from "./phrases/rows.ts";
 import type { SavedPhrase } from "./records.ts";
 import {
   codeExpansionText,
@@ -40,7 +40,7 @@ export interface StripeInput {
   spacePhrases: readonly SavedPhrase[];
   /** The phrases of every space, because a code works in every space. */
   allPhrases: readonly SavedPhrase[];
-  history: string[];
+  history: readonly string[];
   fromModel: string[];
   /** The row the user took from last, which stays first while the draft follows it. */
   selected: Stripe | null;
@@ -49,6 +49,31 @@ export interface StripeInput {
 }
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+interface PhraseViews {
+  starters: string[];
+  saved: string[];
+  /** The kept texts, trimmed and in lower case, as `isKept` reads them. */
+  kept: Set<string>;
+}
+
+const views = new WeakMap<readonly SavedPhrase[], PhraseViews>();
+
+/** The rows that the phrases of a space give, read once while the list stays the same. */
+function phraseViews(spacePhrases: readonly SavedPhrase[]): PhraseViews {
+  const held = views.get(spacePhrases);
+  if (held) return held;
+  const rows = [...spacePhrases];
+  const starters = topRows(rows, STARTER_LIMIT, "starter").map((row) => row.text);
+  const made: PhraseViews = {
+    starters,
+    // `stripePhrases` caps the rows after it drops the one-word phrases that the chips draw.
+    saved: stripePhrases(topPhrases(rows, rows.length), SAVED_LIMIT - starters.length),
+    kept: new Set(rows.filter((row) => row.pinned).map((row) => row.text.trim().toLowerCase())),
+  };
+  views.set(spacePhrases, made);
+  return made;
+}
 
 /** The rows for the typed words, the strongest first. */
 export function stripeRows({
@@ -61,12 +86,7 @@ export function stripeRows({
   selected,
   sliceWords,
 }: StripeInput): Stripe[] {
-  const starters = topRows([...spacePhrases], STARTER_LIMIT, "starter").map((row) => row.text);
-  // `stripePhrases` caps the rows after it drops the one-word phrases that the chips draw.
-  const saved = stripePhrases(
-    topPhrases([...spacePhrases], spacePhrases.length),
-    SAVED_LIMIT - starters.length,
-  );
+  const { starters, saved, kept } = phraseViews(spacePhrases);
 
   const rows: Stripe[] = composeSuggestions({
     typed: text,
@@ -78,7 +98,7 @@ export function stripeRows({
     .map((one) => ({
       ...stripeForText(one.text, text, sliceWords),
       source: one.source,
-      kept: isKept(one.text, [...spacePhrases]),
+      kept: kept.has(one.text.trim().toLowerCase()),
     }))
     .filter((one) => one.hidden < one.tokens.length);
 

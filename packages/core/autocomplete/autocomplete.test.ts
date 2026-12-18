@@ -27,6 +27,23 @@ describe("Autocomplete completions", () => {
 
     expect(engine.completions("ban", 3)).toEqual(["banana", "band", "bandage"]);
   });
+
+  it("breaks a tie of counts by the code units of the words", () => {
+    const engine = new Autocomplete("");
+    engine.observe("zéa zf");
+
+    expect(engine.completions("z", 10)).toEqual(["zf", "zéa"]);
+  });
+
+  it("ranks again after the user writes, between two completions", () => {
+    const engine = new Autocomplete("");
+    engine.observe("pear plum plum");
+    expect(engine.completions("p", 10)).toEqual(["plum", "pear"]);
+
+    engine.observe("pear pear");
+    expect(engine.completions("p", 10)).toEqual(["pear", "plum"]);
+    expect(engine.completions("pe", 1)).toEqual(["pear"]);
+  });
 });
 
 describe("Autocomplete next words", () => {

@@ -12,7 +12,7 @@ This module gives word completions and next-word predictions for the Talk and No
 
 A space model reaches its full weight after 500 tokens. `observe(text, spaceId)` adds one message of the user.
 
-Completions come from the word counts. The dictionary adds to the word counts only, and never to an n-gram model.
+Completions come from the word counts. The dictionary adds to the word counts only, and never to an n-gram model. The engine keeps the words sorted by count in buckets by first letter, and sorts them again only after a count changes, so a key press sorts nothing. A tie of counts goes by the code units of the words.
 
 ## Stripe
 
