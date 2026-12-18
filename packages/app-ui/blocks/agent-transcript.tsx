@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import {
   Check,
   ChevronRight,
@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 
 import { Button } from "@september/ui/components/button";
+import { Callout } from "@september/ui/components/callout";
 import {
   agentProposalIsDelete,
   agentRowCall,
@@ -28,6 +29,8 @@ import {
 } from "@september/core/rules/agent/transcript";
 import type { AgentMessage } from "@september/core/rules/records";
 
+import { BrandMark } from "@september/app-ui/blocks/brand";
+
 /**
  * The Agent transcript.
  *
@@ -41,9 +44,15 @@ import type { AgentMessage } from "@september/core/rules/records";
 const MARKS: Record<AgentToolTone, { icon: typeof Check; className: string }> =
   {
     read: { icon: Eye, className: "bg-muted text-muted-foreground" },
-    applied: { icon: Check, className: "bg-emerald-50 text-emerald-600" },
+    applied: {
+      icon: Check,
+      className: "bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-200",
+    },
     rejected: { icon: X, className: "bg-muted text-muted-foreground" },
-    failed: { icon: TriangleAlert, className: "bg-red-50 text-destructive" },
+    failed: {
+      icon: TriangleAlert,
+      className: "bg-red-50 text-destructive dark:bg-red-950 dark:text-red-200",
+    },
     pending: { icon: Clock, className: "bg-accent text-accent-foreground" },
   };
 
@@ -108,7 +117,7 @@ function ToolLine({
 
   return (
     <details className="group">
-      <summary className="focus-attention hover:bg-muted/60 text-muted-foreground flex min-h-12 cursor-pointer list-none items-center gap-2.5 rounded-xl pr-2.5 text-sm hover:text-foreground [&::-webkit-details-marker]:hidden">
+      <summary className="focus-attention-inset hover:bg-muted/60 text-muted-foreground flex min-h-12 cursor-pointer list-none items-center gap-2.5 rounded-xl pr-2.5 text-sm hover:text-foreground [&::-webkit-details-marker]:hidden">
         {face}
       </summary>
       <div className="border-border bg-muted/40 text-muted-foreground mt-0.5 mb-2 ml-8 rounded-xl border p-3 text-sm leading-relaxed">
@@ -217,7 +226,7 @@ function ProposalCard({
 
   return (
     <section
-      className={`bg-card overflow-hidden rounded-2xl border shadow-sm ${
+      className={`bg-card rounded-surface overflow-hidden border shadow-sm ${
         destructive ? "border-destructive/30" : "border-primary/25"
       }`}
     >
@@ -246,18 +255,15 @@ function ProposalCard({
       {lines.length ? <Preview lines={lines} /> : null}
 
       {agentProposalIsUnpin(row) ? (
-        // Amber marks attention only, so a warning is zinc with its icon.
-        <p className="border-input bg-muted text-foreground mx-4 mt-3 flex items-start gap-2 rounded-xl border p-2.5 text-sm font-medium">
-          <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+        <Callout tone="warning" role="note" className="mx-4 mt-3 w-auto">
           Unpinning lets later phrase generation replace this phrase.
-        </p>
+        </Callout>
       ) : null}
 
       <div className="flex flex-wrap justify-end gap-2.5 p-4">
         <Button
           type="button"
           variant="outline"
-          className={destructive ? undefined : "text-destructive hover:text-destructive"}
           aria-disabled={busy}
           onClick={() => !busy && onReject()}
         >
@@ -289,7 +295,7 @@ function Preview({ lines }: { lines: readonly AgentChangeLine[] }) {
             at > 0 ? "border-t" : ""
           } ${line.was ? "bg-muted/50" : ""}`}
         >
-          <span className="text-muted-foreground truncate text-xs font-bold tracking-wider uppercase">
+          <span className="text-muted-foreground truncate text-xs font-semibold">
             {line.label}
           </span>
           <span
@@ -327,8 +333,8 @@ function UserTurn({ text }: { text: string }) {
 function ReplyTurn({ children }: { children: ReactNode }) {
   return (
     <div className="grid grid-cols-[1.75rem_1fr] items-start gap-2.5">
-      <span className="bg-accent text-accent-foreground mt-px grid size-7 place-items-center rounded-full">
-        <AgentLetter />
+      <span className="mt-px grid size-7 place-items-center">
+        <AgentLetter size={28} />
       </span>
       <div className="col-start-2 flex min-w-0 flex-col">{children}</div>
     </div>
@@ -336,17 +342,13 @@ function ReplyTurn({ children }: { children: ReactNode }) {
 }
 
 /**
- * The mark the agent signs with: September's own letter, in the brand face.
+ * The mark the agent signs with: September's own keycap mark.
  *
  * The agent is this app answering a question about this space — not a person,
  * and not a robot. A borrowed glyph said it was one of those.
  */
-export function AgentLetter({ className = "text-sm" }: { className?: string }) {
-  return (
-    <span className={`font-brand font-bold leading-none ${className}`} aria-hidden>
-      S
-    </span>
-  );
+export function AgentLetter({ size = 28 }: { size?: number }) {
+  return <BrandMark size={size} aria-hidden />;
 }
 
 /** The rail that ties a run of work to the reply it produced. */
@@ -375,6 +377,78 @@ export function Transcript({
   onApprove: (row: AgentMessage) => void;
   onReject: (row: AgentMessage) => void;
 }) {
+  // The stored turns draw again only when a row or the state changes, and
+  // not on each piece of a streaming answer.
+  const approve = useSteady(onApprove);
+  const reject = useSteady(onReject);
+
+  // One live region says the newest reply, or that the agent works. A region
+  // around the whole transcript would read every row again on each change.
+  const newest = useMemo(
+    () => [...rows].reverse().find((row) => row.role === "assistant" && row.content.trim()),
+    [rows],
+  );
+
+  return (
+    <>
+      <p role="status" className="sr-only">
+        {busy ? "Working…" : (newest?.content ?? "")}
+      </p>
+      <Turns
+        rows={rows}
+        busy={busy}
+        title={space?.title}
+        context={space?.context}
+        onApprove={approve}
+        onReject={reject}
+      />
+      {busy && partial?.trim() ? (
+        // Hidden from the reader of the screen on purpose. The stored row is
+        // announced once it lands; reading an answer a word at a time would
+        // talk over the user for as long as the model keeps writing.
+        <ReplyTurn>
+          <p
+            aria-hidden
+            className="py-2 text-base leading-relaxed whitespace-pre-wrap"
+          >
+            {partial}
+          </p>
+        </ReplyTurn>
+      ) : busy ? (
+        <p className="text-muted-foreground pl-10 text-sm">Working…</p>
+      ) : null}
+    </>
+  );
+}
+
+/** A callback that keeps one identity and always calls the newest function. */
+function useSteady<A extends unknown[]>(next: (...args: A) => void): (...args: A) => void {
+  const held = useRef(next);
+  useLayoutEffect(() => {
+    held.current = next;
+  });
+  return useCallback((...args: A) => held.current(...args), []);
+}
+
+/** The stored turns of the transcript. */
+const Turns = memo(function Turns({
+  rows,
+  busy,
+  title,
+  context,
+  onApprove,
+  onReject,
+}: {
+  rows: readonly AgentMessage[];
+  busy: boolean;
+  title?: string | null;
+  context?: string | null;
+  onApprove: (row: AgentMessage) => void;
+  onReject: (row: AgentMessage) => void;
+}) {
+  const space = { title, context };
+  const turns = useMemo(() => groupAgentTurns(rows), [rows]);
+
   /** One folded line, or the card that a waiting change earns instead. */
   const draw = (part: AgentTurnPart) => {
     if (part.kind === "run") {
@@ -431,18 +505,9 @@ export function Transcript({
     );
   };
 
-  // One live region says the newest reply, or that the agent works. A region
-  // around the whole transcript would read every row again on each change.
-  const newest = [...rows]
-    .reverse()
-    .find((row) => row.role === "assistant" && row.content.trim());
-
   return (
     <>
-      <p role="status" className="sr-only">
-        {busy ? "Working…" : (newest?.content ?? "")}
-      </p>
-      {groupAgentTurns(rows).map((turn) =>
+      {turns.map((turn) =>
         turn.role === "user" && turn.parts[0].kind === "text" ? (
           <UserTurn key={turn.id} text={turn.parts[0].row.content} />
         ) : (
@@ -457,24 +522,9 @@ export function Transcript({
           </ReplyTurn>
         ),
       )}
-      {busy && partial?.trim() ? (
-        // Hidden from the reader of the screen on purpose. The stored row is
-        // announced once it lands; reading an answer a word at a time would
-        // talk over the user for as long as the model keeps writing.
-        <ReplyTurn>
-          <p
-            aria-hidden
-            className="py-2 text-base leading-relaxed whitespace-pre-wrap"
-          >
-            {partial}
-          </p>
-        </ReplyTurn>
-      ) : busy ? (
-        <p className="text-muted-foreground pl-10 text-sm">Working…</p>
-      ) : null}
     </>
   );
-}
+});
 
 /** A part that draws as a line in the rail, rather than as its own block. */
 const isLine = (part: AgentTurnPart): boolean =>

@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { MessagesSquare } from "lucide-react";
 
+import { platform } from "@platform/adapter";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,6 +15,7 @@ import {
   AlertDialogTitle,
 } from "@september/ui/components/alert-dialog";
 import { Button } from "@september/ui/components/button";
+import { Callout } from "@september/ui/components/callout";
 import {
   agentOwesReply,
   INTRODUCTION_WAIT_MS,
@@ -29,6 +32,7 @@ import {
 } from "@september/core/rules/spaces";
 
 import { hasWritingService } from "@september/app-ui/services/ai";
+import { AUTOSAVE_DELAY_MS, useLoadedAutosave } from "@september/app-ui/services/autosave";
 import { askAgent, resolveAgentProposal } from "@september/app-ui/services/agent";
 import {
   useAgentMessages,
@@ -63,6 +67,59 @@ export function AgentScreen({ slug }: { slug: string }) {
   return <Agent key={space.id} space={space} spaces={spaces} />;
 }
 
+const agentDraftKey = (spaceId: string) => `agent-draft:${spaceId}`;
+
+/**
+ * The unfinished request of a space, kept as a device setting. A slow typist
+ * who goes to Talk, Notes, or Settings finds the words where they left them.
+ */
+function useAgentDraft(spaceId: string) {
+  const saved = useQuery({
+    queryKey: ["agent-draft", spaceId],
+    queryFn: async () => (await platform.store.getSetting<string>(agentDraftKey(spaceId))) ?? "",
+  });
+  return useLoadedAutosave(
+    saved.isSuccess ? saved.data : undefined,
+    "",
+    async (words: string) => {
+      await platform.store.putSetting(agentDraftKey(spaceId), words);
+    },
+    AUTOSAVE_DELAY_MS,
+  );
+}
+
+/**
+ * The words of an answer that streams in. A model sends many pieces a frame,
+ * so the screen draws the newest once a frame at most.
+ */
+function usePartial(): [string, (text: string) => void] {
+  const [partial, setPartial] = useState("");
+  const next = useRef<string | null>(null);
+  const frame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  const show = (text: string) => {
+    // An empty answer clears at once, so a finished turn leaves no tail.
+    if (!text) {
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
+      next.current = null;
+      setPartial("");
+      return;
+    }
+    next.current = text;
+    if (frame.current) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0;
+      if (next.current !== null) setPartial(next.current);
+      next.current = null;
+    });
+  };
+  return [partial, show];
+}
+
+/** How near the foot a reader must be for a new answer to keep the scroll there. */
+const PINNED_PX = 48;
+
 function Agent({ space, spaces }: { space: Space; spaces: Space[] }) {
   const navigate = useNavigate();
   const { data: messages, error } = useAgentMessages(space.id);
@@ -82,12 +139,13 @@ function Agent({ space, spaces }: { space: Space; spaces: Space[] }) {
   // speech-oriented suggestions.
   const { data: everyMessage } = useAllMessages(setup);
   const patch = useUpdateSpace();
-  const [draft, setDraft] = useState("");
+  const draft = useAgentDraft(space.id);
   const [busy, setBusy] = useState(false);
-  const [partial, setPartial] = useState("");
+  const [partial, setPartial] = usePartial();
   const [problem, setProblem] = useState("");
   const [confirming, setConfirming] = useState<AgentMessage | null>(null);
-  const end = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
   useRememberMode(space, "agent");
 
   const pending = rows.some((row) => row.tool_state === "pending");
@@ -105,8 +163,11 @@ function Agent({ space, spaces }: { space: Space; spaces: Space[] }) {
     return () => clearTimeout(timer);
   }, [owedUntil]);
 
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
+  // A new row or more words keep the foot in view, but only for a reader who
+  // is there. A reader who scrolled up to read stays where they are.
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    if (box && pinned.current) box.scrollTop = box.scrollHeight;
   }, [rows.length, partial]);
 
   // This space has none of its own words yet, so the stripe reads what the
@@ -152,7 +213,7 @@ function Agent({ space, spaces }: { space: Space; spaces: Space[] }) {
           ? AbortSignal.timeout(INTRODUCTION_WAIT_MS)
           : undefined,
       });
-      setDraft("");
+      draft.write("");
     } catch (reason) {
       setProblem(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -169,10 +230,10 @@ function Agent({ space, spaces }: { space: Space; spaces: Space[] }) {
    * It starts the first sentence, and after that it starts the next one, so a
    * user who has said who they speak to can press again to say what about.
    */
-  const addOpener = (opener: string) =>
-    setDraft((current) =>
-      current.trim() ? `${current.trim()} ${opener}` : opener,
-    );
+  const addOpener = (opener: string) => {
+    const current = draft.current();
+    draft.write(current.trim() ? `${current.trim()} ${opener}` : opener);
+  };
 
   const resolve = async (proposal: AgentMessage, approve: boolean) => {
     if (busy) return;
@@ -207,15 +268,19 @@ function Agent({ space, spaces }: { space: Space; spaces: Space[] }) {
         <div className="mx-auto flex min-h-0 w-full max-w-[calc(48rem+0.75rem)] flex-1 flex-col gap-2.5 overflow-y-auto px-1.5 pb-1">
           {error ? <Problem error={error} /> : null}
           {problem ? (
-            <p
-              role="alert"
-              className="text-destructive rounded-xl border p-3 text-sm"
-            >
+            <Callout role="alert" tone="destructive">
               {problem}
-            </p>
+            </Callout>
           ) : null}
 
-          <div className="flex min-h-32 flex-1 flex-col gap-3 overflow-y-auto py-4">
+          <div
+            ref={scroller}
+            onScroll={(event) => {
+              const box = event.currentTarget;
+              pinned.current = box.scrollHeight - box.scrollTop - box.clientHeight < PINNED_PX;
+            }}
+            className="flex min-h-32 flex-1 flex-col gap-3 overflow-y-auto py-4"
+          >
             {/* A turn in flight is drawn even before its first row is
                 stored: the transcript is where this screen says it is
                 working, and a first turn that drew nothing would look like a
@@ -231,13 +296,23 @@ function Agent({ space, spaces }: { space: Space; spaces: Space[] }) {
                   title="What is this space for?"
                   openers={NEW_SPACE_OPENERS}
                   onOpener={addOpener}
+                  // A user who came to speak reaches Talk in one press.
+                  footer={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => navigate(spaceParams(space, "talk"))}
+                    >
+                      Go to Talk
+                    </Button>
+                  }
                 >
                   Your words tell September what this space is for. Talk reads
                   them for every suggestion and every phrase.
                 </TranscriptEmpty>
               ) : (
                 <TranscriptEmpty
-                  icon={<AgentLetter className="text-xl" />}
+                  icon={<AgentLetter size={28} />}
                   title="What shall we change?"
                   openers={AGENT_OPENERS}
                   onOpener={addOpener}
@@ -260,14 +335,11 @@ function Agent({ space, spaces }: { space: Space; spaces: Space[] }) {
                 onReject={(row) => void resolve(row, false)}
               />
             )}
-            <div ref={end} />
           </div>
 
           {!hasWritingService() ? (
-            <div className="border-border bg-muted/40 flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
-              <p className="text-sm">
-                Connect AI Assistance before asking the agent.
-              </p>
+            <Callout tone="info" className="shrink-0">
+              <p>Connect AI Assistance before asking the agent.</p>
               <Button
                 type="button"
                 variant="outline"
@@ -275,7 +347,7 @@ function Agent({ space, spaces }: { space: Space; spaces: Space[] }) {
               >
                 Open AI Assistance settings
               </Button>
-            </div>
+            </Callout>
           ) : null}
 
           {/* Setting a space up is writing a description, and the stripe is
@@ -286,8 +358,8 @@ function Agent({ space, spaces }: { space: Space; spaces: Space[] }) {
             mode={setup ? "setup" : "agent"}
             spaceId={space.id}
             context={setup ? NEW_SPACE_CONTEXT : (space.context ?? "")}
-            draft={draft}
-            onDraft={setDraft}
+            draft={draft.value}
+            onDraft={draft.write}
             onAction={(text) => void ask(text)}
             pending={working || pending || !hasWritingService()}
             history={setup ? history : undefined}

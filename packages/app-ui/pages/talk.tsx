@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type RefObject } from "react";
-import { AUTOSAVE_DELAY_MS, useAutosave } from "@september/app-ui/services/autosave";
+import { AUTOSAVE_DELAY_MS, useLoadedAutosave } from "@september/app-ui/services/autosave";
 import { useSaveTalkDraft, useTalkDraft, useTalkMood } from "@september/app-ui/services/talk";
 import { useNavigate } from "@tanstack/react-router";
 import { MessagesSquare, Square, Volume2 } from "lucide-react";
@@ -54,28 +54,16 @@ export function TalkScreen({ slug }: { slug: string }) {
   return <Talk key={space.id} space={space} spaces={spaces} />;
 }
 
-/**
- * The unfinished words of a space. The page does not wait for them: the
- * field starts empty, and the saved words come in when they load, unless the
- * user has already started to write.
- */
+/** The unfinished words of a space. The page does not wait for them to load. */
 function useDraft(spaceId: string) {
   const saved = useTalkDraft(spaceId);
-  const [stored, setStored] = useState("");
-  const touched = useRef(false);
-  const loaded = saved.isSuccess ? saved.data : undefined;
-  const hydrated = useRef(false);
-  useEffect(() => {
-    if (loaded === undefined || hydrated.current) return;
-    hydrated.current = true;
-    if (!touched.current) setStored(loaded);
-  }, [loaded]);
-  const draft = useAutosave(stored, useSaveTalkDraft(spaceId), AUTOSAVE_DELAY_MS);
-  const write = (next: string) => {
-    touched.current = true;
-    draft.write(next);
-  };
-  return { ...draft, write, error: saved.error };
+  const draft = useLoadedAutosave(
+    saved.isSuccess ? saved.data : undefined,
+    "",
+    useSaveTalkDraft(spaceId),
+    AUTOSAVE_DELAY_MS,
+  );
+  return { ...draft, error: saved.error };
 }
 
 function Talk({ space, spaces }: { space: Space; spaces: Space[] }) {

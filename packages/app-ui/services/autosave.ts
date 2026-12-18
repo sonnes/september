@@ -149,3 +149,33 @@ export function useAutosave<T>(
     current: () => held.current,
   };
 }
+
+/**
+ * An autosave whose stored value loads after the first render, such as the
+ * unfinished words of a space. The screen does not wait for it: the field
+ * starts at `empty`, and the loaded value comes in once, unless the user has
+ * already started to write.
+ */
+export function useLoadedAutosave<T>(
+  loaded: T | undefined,
+  empty: T,
+  save: (value: T) => Promise<T | void>,
+  delay = 0,
+): Autosave<T> {
+  const [stored, setStored] = useState(empty);
+  const touched = useRef(false);
+  const hydrated = useRef(false);
+  useEffect(() => {
+    if (loaded === undefined || hydrated.current) return;
+    hydrated.current = true;
+    if (!touched.current) setStored(loaded);
+  }, [loaded]);
+  const saved = useAutosave(stored, save, delay);
+  return {
+    ...saved,
+    write: (next) => {
+      touched.current = true;
+      saved.write(next);
+    },
+  };
+}
