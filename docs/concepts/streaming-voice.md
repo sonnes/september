@@ -1,6 +1,6 @@
 ---
 title: Streaming voice
-description: The ElevenLabs voice plays an MP3 file from HTTP. The Dialogue voice plays while ElevenLabs makes the rest of the sentence, through the Text to Dialogue stream or socket.
+description: The ElevenLabs voice plays an MP3 file from HTTP on the Mac, and streams its samples in the browser. The Dialogue voice plays while ElevenLabs makes the rest of the sentence, through the Text to Dialogue stream or socket.
 package: core, desktop, web
 ---
 
@@ -37,9 +37,22 @@ The MP3 file goes into the speech cache under a SHA-256 name of the text and
 the settings. A kept file plays again without a request. Exports use the same
 file.
 
+The web app asks for the samples instead, so the first sound plays before the
+sentence is complete:
+
+```
+POST /v1/text-to-speech/{voiceId}/stream?output_format=pcm_24000
+```
+
+The [stream players](#the-stream-players) play the samples, and the time to the
+first sound is 15 seconds. After the sentence plays, the cache keeps it as a
+WAV file under `speech:<sha256>:pcm`, and the speech does not wait for that
+write. A kept WAV file, or the MP3 file of an export under the same hash,
+plays without a request.
+
 | App     | Request          | Playback                                                     |
 | ------- | ---------------- | ------------------------------------------------------------ |
-| Web     | The browser      | An `Audio` element, on the chosen output when the browser has `setSinkId` |
+| Web     | The browser      | The stream player, and an `Audio` element for a kept file, on the chosen output when the browser has `setSinkId` |
 | Desktop | Rust             | The native `AVAudioEngine`, which opens the file as an `AVAudioFile` |
 
 On desktop, the virtual microphone hears only the native engine. Sound from
@@ -55,7 +68,7 @@ record.
 
 ## The stream players
 
-The Dialogue voice sends 16-bit signed little-endian mono samples at 24 kHz, so
+The Dialogue voice, and the ElevenLabs voice in the browser, send 16-bit signed little-endian mono samples at 24 kHz, so
 no decoder is necessary. A chunk can end inside a sample. The app keeps the odd
 byte and puts it before the next chunk.
 

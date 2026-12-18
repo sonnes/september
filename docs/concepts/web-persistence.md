@@ -52,7 +52,7 @@ ElevenLabs speech uses a key derived from the text, voice, model, stability, sim
 
 The `blobs` store holds file size, media type, chunk count, and access times. The `blob_chunks` store holds ordered 1 MiB byte ranges. The repository reconstructs a browser `Blob` only after it verifies every chunk and the total size.
 
-The speech cache has a 100 MiB byte limit. Each read updates the file's access time. Before a write, one transaction removes whole files from the oldest access time until the new file fits. A file larger than the limit is not stored.
+The speech cache has a 100 MiB byte limit. A read uses a read-only transaction, so a cache hit never waits for a write, and a later write updates the file's access time. Before a write, one transaction walks the `accessed_at` index and removes whole files from the oldest access time until the new file fits. A file larger than the limit is not stored.
 
 Storage denial or quota errors do not stop speech. The app plays the new provider response without caching it. Temporary playback URLs are released when playback stops.
 

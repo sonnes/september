@@ -64,7 +64,9 @@ platform:
 
 Each app awaits `loadSettings` once before the first app page or setup step
 renders. A public page of the web app does not wait for it. It reads every
-held setting and the identity of the device. If the setup cannot be read,
+held setting and the identity of the device. A store with `getSettings` reads
+the settings in one batch. It lists the spaces only for a mode kept by slug,
+and a caller that passes its `QueryClient` gets that list in the cache. If the setup cannot be read,
 `loadSettings` rejects. A finished user who sees setup again can write over
 their data. If another setting cannot be read, it keeps its default and the
 error goes to the console. After that, a screen reads a

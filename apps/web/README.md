@@ -103,7 +103,8 @@ first.
 
 `PUBLIC_PAGES` in `src/public-pages.ts` holds the public pages: the path, the
 words of a shared link, and the page that the web app draws. The router and
-the prerender both read it. `PRERENDERED_PATHS` in `src/rules/prerender.ts`
+the prerender both read it. Each page loads its code when the router opens it,
+so an app route never downloads the landing or legal pages. `PRERENDERED_PATHS` in `src/rules/prerender.ts`
 adds the guides from `HELP_GUIDES`, so writing a new guide prerenders it. A
 page goes in `PUBLIC_PAGES` only when it renders without browser storage.
 
@@ -290,16 +291,16 @@ A successful import reloads the app and clears the log.
 
 The browser uses the Web Speech API for the system voice. A system voice does not create an audio file.
 
-ElevenLabs speech files use a cache key made from the text and every sound setting. The repository splits each file into 1 MiB chunks. The cache holds at most 100 MiB and evicts whole least-recently-used files before each write. Reading a file refreshes its access time. A cache failure does not prevent new speech from playing.
+ElevenLabs speech files use a cache key made from the text and every sound setting. The repository splits each file into 1 MiB chunks. The cache holds at most 100 MiB and evicts whole least-recently-used files before each write, oldest first through the `accessed_at` index. A read uses a read-only transaction, and a later write that the read does not wait for refreshes the access time. A cache failure does not prevent new speech from playing.
 
-`voice.stream` in `src/services/voice.ts` speaks an ElevenLabs sentence with an MP3 file from the HTTP text-to-speech endpoint. The file goes into the speech cache, and a kept file plays without a request. If the request fails, the system voice speaks the sentence. See `docs/concepts/streaming-voice.md`.
+`voice.stream` in `src/services/voice.ts` speaks an ElevenLabs sentence from the HTTP text-to-speech stream as 24 kHz samples, which play while the rest arrives. After the sentence plays, the speech cache keeps it as a WAV file, and the write never holds up the speech. A kept WAV file, or the MP3 file of an export, plays without a request. If the request fails before the first sound, the system voice speaks the sentence. `voice.synthesize` still makes the MP3 file of an export. See `docs/concepts/streaming-voice.md`.
 
 For the ElevenLabs Dialogue voice, `voice.stream` sends the sentence to the Text to Dialogue stream with `eleven_v3` instead. With `eleven_v3_conversational`, it uses the Text to Dialogue socket. Each chunk of samples plays on one `AudioContext` while the rest of the sentence arrives. A complete sentence is kept in the same cache as a WAV file. If the voice breaks after its first sound, the system voice does not repeat the sentence. A text of more than 2,000 characters goes in parts, one request after the other. See the Dialogue voice section of `docs/concepts/streaming-voice.md`.
 
 A note presents and exports from its own screen. The shared export service saves the words as `.md` with nothing configured, the voice as `.mp3` from the speech cache, and a 9:16 `.mp4` with word-synced captions. `synthesizeTimed` in `src/services/voice.ts` asks ElevenLabs for the sound and the character alignment together and caches both in the same bounded store. `src/services/video.ts` draws every frame on a canvas and joins them to the voice with `ffmpeg.wasm`, which needs the cross-origin isolation headers in `vercel.json`. Video assembly stays in the browser; cloud speech requests still send text to ElevenLabs. See `docs/concepts/note-present-export.md`.
 
 OpenRouter and ElevenLabs calls go directly from the browser. `src/services/providers.ts`
-keeps their keys in IndexedDB and reads them for each request. Setup stores one default writing-model setting. Every AI text
+keeps their keys in IndexedDB. It reads them once and holds them in memory until a write of the keys or a restore, so a request needs no transaction. Setup stores one default writing-model setting. Every AI text
 request uses this setting. If the separate Suggestions setting is not null,
 Suggestions use it.
 
