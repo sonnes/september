@@ -4,7 +4,7 @@ import { useUpdateNote, useUpdateSpace } from "@september/app-ui/services/data";
 import type { Note, Space } from "@september/core/rules/records";
 import { noteContentUpdates, UNTITLED_NOTE } from "@september/core/rules/notes";
 import { NoteDocument, type NoteDocumentHandle } from "@september/app-ui/blocks/note-document";
-import { useAutosave } from "@september/app-ui/services/autosave";
+import { AUTOSAVE_DELAY_MS, useAutosave } from "@september/app-ui/services/autosave";
 import { useEscape } from "@september/app-ui/blocks/keymap";
 
 /**
@@ -43,6 +43,7 @@ export function NoteEditor({
       if (savedName !== note.name) onRenamed(savedName);
       return { name: savedName, content };
     },
+    AUTOSAVE_DELAY_MS,
   );
   const { name, content } = saved.value;
   const write = (text: string) => saved.write({ ...saved.current(), content: text });
@@ -120,9 +121,13 @@ export function SpaceAbout({
   handle: MutableRefObject<NoteDocumentHandle | null>;
 }) {
   const patch = useUpdateSpace();
-  const saved = useAutosave(space.context ?? "", async (context) => {
-    await patch.mutateAsync({ id: space.id, context });
-  });
+  const saved = useAutosave(
+    space.context ?? "",
+    async (context) => {
+      await patch.mutateAsync({ id: space.id, context });
+    },
+    AUTOSAVE_DELAY_MS,
+  );
 
   return (
     <div data-note-scroll className="min-h-0 flex-1 overflow-y-auto">

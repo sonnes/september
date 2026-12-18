@@ -1,12 +1,13 @@
 import { act, useState } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { usePhrases } from '@september/app-ui/services/data';
 import { useSyncPhrases } from '@september/app-ui/services/phrase-sync';
 import { updateSetup } from '@september/app-ui/services/settings';
 import { generateCode } from '@september/core/rules/phrases/codes';
 
 import { bodyOf, jsonReply, signalOf } from './model';
-import { rows } from './platform';
+import { platform, rows } from './platform';
 import { addSpace, finishSetup, renderPart } from './render';
 
 const ANSWER = { phrases: ['Please bring some water.'], starters: ['I would like to'] };
@@ -204,5 +205,36 @@ describe('automatic phrases', () => {
     const made = [...rows.phrases.values()].find(row => row.text === 'Please bring some water.');
     expect(made?.code).toBeTruthy();
     expect(made?.code).not.toBe(taken);
+  });
+
+  it('reads the codes in use from the held phrases of every space', async () => {
+    const taken = generateCode('Please bring some water.', { existingCodes: [] })!;
+    rows.phrases.set('kept', {
+      id: 'kept',
+      space_id: 'other',
+      text: 'Pass the bread, sweetheart.',
+      kind: 'phrase',
+      code: taken,
+      pinned: true,
+      created_at: 0,
+      updated_at: 0,
+    });
+    function Held() {
+      const all = usePhrases();
+      return all.data ? <Space first={{ id: 'space', count: 0 }} /> : null;
+    }
+    await renderPart(<Held />);
+    const list = vi.mocked(platform.store.listPhrases);
+    const replace = vi.mocked(platform.store.replaceAiPhrases);
+    list.mockClear();
+    replace.mockClear();
+
+    await show({ count: 1 });
+
+    await vi.waitFor(() => expect(written('space')).toContain('Please bring some water.'));
+    const made = [...rows.phrases.values()].find(row => row.text === 'Please bring some water.');
+    expect(made?.code).not.toBe(taken);
+    const replaced = replace.mock.invocationCallOrder[0];
+    expect(list.mock.invocationCallOrder.filter(order => order < replaced)).toEqual([]);
   });
 });

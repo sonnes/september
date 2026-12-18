@@ -84,12 +84,18 @@ keeps the owner in the saved setup.
 
 ## Saving as the Person Types
 
-The Talk draft, a note, the About text of a space, the sound of the voice in
-the rail, and the Access and AI Assistance sections of Settings save on each
-edit. There is no Save button. `useAutosave` does the save for
-all of them:
+The Talk draft, a note, the About text of a space, the Agent request, the
+sound of the voice in the rail, and the Access and AI Assistance sections of
+Settings save on each edit. There is no Save button. `useAutosave` does the
+save for all of them:
 
 - The screen shows each edit at once, and the saves run one at a time, in order.
+- Typed words wait `AUTOSAVE_DELAY_MS` (250 ms) for the next key, so a run of
+  keys is one save. A hidden page, a closed editor, or `flush` saves the
+  waiting words at once.
+- A note save puts the one note in the held lists, and a change of one phrase
+  puts the one phrase in the held lists, so a save does not read every row
+  again.
 - Only the newest save sets the state. An older save that ends late does not
   replace newer words.
 - If a save fails, the screen shows an alert with Retry.

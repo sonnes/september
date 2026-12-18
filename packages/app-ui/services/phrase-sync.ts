@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { platform } from "@platform/adapter";
 import { tagsSpoken } from "@september/core/rules/audio-tags";
@@ -35,6 +36,7 @@ export function useSyncPhrases({
   const setup = useSetup();
   const enabled = setup?.autoPhrases !== false;
   const modelKey = JSON.stringify(setup?.defaultModel);
+  const client = useQueryClient();
   const replace = useReplaceAiPhrases();
   const updateSpace = useUpdateSpace();
   // One run at a time for one space, so a slow model cannot start a second.
@@ -57,7 +59,7 @@ export function useSyncPhrases({
 
     const controller = new AbortController();
     running.current = controller;
-    void writePhrases({ space, phrases, messages, signal: controller.signal })
+    void writePhrases({ space, phrases, messages, signal: controller.signal, client })
       .then(async (rows) => {
         // A model that wrote nothing leaves the count alone, so the next
         // message tries again instead of waiting for six.
@@ -85,12 +87,15 @@ async function writePhrases({
   phrases,
   messages,
   signal,
+  client,
 }: {
   space: Space;
   phrases: SavedPhrase[];
   messages: Message[];
   /** The screen that waits for the first phrases can give this up. */
   signal?: AbortSignal;
+  /** Holds the phrases of every space when a screen reads them. */
+  client: QueryClient;
 }): Promise<SavedPhrase[]> {
   const rowsOf = (kind: PhraseKind) =>
     phrases
@@ -126,7 +131,7 @@ async function writePhrases({
 
   // The codes of the new rows are made here, never by the model, so the rules
   // that keep a code away from a real word hold for every row.
-  const existingCodes = codesInUse(await platform.store.listPhrases());
+  const existingCodes = codesInUse(await everyPhrase(client));
   const at = Date.now();
 
   const build = (text: string, kind: PhraseKind): SavedPhrase => {
@@ -148,4 +153,15 @@ async function writePhrases({
     ...fresh.map((text) => build(text, "phrase")),
     ...starters.map((text) => build(text, "starter")),
   ];
+}
+
+/**
+ * The phrases of every space. A held list that no write made old serves, so
+ * a sync does not read every phrase from the store again.
+ */
+async function everyPhrase(client: QueryClient): Promise<SavedPhrase[]> {
+  const key = ["phrases", "all"];
+  const state = client.getQueryState<SavedPhrase[]>(key);
+  if (state?.data && !state.isInvalidated && state.fetchStatus === "idle") return state.data;
+  return platform.store.listPhrases();
 }

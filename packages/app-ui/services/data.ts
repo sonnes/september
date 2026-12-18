@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { platform } from "@platform/adapter";
 import { STARTER_PACK } from "@september/core/rules/phrases/starter-pack";
-import type { Message, SavedPhrase, Space, SpacePatch } from "@september/core/rules/records";
+import type { Message, Note, SavedPhrase, Space, SpacePatch } from "@september/core/rules/records";
 
 import { currentUserId } from "./settings";
 
@@ -51,18 +51,20 @@ export function useCreateSpace() {
         updated_at: at,
       });
       if ((await store.listPhrases()).length === 0) {
-        for (const seed of STARTER_PACK) {
-          await store.putPhrase({
-            id: crypto.randomUUID(),
-            space_id: created.id,
-            text: seed.text,
-            kind: "phrase",
-            code: seed.code,
-            pinned: true,
-            created_at: at,
-            updated_at: at,
-          });
-        }
+        await Promise.all(
+          STARTER_PACK.map((seed) =>
+            store.putPhrase({
+              id: crypto.randomUUID(),
+              space_id: created.id,
+              text: seed.text,
+              kind: "phrase",
+              code: seed.code,
+              pinned: true,
+              created_at: at,
+              updated_at: at,
+            }),
+          ),
+        );
       }
       return created;
     },
@@ -194,7 +196,7 @@ export interface NotePatch {
  * stored row. One scope runs the saves of a space one after the other.
  */
 export function useUpdateNote(spaceId: string) {
-  const refresh = useRefresh(notesKey(spaceId));
+  const client = useQueryClient();
   return useMutation({
     scope: { id: `notes:${spaceId}` },
     mutationFn: async (patch: NotePatch) => {
@@ -202,7 +204,15 @@ export function useUpdateNote(spaceId: string) {
       if (!held) throw new Error("That note is gone.");
       return store.putNote({ ...held, ...patch, updated_at: Date.now() });
     },
-    onSuccess: refresh,
+    // A save runs after each pause in typing, so it puts the one note in the
+    // held lists, the newest first, instead of reading every note again.
+    onSuccess: (note: Note) => {
+      for (const key of [notesKey(spaceId), notesKey("all")])
+        client.setQueryData<Note[]>(
+          key,
+          (held) => held && [note, ...held.filter((one) => one.id !== note.id)],
+        );
+    },
   });
 }
 
@@ -241,19 +251,47 @@ export function usePinPhrase(spaceId: string) {
   return { pin, failed: put.isError };
 }
 
+/**
+ * Puts one phrase in each held list of phrases, or takes it out, so a change
+ * of one row does not read every phrase again. A list of another space loses
+ * the row.
+ */
+function usePlacePhrase() {
+  const client = useQueryClient();
+  return (id: string, phrase?: SavedPhrase) => {
+    for (const [queryKey, held] of client.getQueriesData<SavedPhrase[]>({ queryKey: ["phrases"] })) {
+      if (!held) continue;
+      const list = queryKey[1];
+      const keep = phrase && (list === "all" || list === phrase.space_id);
+      const others = held.filter((one) => one.id !== id);
+      if (!keep) {
+        if (others.length !== held.length) client.setQueryData(queryKey, others);
+      } else {
+        client.setQueryData(queryKey, [...others, phrase].sort(storeOrder));
+      }
+    }
+  };
+}
+
+/** The order of `listPhrases`: kept phrases first, then the oldest. */
+const storeOrder = (a: SavedPhrase, b: SavedPhrase) =>
+  Number(b.pinned) - Number(a.pinned) ||
+  a.created_at - b.created_at ||
+  (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
 export function usePutPhrase() {
-  const refresh = useRefresh(["phrases"]);
+  const place = usePlacePhrase();
   return useMutation({
     mutationFn: (phrase: SavedPhrase) => store.putPhrase({ ...phrase, updated_at: Date.now() }),
-    onSuccess: refresh,
+    onSuccess: (phrase) => place(phrase.id, phrase),
   });
 }
 
 export function useDeletePhrase() {
-  const refresh = useRefresh(["phrases"]);
+  const place = usePlacePhrase();
   return useMutation({
     mutationFn: (id: string) => store.deletePhrase(id),
-    onSuccess: refresh,
+    onSuccess: (_done, id) => place(id),
   });
 }
 
