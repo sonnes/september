@@ -1,3 +1,4 @@
+import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Note } from '@september/core/rules/records';
@@ -118,5 +119,36 @@ describe('the list of notes', () => {
     await vi.waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toBe('Storage unavailable'));
     expect(router!.state.location.pathname).toBe('/spaces/family/notes/holiday');
     expect(rows.notes.size).toBe(2);
+  });
+
+  it('keeps New note of an empty space in reach while a note is made, and makes one note', async () => {
+    await finishSetup();
+    addSpace('Family', { context: 'Home and school' });
+    const put = vi.mocked(platform.store.putNote);
+    const keep = put.getMockImplementation()!;
+    let release!: () => void;
+    const waiting = new Promise<void>(done => (release = done));
+    put.mockImplementation(async note => {
+      await waiting;
+      return keep(note);
+    });
+    const { container } = await renderApp('/spaces/family/notes');
+    const main = () => container.querySelector('main') ?? container;
+    const key = await vi.waitFor(() => {
+      const found = [...main().querySelectorAll<HTMLButtonElement>('button')].find(
+        one => one.textContent?.includes('New note') && !one.closest('nav'),
+      );
+      if (!found) throw new Error('No New note key');
+      return found;
+    });
+
+    await press(key);
+    await vi.waitFor(() => expect(key.getAttribute('aria-disabled')).toBe('true'));
+    expect(key.disabled).toBe(false);
+    await press(key);
+    await act(async () => release());
+
+    await vi.waitFor(() => expect(rows.notes.size).toBe(1));
+    expect(put).toHaveBeenCalledTimes(1);
   });
 });

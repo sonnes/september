@@ -80,7 +80,7 @@ export function NoteEditor({
           onKeyDown={(event) => {
             if (event.key === "Enter") event.currentTarget.blur();
           }}
-          className="focus-attention font-heading placeholder:text-muted-foreground w-full rounded-md bg-transparent text-3xl leading-tight @max-[36rem]:text-2xl font-semibold tracking-tight"
+          className="focus-attention font-heading placeholder:text-muted-foreground min-h-reach rounded-control w-full bg-transparent text-3xl leading-tight @max-[36rem]:text-2xl font-semibold tracking-tight"
         />
         <p role="status" className="text-muted-foreground mt-1 mb-5 text-xs font-medium">
           {saved.state === "failed" ? "Not saved" : saved.state === "saving" ? "Saving…" : "Saved"}

@@ -58,6 +58,17 @@ interface Span {
   to: Point;
 }
 
+/** The kinds of input that change only the line of a collapsed caret. */
+const ONE_LINE_INPUT: ReadonlySet<string> = new Set([
+  "insertText",
+  "insertReplacementText",
+  "insertCompositionText",
+  "deleteContentBackward",
+  "deleteContentForward",
+  "deleteWordBackward",
+  "deleteWordForward",
+]);
+
 const LINE_STYLES: { style: LineStyle; label: string; icon: ReactNode }[] = [
   { style: "h1", label: "Heading 1", icon: <Heading1 aria-hidden /> },
   { style: "h2", label: "Heading 2", icon: <Heading2 aria-hidden /> },
@@ -68,7 +79,7 @@ const LINE_STYLES: { style: LineStyle; label: string; icon: ReactNode }[] = [
 ];
 
 const KEY =
-  "focus-attention key-disabled inline-flex size-12 shrink-0 items-center justify-center rounded-control border bg-background transition-colors hover:bg-accent [&_svg]:size-5";
+  "focus-attention key-disabled inline-flex min-h-reach min-w-reach shrink-0 items-center justify-center rounded-control border bg-background transition-colors hover:bg-accent [&_svg]:size-5";
 
 /**
  * A note as a document of Markdown lines.
@@ -282,12 +293,22 @@ export function NoteDocument({
   useLayoutEffect(() => {
     if (!open) return;
     measure();
+    // A scroll measures once a frame at most, and never holds the scroll.
+    let frame = 0;
+    const later = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+    };
     const scroller = box.current?.closest("[data-note-scroll]");
-    scroller?.addEventListener("scroll", measure);
-    window.addEventListener("resize", measure);
+    scroller?.addEventListener("scroll", later, { passive: true });
+    window.addEventListener("resize", later);
     return () => {
-      scroller?.removeEventListener("scroll", measure);
-      window.removeEventListener("resize", measure);
+      cancelAnimationFrame(frame);
+      scroller?.removeEventListener("scroll", later);
+      window.removeEventListener("resize", later);
     };
   }, [open, sentence, kind, measure]);
 
@@ -305,15 +326,26 @@ export function NoteDocument({
     const element = box.current;
     if (!element) return;
     normalize(element);
-    lines.current = [...element.childNodes].map((row) => row.textContent ?? "");
-    element.toggleAttribute("data-empty", lines.current.join("") === "");
-    // The caret line is drawn again, so a typed mark takes its place and a
-    // word typed after a mark is not drawn as part of it.
     const selection = getSelection();
     const at =
       selection?.rangeCount && selection.isCollapsed && selection.anchorNode
         ? pointOf(element, selection.anchorNode, selection.anchorOffset)
         : null;
+    // A typed or deleted letter changes only the caret line, so a long note
+    // reads that line alone. Any other edit reads every line.
+    const rows = element.childNodes;
+    if (
+      at &&
+      rows.length === lines.current.length &&
+      ONE_LINE_INPUT.has((event.nativeEvent as InputEvent).inputType)
+    ) {
+      lines.current[at.line] = rows[at.line]?.textContent ?? "";
+    } else {
+      lines.current = [...rows].map((row) => row.textContent ?? "");
+    }
+    element.toggleAttribute("data-empty", lines.current.every((line) => line === ""));
+    // The caret line is drawn again, so a typed mark takes its place and a
+    // word typed after a mark is not drawn as part of it.
     if (at && !(event.nativeEvent as InputEvent).isComposing) {
       const row = element.childNodes[at.line] as HTMLElement;
       fill(row, row.textContent ?? "");
@@ -395,6 +427,7 @@ export function NoteDocument({
   };
 
   const pressed = styleOf(kind);
+  const others = useSame(open ? earlier(lines.current, span.current.to.line) : NONE);
 
   return (
     <div ref={frame} className="note-frame relative">
@@ -431,8 +464,17 @@ export function NoteDocument({
         >
           {/* One row. A narrow panel scrolls it sideways, so no key wraps
               away from the others. */}
-          <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <div role="toolbar" aria-label="Style" className="flex shrink-0 items-center gap-1.5">
+          {/* The row pads by 7 points, so the ring of a focused key is never
+              cut by its scroll. */}
+          <div className="-my-[7px] flex items-center gap-1.5 overflow-x-auto px-[7px] py-[7px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {/* A switch scan steps into Style and Edit as two groups, and not
+                past each key on every cycle. */}
+            <div
+              role="toolbar"
+              aria-label="Style"
+              data-scan-group
+              className="flex shrink-0 items-center gap-1.5"
+            >
               {LINE_STYLES.map((one) => (
                 <button
                   key={one.style}
@@ -453,7 +495,12 @@ export function NoteDocument({
                 <Italic aria-hidden />
               </button>
             </div>
-            <div className="ml-auto flex shrink-0 items-center gap-1.5 pl-1.5">
+            <div
+              role="group"
+              aria-label="Edit"
+              data-scan-group
+              className="ml-auto flex shrink-0 items-center gap-1.5 pl-1.5"
+            >
               <button
                 type="button"
                 aria-label="Undo"
@@ -471,7 +518,7 @@ export function NoteDocument({
                 aria-label="Hide writing tools"
                 title="Hide (Esc)"
                 onClick={() => setOpen(false)}
-                className="focus-attention bg-foreground text-background inline-flex min-h-12 shrink-0 items-center rounded-control px-3 text-sm font-semibold"
+                className="focus-attention bg-foreground text-background inline-flex min-h-reach shrink-0 items-center rounded-control px-3 text-sm font-semibold"
               >
                 Esc
               </button>
@@ -484,10 +531,12 @@ export function NoteDocument({
               spaceId={spaceId}
               context={context}
               text={sentence}
-              document={around(lines.current, span.current.to)}
+              // The model reads the note only when a request leaves, so a
+              // key press does not join the whole note.
+              document={() => around(lines.current, span.current.to)}
               // The other lines are the words the user wrote before. The caret
               // line would only give back the words being typed.
-              history={earlier(lines.current, span.current.to.line)}
+              history={others}
               finishLabel="Add to the note"
               onTake={take}
               onSpeak={finish}
@@ -504,6 +553,21 @@ const endOf = (lines: string[]): Span => {
   const caret = { line: lines.length - 1, offset: lines.at(-1)?.length ?? 0 };
   return { from: caret, to: caret };
 };
+
+const NONE: string[] = [];
+
+/**
+ * The list of the last render while its items stay the same, so the stripes
+ * split the other lines into sentences only after one of them changes.
+ */
+function useSame(next: string[]): string[] {
+  const held = useRef(next);
+  const last = held.current;
+  if (last.length !== next.length || last.some((one, index) => one !== next[index])) {
+    held.current = next;
+  }
+  return held.current;
+}
 
 /** The words of every other line, without their Markdown prefix. */
 function earlier(lines: string[], caret: number): string[] {

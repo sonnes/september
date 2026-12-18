@@ -191,6 +191,18 @@ describe('the note document', () => {
     await vi.waitFor(() => expect(stored()).toBe('Rest of time'));
   });
 
+  it('groups the style keys and the edit keys for a switch scan', async () => {
+    await open('Words');
+    typeAtEnd(0, 's');
+    await act(async () => {});
+
+    const style = document.querySelector('[role="toolbar"][aria-label="Style"]');
+    const edit = document.querySelector('[role="group"][aria-label="Edit"]');
+    expect(style?.hasAttribute('data-scan-group')).toBe(true);
+    expect(edit?.hasAttribute('data-scan-group')).toBe(true);
+    expect(edit?.querySelector('[aria-label="Undo"]')).not.toBeNull();
+  });
+
   it('pastes plain text as lines', async () => {
     await open('List');
     await act(async () => caret(0, 4));
@@ -304,6 +316,48 @@ describe('the reading bar', () => {
     await act(() => present.set({ tone: 'cream', spoken: false }));
 
     expect(cream.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('offers Present and Export as soon as an empty note has words', async () => {
+    await renderPart(<Reading note={putNote('')} />);
+    expect(button('Present this note').getAttribute('aria-disabled')).toBe('true');
+
+    await act(async () => {
+      doc().children[0].textContent = 'Hello';
+      doc().dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+    });
+
+    expect(button('Present this note').getAttribute('aria-disabled')).toBe('false');
+  });
+
+  it('exports the words as typed, before the save', async () => {
+    const files: Blob[] = [];
+    vi.stubGlobal('URL', { ...URL, createObjectURL: (blob: Blob) => (files.push(blob), 'blob:x'), revokeObjectURL: () => {} });
+    await renderPart(<Reading note={putNote('Words')} />);
+    await act(async () => typeAtEnd(0, ' and more'));
+
+    const more = button('More note actions');
+    await act(async () => {
+      more.focus();
+      more.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    const exportItem = await vi.waitFor(() => {
+      const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(one =>
+        one.textContent?.includes('Export'),
+      );
+      if (!item) throw new Error('No Export item');
+      return item;
+    });
+    await press(exportItem);
+    await press(await findButton(/^Save the text/));
+
+    expect(files).toHaveLength(1);
+    const text = await new Promise<string>(done => {
+      const reader = new FileReader();
+      reader.onload = () => done(String(reader.result));
+      reader.readAsText(files[0]);
+    });
+    expect(text).toBe('Words and more');
   });
 
   it('opens the writing tools from Suggestions', async () => {

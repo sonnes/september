@@ -42,7 +42,17 @@ export function NoteReadingBar({
   const [part, setPart] = useState(false);
   const id = `note-${note.id}`;
   const busy = speaking === id;
-  const words = note.content.trim().length > 0;
+  // The words as they stand in the editor, which the save follows after a
+  // pause. Each edit asks again, so a note that just got words can be read,
+  // presented, and exported at once.
+  const live = () => handle.current?.text() ?? note.content;
+  const [words, setWords] = useState(() => note.content.trim().length > 0);
+  useEffect(() => {
+    const check = () => setWords((handle.current?.text() ?? note.content).trim().length > 0);
+    check();
+    document.addEventListener("input", check);
+    return () => document.removeEventListener("input", check);
+  }, [handle, note.content]);
 
   // The label says what a press reads: the selection, or the whole note.
   useEffect(() => {
@@ -54,12 +64,12 @@ export function NoteReadingBar({
   const read = () => {
     if (busy) return stopSpeaking();
     const chosen = handle.current?.selection().trim();
-    const text = markdownToVoiceText(chosen || handle.current?.text() || note.content);
+    const text = markdownToVoiceText(chosen || live());
     if (text) void speak(text, id);
   };
 
   const bar =
-    "focus-attention key-disabled inline-flex h-12 shrink-0 items-center gap-2 rounded-full px-5 text-sm font-semibold @max-[36rem]:px-3.5 transition-colors [&_svg]:size-[18px]";
+    "focus-attention key-disabled inline-flex min-h-reach shrink-0 items-center gap-2 rounded-full px-5 text-sm font-semibold @max-[36rem]:px-3.5 transition-colors [&_svg]:size-[18px]";
 
   return (
     <>
@@ -111,7 +121,7 @@ export function NoteReadingBar({
             <button
               type="button"
               aria-label="More note actions"
-              className={cn(bar, "hover:bg-accent w-12 justify-center px-0")}
+              className={cn(bar, "hover:bg-accent min-w-reach justify-center px-0")}
             >
               <Ellipsis aria-hidden />
             </button>
@@ -119,8 +129,16 @@ export function NoteReadingBar({
           <DropdownMenuContent side="top" align="end" className="min-w-52">
             <DropdownMenuItem
               aria-disabled={!words}
-              onSelect={() => words && setExporting(true)}
-              className="min-h-12 aria-disabled:opacity-50"
+              onSelect={(event) => {
+                // A note with no words has nothing to export, so the menu
+                // stays open.
+                if (!words) {
+                  event.preventDefault();
+                  return;
+                }
+                setExporting(true);
+              }}
+              className="key-disabled min-h-12"
             >
               <Download aria-hidden />
               Export…
@@ -146,13 +164,14 @@ export function NoteReadingBar({
       {presenting ? (
         <PresentOverlay
           name={note.name}
-          content={handle.current?.text() ?? note.content}
+          content={live()}
           onClose={() => setPresenting(false)}
         />
       ) : null}
 
       <ExportDialog
         note={note}
+        content={live}
         open={exporting}
         onClose={() => setExporting(false)}
       />
@@ -181,10 +200,13 @@ const VIDEO_STAGE: Record<VideoStage, { label: string; value: number }> = {
  */
 function ExportDialog({
   note,
+  content,
   open,
   onClose,
 }: {
   note: Note;
+  /** The words as they stand in the editor, read when a file is made. */
+  content: () => string;
   open: boolean;
   onClose: () => void;
 }) {
@@ -201,16 +223,17 @@ function ExportDialog({
     setFailed(null);
     setBusy(kind);
 
+    const words = content();
     if (kind === "text") {
-      saveNoteText(note.name, note.content);
+      saveNoteText(note.name, words);
       setBusy(null);
       return;
     }
 
     const work =
       kind === "audio"
-        ? saveNoteAudio(note.name, note.content)
-        : saveNoteVideo(note.name, note.content, tone, setStage);
+        ? saveNoteAudio(note.name, words)
+        : saveNoteVideo(note.name, words, tone, setStage);
 
     void work
       .catch((reason: unknown) =>

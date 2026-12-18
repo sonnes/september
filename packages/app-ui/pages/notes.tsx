@@ -71,7 +71,12 @@ function Notes({
     return navigate(noteParams(space, row.name));
   };
 
-  const add = () => create.mutate(undefined, { onSuccess: open });
+  // One press makes one note. The key stays in reach while it works, so the
+  // focus and the scan do not lose it.
+  const add = () => {
+    if (create.isPending) return;
+    create.mutate(undefined, { onSuccess: open });
+  };
 
   const keep = usePinPhrase(space.id);
 
@@ -158,7 +163,12 @@ function Notes({
                 icon={FileText}
                 body="A note holds long text. Write it now, and hear it in your voice when you are ready."
                 action={
-                  <Button type="button" size="lg" onClick={add} disabled={create.isPending}>
+                  <Button
+                    type="button"
+                    size="lg"
+                    onClick={add}
+                    aria-disabled={create.isPending || undefined}
+                  >
                     <Plus aria-hidden />
                     New note
                   </Button>

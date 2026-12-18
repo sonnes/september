@@ -489,7 +489,6 @@ function StripeWords({ gap, children }: { gap: number; children: ReactNode }) {
 
   // The row measures when its words or its gap change, and on a scroll. A
   // hover in another row does not read the layout of this one.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(measure, [gap, children]);
 
   return (
