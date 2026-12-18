@@ -17,7 +17,7 @@ const flash: CloudVoice = {
   speed: 1,
 };
 
-/** Speaks one sentence as an MP3 file. */
+/** Speaks one sentence in a standard ElevenLabs voice. */
 const speakFile = (text: string, signal = new AbortController().signal) =>
   voice.stream(text, flash, undefined, signal, DEFAULT_SPEECH);
 
@@ -175,58 +175,138 @@ afterEach(async () => {
 });
 
 describe('cloud speech', () => {
-  it('speaks the sentence with an MP3 file from the text-to-speech endpoint', async () => {
-    const fetchSpeech = mp3Service();
+  it('streams the sentence from the text-to-speech stream and plays each chunk as it arrives', async () => {
+    const { calls } = fakeDialogue();
+    const done = speakFile('Open the door.');
+    const call = await nextCall(calls, 1);
 
-    await expect(speakFile('Open the door.')).resolves.toMatchObject({
-      fromCache: false,
-    });
-
-    expect(fetchSpeech).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchSpeech.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('https://api.elevenlabs.io/v1/text-to-speech/voice-1');
-    expect(JSON.parse(String(init.body))).toMatchObject({
+    expect(call.url).toBe(
+      'https://api.elevenlabs.io/v1/text-to-speech/voice-1/stream?output_format=pcm_24000'
+    );
+    expect(call.init.headers['xi-api-key']).toBe('secret');
+    expect(JSON.parse(String(call.init.body))).toMatchObject({
       text: 'Open the door.',
       model_id: 'eleven_flash_v2_5',
     });
+
+    call.send([0, 64, 0]);
+    await vi.waitFor(() => expect(lastContext().sources).toHaveLength(1));
+    call.send([192]);
+    call.end();
+
+    await vi.waitFor(() => expect(lastContext().sources).toHaveLength(2));
+    const context = lastContext();
+    expect(context.options.sampleRate).toBe(24_000);
+    expect(Array.from(context.sources[0].buffer!.getChannelData(0))).toEqual([0.5]);
+    expect(Array.from(context.sources[1].buffer!.getChannelData(0))).toEqual([-0.5]);
     expect(FakeSocket.opened).toHaveLength(0);
+
+    endAllSources();
+    await expect(done).resolves.toMatchObject({ fromCache: false });
   });
 
-  it('plays a kept sentence again without a request', async () => {
-    const fetchSpeech = mp3Service();
-    await speakFile('Keep this sentence.');
+  it('plays a streamed sentence again without a request', async () => {
+    const { calls, fetchDialogue } = fakeDialogue();
+    const putBlob = vi.spyOn(BrowserRepository.prototype, 'putBlob');
+    const first = speakFile('Keep this sentence.');
+    const call = await nextCall(calls, 1);
+    call.send([0, 64]);
+    call.end();
+    await vi.waitFor(() => expect(lastContext().sources).toHaveLength(1));
+    endAllSources();
+    await first;
+    await vi.waitFor(() => expect(putBlob).toHaveBeenCalledTimes(1));
+    await putBlob.mock.results[0].value;
 
-    await expect(speakFile('Keep this sentence.')).resolves.toMatchObject({
-      fromCache: true,
-    });
+    await expect(speakFile('Keep this sentence.')).resolves.toMatchObject({ fromCache: true });
+    expect(fetchDialogue).toHaveBeenCalledTimes(1);
+  });
+
+  it('plays a sentence that a sound file export kept without a request', async () => {
+    const fetchSpeech = mp3Service();
+    await voice.synthesize('Kept by an export.', flash, DEFAULT_SPEECH);
+
+    await expect(speakFile('Kept by an export.')).resolves.toMatchObject({ fromCache: true });
     expect(fetchSpeech).toHaveBeenCalledTimes(1);
   });
 
-  it('fails as an ordinary error when no file arrives within 15 seconds', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() => new Promise(() => {}))
+  it('finishes the sentence while the cache write is still running', async () => {
+    const { calls } = fakeDialogue();
+    vi.spyOn(BrowserRepository.prototype, 'putBlob').mockReturnValue(new Promise(() => {}));
+    const done = speakFile('Do not wait for the cache.');
+    const call = await nextCall(calls, 1);
+    call.send([0, 64]);
+    call.end();
+    await vi.waitFor(() => expect(lastContext().sources).toHaveLength(1));
+    endAllSources();
+
+    await expect(done).resolves.toMatchObject({ fromCache: false });
+  });
+
+  it('still speaks when the browser cannot keep the sentence', async () => {
+    const { calls } = fakeDialogue();
+    vi.spyOn(BrowserRepository.prototype, 'putBlob').mockRejectedValue(
+      new Error('storage quota reached')
     );
+    const done = speakFile('Cannot be kept.');
+    const call = await nextCall(calls, 1);
+    call.send([0, 64]);
+    call.end();
+    await vi.waitFor(() => expect(lastContext().sources).toHaveLength(1));
+    endAllSources();
+
+    await expect(done).resolves.toMatchObject({ fromCache: false });
+  });
+
+  it('fails as an ordinary error when no sound arrives within 15 seconds', async () => {
+    const { calls } = fakeDialogue();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const done = speakFile('Slow voice.').catch(error => error);
+    const call = await nextCall(calls, 1);
 
-    await vi.advanceTimersByTimeAsync(15_000);
+    vi.advanceTimersByTime(15_000);
 
     const reason = await done;
     expect(reason).toBeInstanceOf(Error);
     expect(reason).not.toBeInstanceOf(InterruptedSpeech);
+    expect(call.init.signal?.aborted).toBe(true);
   });
 
   it('fails as an ordinary error when ElevenLabs refuses the request', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({ ok: false, status: 401 }))
-    );
+    fakeDialogue(401);
 
     const reason = await speakFile('Bad key.').catch(error => error);
 
     expect(reason).toBeInstanceOf(Error);
     expect(reason).not.toBeInstanceOf(InterruptedSpeech);
+  });
+
+  it('fails as an interruption and keeps nothing when the stream breaks after the sound began', async () => {
+    const { calls } = fakeDialogue();
+    const putBlob = vi.spyOn(BrowserRepository.prototype, 'putBlob');
+    const done = speakFile('Broken stream.').catch(error => error);
+    const call = await nextCall(calls, 1);
+    call.send([0, 64]);
+    await vi.waitFor(() => expect(lastContext().sources).toHaveLength(1));
+    call.break();
+
+    expect(await done).toBeInstanceOf(InterruptedSpeech);
+    expect(putBlob).not.toHaveBeenCalled();
+  });
+
+  it('keeps nothing of a sentence that was stopped', async () => {
+    const { calls } = fakeDialogue();
+    const putBlob = vi.spyOn(BrowserRepository.prototype, 'putBlob');
+    const controller = new AbortController();
+    const done = speakFile('Stop this one.', controller.signal);
+    const call = await nextCall(calls, 1);
+    call.send([0, 64]);
+    await vi.waitFor(() => expect(lastContext().sources).toHaveLength(1));
+    controller.abort();
+
+    await expect(done).resolves.toMatchObject({ fromCache: false });
+    expect(lastContext().sources[0].stopped).toBe(true);
+    expect(putBlob).not.toHaveBeenCalled();
   });
 });
 
@@ -245,6 +325,8 @@ interface DialogueCall {
   url: string;
   init: RequestInit & { headers: Record<string, string> };
   write(text: string): void;
+  /** Sends raw sound bytes. */
+  send(bytes: number[]): void;
   end(): void;
   break(): void;
 }
@@ -269,6 +351,7 @@ function fakeDialogue(status = 200) {
       url,
       init,
       write: text => control.enqueue(new TextEncoder().encode(text)),
+      send: bytes => control.enqueue(Uint8Array.from(bytes)),
       end: () => control.close(),
       break: () => control.error(new Error('connection reset')),
     });
@@ -664,12 +747,14 @@ describe('speech files', () => {
 
   it('releases the address of a file after it plays', async () => {
     mp3Service();
+    await voice.synthesize('Release the address.', flash, DEFAULT_SPEECH);
     await speakFile('Release the address.');
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:kept');
   });
 
   it('does not start a file after Stop while the output is being chosen', async () => {
     mp3Service();
+    await voice.synthesize('Stop before the output.', flash, DEFAULT_SPEECH);
     await browserRepository.putSetting('audio-output', 'speaker');
     let ready!: () => void;
     const selected = new Promise<void>(resolve => {
@@ -705,6 +790,7 @@ describe('speech files', () => {
 
   it('settles a stopped file that never reports its end', async () => {
     mp3Service();
+    await voice.synthesize('Never ends.', flash, DEFAULT_SPEECH);
     let started!: () => void;
     const playing = new Promise<void>(resolve => {
       started = resolve;
@@ -722,7 +808,7 @@ describe('speech files', () => {
     const pending = speakFile('Never ends.');
     await playing;
     await voice.stop();
-    await expect(pending).resolves.toMatchObject({ fromCache: false });
+    await expect(pending).resolves.toMatchObject({ fromCache: true });
   });
 
   it('makes a timed file in the voice it is given', async () => {

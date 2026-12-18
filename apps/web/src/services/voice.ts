@@ -1,9 +1,9 @@
 /**
- * The voices of the browser: the system voice of the browser, an ElevenLabs
- * file, and the Dialogue voice that plays while its sound arrives.
+ * The voices of the browser: the system voice of the browser, and the
+ * ElevenLabs voices, which play while their sound arrives.
  *
  * The blob store keeps every cloud sentence, so a sentence said again plays
- * without a request.
+ * without a request. A sound file for an export comes from the MP3 endpoint.
  */
 
 import {
@@ -20,7 +20,7 @@ import { browserRepository } from './repository';
 
 /** The dialogue voice sends 16-bit mono samples at this rate. */
 const STREAM_RATE = 24_000;
-/** An ElevenLabs file that does not arrive in this time does not answer. */
+/** An ElevenLabs voice that sends no sound in this time does not answer. */
 const FILE_AUDIO_MS = 15_000;
 /** Eleven v3 starts to speak later than Flash, so it gets more time. */
 const DIALOGUE_FIRST_AUDIO_MS = 10_000;
@@ -72,15 +72,18 @@ async function keepBlob(id: string, blob: Blob): Promise<void> {
   }
 }
 
+/**
+ * One request to the text-to-speech endpoint of the voice. `path` picks the
+ * kind of reply: the MP3 file, the file with timing, or the sample stream.
+ */
 async function elevenLabsSpeech(
   text: string,
   voice: CloudVoice,
-  timed: boolean
+  path = '',
+  signal?: AbortSignal
 ): Promise<Response> {
   const response = await fetch(
-    `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice.voiceId)}${
-      timed ? '/with-timestamps' : ''
-    }`,
+    `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice.voiceId)}${path}`,
     {
       method: 'POST',
       headers: {
@@ -96,6 +99,7 @@ async function elevenLabsSpeech(
           speed: voice.speed,
         },
       }),
+      signal,
     }
   );
   if (!response.ok) {
@@ -112,7 +116,7 @@ async function speechFile(
   const id = await speechBlobId(text, voice);
   const kept = await keptBlob(id);
   if (kept) return { blob: kept, fromCache: true };
-  const blob = await (await elevenLabsSpeech(text, voice, false)).blob();
+  const blob = await (await elevenLabsSpeech(text, voice)).blob();
   await keepBlob(id, blob);
   return { blob, fromCache: false };
 }
@@ -135,7 +139,7 @@ export async function synthesizeTimed(
     return { blob: sound, alignment: JSON.parse(await timing.text()) as SpeechAlignment };
   }
 
-  const spoken = (await (await elevenLabsSpeech(text, voice, true)).json()) as {
+  const spoken = (await (await elevenLabsSpeech(text, voice, '/with-timestamps')).json()) as {
     audio_base64: string;
     alignment: {
       characters: string[];
@@ -215,23 +219,69 @@ async function playFile(
   return { fromCache: file.fromCache, latencyMs };
 }
 
-/** Speaks one sentence from an ElevenLabs MP3 file. */
+/**
+ * Speaks one sentence in a standard ElevenLabs voice while its sound arrives.
+ *
+ * A kept sentence plays without a request: the WAV file of an earlier stream,
+ * or the MP3 file of an export. The store keeps a streamed sentence after it
+ * plays, and the write never holds up the speech.
+ */
 async function streamFile(
   text: string,
   voice: CloudVoice,
   signal: AbortSignal
 ): Promise<{ fromCache: boolean; latencyMs: number }> {
   const started = Date.now();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('ElevenLabs sent no sound in time.')), FILE_AUDIO_MS);
-  });
-  try {
-    return playFile(await Promise.race([speechFile(text, voice), late]), started, signal);
-  } finally {
-    clearTimeout(timer);
-  }
+  const fileId = await speechBlobId(text, voice);
+  const streamId = `${fileId}:pcm`;
+  const [streamed, file] = await Promise.all([keptBlob(streamId), keptBlob(fileId)]);
+  const kept = streamed ?? file;
+  if (kept) return playFile({ blob: kept, fromCache: true }, started, signal);
+  if (signal.aborted) return { fromCache: false, latencyMs: 0 };
+
+  const heard = await playSpeechStream(text, voice, signal);
+  if (!heard) return { fromCache: false, latencyMs: 0 };
+  void keepBlob(streamId, wavFile(heard.chunks));
+  return { fromCache: false, latencyMs: heard.firstAudio - started };
 }
+
+/** Plays the sample stream of the text-to-speech endpoint as it arrives. */
+function playSpeechStream(
+  text: string,
+  voice: CloudVoice,
+  signal: AbortSignal
+): Promise<Heard | null> {
+  return playArriving(FILE_AUDIO_MS, signal, feed => {
+    const request = new AbortController();
+    void (async () => {
+      try {
+        const response = await elevenLabsSpeech(
+          text,
+          voice,
+          `/stream?output_format=pcm_${STREAM_RATE}`,
+          request.signal
+        );
+        if (!response.body) throw new Error('ElevenLabs could not speak. Try again in a minute.');
+        const reader = response.body.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (request.signal.aborted) return;
+          if (done) break;
+          feed.play(value);
+        }
+      } catch (reason) {
+        feed.fail(reason instanceof Error ? reason.message : String(reason));
+        return;
+      }
+      feed.done();
+    })();
+    return () => request.abort();
+  });
+}
+
+/** The bytes of a base64 text. */
+const fromBase64 = (audio: string): Uint8Array =>
+  Uint8Array.from(atob(audio), character => character.charCodeAt(0));
 
 /**
  * Plays 16-bit mono samples at 24 kHz, each chunk after the one before it.
@@ -258,8 +308,8 @@ function pcmPlayer(output: string, onEnded: () => void) {
     playing: 0,
     /** The time of the first sound, or 0 before it. */
     firstAudio: 0,
-    play(audio: string) {
-      let bytes = Uint8Array.from(atob(audio), character => character.charCodeAt(0));
+    play(audio: Uint8Array) {
+      let bytes = audio;
       if (carry !== null) {
         const joined = new Uint8Array(bytes.length + 1);
         joined[0] = carry;
@@ -314,7 +364,7 @@ type Heard = { chunks: Uint8Array[]; firstAudio: number };
 
 /** What a request tells the player of `playArriving`. */
 interface Feed {
-  play(audio: string): void;
+  play(audio: Uint8Array): void;
   fail(message: string): void;
   /** The last sound has arrived. */
   done(): void;
@@ -430,7 +480,7 @@ function playSocket(
         feed.fail(problem);
         return;
       }
-      if (reply.audio) feed.play(reply.audio);
+      if (reply.audio) feed.play(fromBase64(reply.audio));
       if (reply.is_final) {
         final = true;
         feed.done();
@@ -573,7 +623,7 @@ function playDialogue(
         waiting = rest;
         for (const object of objects) {
           const reply = JSON.parse(object) as { audio_base64?: string | null };
-          if (reply.audio_base64) feed.play(reply.audio_base64);
+          if (reply.audio_base64) feed.play(fromBase64(reply.audio_base64));
         }
       }
       // A stream that ends inside a reply lost sound, so the sentence is not whole.
