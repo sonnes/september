@@ -1,19 +1,30 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
+
+import { cn } from "@september/ui";
+import { Label } from "@september/ui/components/label";
 
 import { useSpaces, useUpdateSpace } from "@september/app-ui/services/data";
 import { spaceParams } from "@september/app-ui/blocks/space-routes";
 import type { Space, SpaceMode } from "@september/core/rules/records";
 import { freeTitle } from "@september/core/rules/spaces";
 
-/** The name of the space. A new name changes the address of the space too. */
+/**
+ * The name of the space. A new name changes the address of the space too.
+ *
+ * In a screen header it reads as the title. `labelled` draws it as a field
+ * with a visible label and a border, for a sheet that holds only the name.
+ */
 export function SpaceTitle({
   space,
   mode = "talk",
+  labelled = false,
 }: {
   space: Space;
   mode?: SpaceMode;
+  labelled?: boolean;
 }) {
+  const fieldId = useId();
   const navigate = useNavigate();
   const update = useUpdateSpace();
   const { data: spaces } = useSpaces();
@@ -58,8 +69,15 @@ export function SpaceTitle({
   };
 
   return (
-    <span className="flex min-w-0 flex-1 flex-col justify-center">
+    <span
+      className={cn(
+        "flex min-w-0 flex-1 flex-col justify-center",
+        labelled && "gap-1.5",
+      )}
+    >
+      {labelled ? <Label htmlFor={fieldId}>Space name</Label> : null}
       <input
+        id={fieldId}
         value={title}
         aria-label="Space name"
         aria-invalid={Boolean(taken)}
@@ -71,10 +89,17 @@ export function SpaceTitle({
         onKeyDown={(event) => {
           if (event.key === "Enter") event.currentTarget.blur();
         }}
-        className="focus-attention hover:bg-accent min-w-0 rounded-md bg-transparent px-2 py-1 text-sm font-medium transition-colors"
+        // The field is at least the reach target high, and its words are
+        // 16px, so a phone does not zoom into it.
+        className={cn(
+          "focus-attention min-h-reach min-w-0 rounded-control px-2 text-base font-medium transition-colors",
+          labelled
+            ? "border-input bg-background border px-3 shadow-xs"
+            : "hover:bg-accent bg-transparent",
+        )}
       />
       {taken ? (
-        <span role="alert" className="text-destructive px-2 text-xs">
+        <span role="alert" className="text-destructive-text px-2 text-xs">
           {taken}
         </span>
       ) : null}

@@ -4,16 +4,13 @@ import { ChevronDown, Plus } from "lucide-react";
 
 import { Button } from "@september/ui/components/button";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@september/ui/components/dropdown-menu";
+  Sheet,
+  SheetContent,
+  SheetTitle,
+} from "@september/ui/components/sheet";
 
 import { useChrome } from "@september/app-ui/blocks/chrome";
+import { SpaceSwitcher } from "@september/app-ui/blocks/panel-header";
 import { shownModes, spaceParams, useNewSpace } from "@september/app-ui/blocks/space-routes";
 import type { Space, SpaceMode } from "@september/core/rules/records";
 
@@ -34,6 +31,7 @@ function Dock({ current, spaces, mode }: DockProps) {
   const newSpace = useNewSpace();
   const row = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
+  const [switching, setSwitching] = useState(false);
 
   // The row stays where it is and turns invisible, so it can still be
   // measured. It overflows its box exactly when the tabs no longer fit.
@@ -49,12 +47,15 @@ function Dock({ current, spaces, mode }: DockProps) {
   }, [spaces.length]);
 
   // A space tab keeps the mode the user is in, so Notes stays Notes.
-  const open = (space: Space) => navigate(spaceParams(space, mode));
+  const open = (space: Space) => {
+    setSwitching(false);
+    void navigate(spaceParams(space, mode));
+  };
 
   const add = newSpace.create;
 
   const tabClass = (space: Space) =>
-    `focus-attention inline-flex min-h-12 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium whitespace-nowrap transition-colors ${
+    `focus-attention inline-flex min-h-reach shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium whitespace-nowrap transition-colors ${
       space.id === current.id
         ? "bg-primary text-primary-foreground border-transparent"
         : "bg-card text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -101,45 +102,47 @@ function Dock({ current, spaces, mode }: DockProps) {
         </div>
 
         {full ? (
+          // The sheet finds a space by its words, and its rows stay while a
+          // dwell moves away, as a menu would not.
           <div className="absolute inset-0">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  aria-label={`Switch space, now ${current.title}`}
-                  className="focus-attention bg-card hover:bg-accent flex h-full min-h-12 w-full items-center justify-between gap-2 rounded-full border px-4 text-sm font-medium transition-colors"
-                >
-                  <span className="truncate">{current.title}</span>
-                  <ChevronDown
-                    className="text-muted-foreground size-4 shrink-0"
-                    aria-hidden
-                  />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="min-w-48">
-                <DropdownMenuRadioGroup
-                  value={current.id}
-                  onValueChange={(id) => {
-                    const space = spaces.find((one) => one.id === id);
-                    if (space) open(space);
-                  }}
-                >
-                  {spaces.map((space) => (
-                    <DropdownMenuRadioItem key={space.id} value={space.id}>
-                      <span className="truncate">{space.title}</span>
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => void add()}>
-                  <Plus aria-hidden />
-                  New space
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <button
+              type="button"
+              aria-label={`Switch space, now ${current.title}`}
+              aria-haspopup="dialog"
+              onClick={() => setSwitching(true)}
+              className="focus-attention bg-card hover:bg-accent flex h-full min-h-reach w-full items-center justify-between gap-2 rounded-full border px-4 text-sm font-medium transition-colors"
+            >
+              <span className="truncate">{current.title}</span>
+              <ChevronDown
+                className="text-muted-foreground size-4 shrink-0"
+                aria-hidden
+              />
+            </button>
           </div>
         ) : null}
       </nav>
+
+      <Sheet open={switching} onOpenChange={setSwitching}>
+        <SheetContent
+          side="bottom"
+          aria-describedby={undefined}
+          className="rounded-t-surface max-h-[85svh] gap-3 overflow-y-auto p-4"
+        >
+          <SheetTitle className="text-title flex min-h-10 items-center pr-14">
+            Spaces
+          </SheetTitle>
+          <SpaceSwitcher
+            spaces={spaces}
+            current={current}
+            onOpen={open}
+            onCreated={() => setSwitching(false)}
+            onAllSpaces={() => {
+              setSwitching(false);
+              void navigate({ to: "/spaces" });
+            }}
+          />
+        </SheetContent>
+      </Sheet>
 
       {/* A wide gap, so a press meant for a mode cannot land on a space. */}
       <div className="ml-auto shrink-0 pl-5">
@@ -182,7 +185,7 @@ function ModeGroup({
           type="button"
           aria-current={key === mode ? "page" : undefined}
           onClick={() => onMode(key)}
-          className={`focus-attention inline-flex min-h-12 items-center gap-2 rounded-full px-4 text-sm font-medium transition-colors ${
+          className={`focus-attention inline-flex min-h-reach items-center gap-2 rounded-full px-4 text-sm font-medium transition-colors ${
             key === mode
               ? "bg-primary text-primary-foreground"
               : "text-muted-foreground hover:bg-accent hover:text-foreground"

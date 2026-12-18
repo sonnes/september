@@ -298,7 +298,7 @@ function HelpHome() {
 function GuideScreen({ guide }: { guide: HelpGuide }) {
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6 sm:px-6 md:py-8">
-      <Button asChild variant="ghost" size="lg" className="-ml-4 min-h-11">
+      <Button asChild variant="ghost" size="lg" className="-ml-4">
         <Link to="/help">
           <ArrowLeft aria-hidden="true" />
           All Help

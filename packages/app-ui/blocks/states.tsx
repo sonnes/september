@@ -4,7 +4,7 @@ import type { LucideIcon } from "lucide-react";
 /** An error that stops a screen, in words the person can read. */
 export function Problem({ error }: { error: Error }) {
   return (
-    <p className="text-destructive rounded-xl border border-dashed p-8 text-center text-sm">
+    <p className="text-destructive-text rounded-surface border border-dashed p-8 text-center text-sm">
       {error.message}
     </p>
   );
@@ -40,7 +40,7 @@ export function EmptyState({
     );
   }
   return (
-    <div className="flex flex-col items-center gap-4 rounded-xl border border-dashed p-10 text-center">
+    <div className="flex flex-col items-center gap-4 rounded-surface border border-dashed p-10 text-center">
       <Icon className="text-muted-foreground size-8" aria-hidden />
       <div className="space-y-1">
         {title ? <h3 className="text-sm font-medium">{title}</h3> : null}

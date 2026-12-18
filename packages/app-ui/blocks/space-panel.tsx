@@ -85,7 +85,7 @@ export function PanelRail({ spaceId }: { spaceId: string }) {
                   setPressed(true);
                   show(pressTab({ ...state, open: sheetOpen }, tab.key));
                 }}
-                className={`focus-attention text-muted-foreground hover:bg-muted hover:text-foreground flex min-h-12 min-w-14 flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 text-xs font-medium transition-colors ${
+                className={`focus-attention text-muted-foreground hover:bg-muted hover:text-foreground flex min-h-reach min-w-14 flex-col items-center justify-center gap-0.5 rounded-control px-1.5 text-xs font-medium transition-colors ${
                   showing ? "bg-accent text-accent-foreground" : ""
                 }`}
               >
@@ -109,7 +109,7 @@ export function PanelRail({ spaceId }: { spaceId: string }) {
               event.preventDefault();
               opener.current?.focus();
             }}
-            className="max-h-[85svh] gap-0 rounded-t-2xl"
+            className="max-h-[85svh] gap-0 rounded-t-surface"
           >
             <SheetHeader className="min-h-14 flex-row items-center gap-2 border-b py-2 pr-16">
               <OpenIcon className="text-muted-foreground size-4" aria-hidden />
@@ -127,7 +127,7 @@ export function PanelRail({ spaceId }: { spaceId: string }) {
       {state.open ? (
         <aside
           aria-label={`${open.title} panel`}
-          className="bg-background my-2 flex w-80 shrink-0 flex-col overflow-hidden rounded-xl border shadow-sm"
+          className="bg-background my-2 flex w-80 shrink-0 flex-col overflow-hidden rounded-surface border shadow-sm"
         >
           <header className="flex min-h-14 shrink-0 items-center gap-2 border-b px-3">
             <OpenIcon className="text-muted-foreground size-4" aria-hidden />
@@ -150,7 +150,7 @@ export function PanelRail({ spaceId }: { spaceId: string }) {
       <nav
         data-scan-group
         aria-label="Panel rail"
-        className="bg-background my-2 mr-2 flex w-20 shrink-0 flex-col items-stretch gap-1.5 rounded-xl border p-1.5 shadow-sm"
+        className="bg-background my-2 mr-2 flex w-[max(5rem,calc(var(--reach-target)+0.875rem))] shrink-0 flex-col items-stretch gap-1.5 rounded-surface border p-1.5 shadow-sm"
       >
         {PANEL_TABS.map((tab) => {
           const Icon = ICONS[tab.key];
@@ -164,7 +164,7 @@ export function PanelRail({ spaceId }: { spaceId: string }) {
               type="button"
               aria-pressed={showing}
               onClick={() => show(pressTab(state, tab.key))}
-              className={`focus-attention text-muted-foreground hover:bg-muted hover:text-foreground flex min-h-16 flex-col items-center justify-center gap-1 rounded-lg text-xs font-medium transition-colors ${
+              className={`focus-attention text-muted-foreground hover:bg-muted hover:text-foreground flex min-h-[max(4rem,var(--reach-target))] flex-col items-center justify-center gap-1 rounded-control text-xs font-medium transition-colors ${
                 showing ? "bg-accent text-accent-foreground" : ""
               }`}
             >

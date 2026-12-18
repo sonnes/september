@@ -20,6 +20,8 @@ import {
 
 import { AudioOutput } from "@september/app-ui/blocks/audio-output";
 import { useActiveEditor, usePanel, type EditorHandle } from "@september/app-ui/blocks/chrome";
+import { PanelSheet } from "@september/app-ui/blocks/panel-header";
+import { PickList } from "@september/app-ui/blocks/pick-list";
 import { Suggestions } from "@september/app-ui/blocks/suggestions";
 import { draftParts, tagBefore } from "@september/core/rules/audio-tags";
 import { MOODS, type MoodKey } from "@september/core/rules/moods";
@@ -208,7 +210,7 @@ export function Composer({
                 }
               }
             }}
-            className="placeholder:text-muted-foreground relative max-h-60 w-full resize-none overflow-y-auto bg-transparent text-xl leading-snug focus:outline-none"
+            className="placeholder:text-muted-foreground relative max-h-60 min-h-12 w-full resize-none overflow-y-auto bg-transparent text-xl leading-snug focus:outline-none"
           />
         </div>
         {note ? (
@@ -278,7 +280,7 @@ export function Composer({
                 ) : compact ? (
                   <MoodMenu mood={mood} onMood={onMood} keys />
                 ) : (
-                  <MoodKeys mood={mood} onMood={onMood} />
+                  <MoodKeys mood={mood} onMood={onMood} keys />
                 )
               ) : null}
               {/* The sound output belongs beside the button that makes a sound.
@@ -292,7 +294,8 @@ export function Composer({
               <Button
                 type="button"
                 size="lg"
-                className="min-h-14 rounded-full px-7 text-base font-semibold"
+                // 56px for touch, and the reach target of Switch and Eyes.
+                className="min-h-[max(3.5rem,var(--reach-target))] rounded-full px-7 text-base font-semibold"
                 onClick={() => act(draft)}
                 aria-disabled={!draft.trim() || pending}
               >
@@ -311,6 +314,9 @@ export function Composer({
  * One key for the five moods, for a narrow screen. It shows the mood in use
  * and opens a menu of the moods and No mood. A second choice of the mood in
  * use clears it, the same as the mood keys.
+ *
+ * The panel opens a sheet of keys instead of a menu: a menu closes when a
+ * dwell moves away from it.
  */
 function MoodMenu({
   mood,
@@ -323,25 +329,64 @@ function MoodMenu({
   keys: boolean;
 }) {
   const current = MOODS.find((one) => one.key === mood);
+  const panel = usePanel();
+  const [open, setOpen] = useState(false);
+
+  const trigger = (
+    <button
+      type="button"
+      aria-label={`Mood menu: ${current?.label ?? "no mood"}`}
+      aria-haspopup={panel ? "dialog" : "menu"}
+      onClick={panel ? () => setOpen(true) : undefined}
+      className={cn(
+        "focus-attention bg-muted text-foreground inline-flex min-h-reach items-center gap-1.5 rounded-control px-3 text-sm font-medium transition-colors",
+        current && "ring-primary/60 bg-accent ring-2 ring-inset",
+      )}
+    >
+      <span aria-hidden className="text-lg leading-none">
+        {current?.emoji ?? "🙂"}
+      </span>
+      {current?.label ?? "Mood"}
+      <ChevronDown className="size-4" aria-hidden />
+    </button>
+  );
+
+  if (panel) {
+    return (
+      <>
+        {trigger}
+        <PanelSheet open={open} onClose={() => setOpen(false)} title="Mood">
+          <PickList
+            rows={[
+              ...MOODS.map((one) => ({
+                id: one.key,
+                name: `${one.emoji} ${one.label}`,
+                note: keys ? moodKeyLabel(one.key) : undefined,
+              })),
+              {
+                id: "",
+                name: "No mood",
+                note: keys ? moodKeyLabel(null) : undefined,
+              },
+            ]}
+            value={mood ?? ""}
+            onPick={(id) => {
+              const chosen = MOODS.find((one) => one.key === id)?.key ?? null;
+              onMood(chosen === mood ? null : chosen);
+              setOpen(false);
+            }}
+            label="Find a mood"
+            name="Mood"
+            columns={1}
+          />
+        </PanelSheet>
+      </>
+    );
+  }
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label={`Mood menu: ${current?.label ?? "no mood"}`}
-          className={cn(
-            "focus-attention bg-muted text-foreground inline-flex min-h-12 items-center gap-1.5 rounded-control px-3 text-sm font-medium transition-colors",
-            current && "ring-primary/60 bg-accent ring-2 ring-inset",
-          )}
-        >
-          <span aria-hidden className="text-lg leading-none">
-            {current?.emoji ?? "🙂"}
-          </span>
-          {current?.label ?? "Mood"}
-          <ChevronDown className="size-4" aria-hidden />
-        </button>
-      </DropdownMenuTrigger>
+      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="w-56 rounded-surface p-1.5">
         <DropdownMenuRadioGroup value={mood ?? ""}>
           {MOODS.map((one) => (
@@ -382,9 +427,12 @@ function MoodMenu({
 function MoodKeys({
   mood,
   onMood,
+  keys = false,
 }: {
   mood: MoodKey | null;
   onMood: (mood: MoodKey | null) => void;
+  /** Names Control and a digit as the shortcut of each key. Only the panel binds them. */
+  keys?: boolean;
 }) {
   return (
     <div
@@ -400,12 +448,13 @@ function MoodKeys({
             type="button"
             aria-label={`Mood: ${one.label}`}
             aria-pressed={on}
-            title={one.label}
+            aria-keyshortcuts={keys ? `Control+${MOODS.indexOf(one) + 1}` : undefined}
+            title={keys ? `${one.label} (${moodKeyLabel(one.key)})` : one.label}
             onClick={() => onMood(on ? null : one.key)}
             // The mood in use shows its name, so the choice is not an
             // emoji alone.
             className={cn(
-              "focus-attention inline-flex min-h-12 min-w-12 items-center justify-center gap-1.5 rounded-full border border-transparent leading-none transition-colors",
+              "focus-attention inline-flex min-h-reach min-w-reach items-center justify-center gap-1.5 rounded-full border border-transparent leading-none transition-colors",
               on
                 ? "border-primary bg-primary/15 pr-3 pl-2 text-sm font-semibold"
                 : "hover:bg-background hover:border-border",

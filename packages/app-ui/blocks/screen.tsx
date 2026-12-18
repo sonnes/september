@@ -67,7 +67,7 @@ export function SkipLink() {
         event.preventDefault();
         document.getElementById(MAIN_ID)?.focus();
       }}
-      className="focus-attention bg-background text-foreground sr-only z-50 rounded-control px-4 text-sm font-medium focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:inline-flex focus:min-h-12 focus:items-center"
+      className="focus-attention bg-background text-foreground sr-only z-50 rounded-control px-4 text-sm font-medium focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:inline-flex focus:min-h-reach focus:items-center"
     >
       Skip to main content
     </a>
@@ -131,7 +131,8 @@ export function useRouteFocus(
 }
 
 /**
- * The 64px header of a screen. It carries the sidebar toggle.
+ * The header of a screen, 64px or the height of its keys. It carries the
+ * sidebar toggle.
  *
  * A screen with no `h1` of its own gives `heading`. The header then holds an
  * `h1` that only a screen reader reads. The panel has no sidebar, and its own
@@ -148,7 +149,7 @@ export function ScreenHeader({
   const actions = useContext(HeaderActionsSlot);
   if (useChrome() === "panel") return title;
   return (
-    <header data-scan-group className="flex h-16 shrink-0 items-center gap-2 border-b px-4">
+    <header data-scan-group className="flex min-h-16 shrink-0 items-center gap-2 border-b px-4 py-1.5">
       {title}
       <SidebarTrigger className="-ml-1" />
       <Separator

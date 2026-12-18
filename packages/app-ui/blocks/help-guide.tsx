@@ -135,7 +135,7 @@ function GuideSteps({ steps, media }: { steps: string[]; media: HelpMedia[] }) {
         (item) => item.type === "screenshot" && item.src && !item.afterStep,
       ) ? (
         <details className="rounded-surface border p-4">
-          <summary className="focus-attention min-h-12 cursor-pointer rounded-md py-3 text-sm font-medium">
+          <summary className="focus-attention min-h-reach cursor-pointer rounded-control py-3 text-sm font-medium">
             Screen overview
           </summary>
           <GuideMedia
@@ -173,7 +173,6 @@ function Screenshot({ medium }: { medium: HelpScreenshot }) {
             ref={trigger}
             type="button"
             variant="outline"
-            className="min-h-11"
             aria-label={`Enlarge screenshot: ${caption}`}
           >
             Enlarge screenshot
@@ -195,7 +194,7 @@ function Screenshot({ medium }: { medium: HelpScreenshot }) {
               <Button
                 type="button"
                 variant="outline"
-                className="min-h-11 min-w-11 shrink-0"
+                className="shrink-0"
               >
                 Close
               </Button>
@@ -253,7 +252,7 @@ function GuideMedia({ media }: { media: HelpMedia[] }) {
               <track kind="captions" src={medium.captionsSrc} default />
             </video>
             <details className="rounded-control border p-4 text-sm">
-              <summary className="focus-attention min-h-12 cursor-pointer rounded-md py-3 font-medium">
+              <summary className="focus-attention min-h-reach cursor-pointer rounded-control py-3 font-medium">
                 Transcript
               </summary>
               <p className="text-muted-foreground leading-relaxed">

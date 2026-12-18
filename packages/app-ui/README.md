@@ -193,6 +193,9 @@ menu is open, a second pause key shows at its end.
 The How you choose step and Settings, Access ask the same questions. A new
 input method applies only on Continue in setup, and only on its Use key in
 Settings.
+When Eyes is chosen on a platform with the `eyeTracker` capability, the form
+links to the camera preview at `/eyetracker`. A short group of choices wraps,
+so the keys of Eyes fit a panel of 400 points.
 
 ## Setup
 
@@ -247,6 +250,9 @@ New space makes the space on the press and opens it. It opens Agent when a
 writing service is set, and Talk when none is. The space list and the dock
 behave the same.
 
+When the space tabs do not fit the dock, its Switch space key opens the space
+switcher of the panel in a sheet, with its search field.
+
 A space that has no description yet sets itself up in its Agent. The empty
 transcript asks what the space is for. The first message becomes the
 description, and the setup turn then names the space and writes its phrases.
@@ -281,7 +287,9 @@ as chips. See `docs/concepts/audio-tags.md`.
 
 The sound output key opens the outputs of September audio. It does not change
 the sound output of the whole device. A green dot shows that the September
-Microphone is on.
+Microphone is on, and the key then describes where to allow it in System
+Settings. The panel opens the outputs and the mood menu as a sheet of keys,
+because a menu closes when a dwell moves away. The web app opens a menu.
 
 ## Suggestions
 
@@ -377,6 +385,7 @@ The panel has three width tiers:
 | Wide    | 900pt and more  | The right rail             |
 
 In the compact tier, the More sheet holds Clear, and the composer does not.
+In the regular tier, the header has a Phrases key.
 
 The panel keys:
 
@@ -389,7 +398,7 @@ The panel keys:
 | ⌘⇧O            | Sound output                   |
 | ⌘⌫             | Clear the draft                |
 | ⌘?             | Help                           |
-| Control-0 to 5 | The moods, in the compact tier |
+| Control-0 to 5 | The moods                      |
 | Escape         | Stop, close, or hide           |
 
 Escape first closes what opened last. After that, it stops the voice. If the
@@ -401,8 +410,10 @@ The panel keeps the rail state in the `panel` setting. In the other tiers,
 they open a sheet.
 
 The space switcher has a search field, the spaces by last use, All spaces, and
-New space. While its search is empty, the digits 1 to 9 open a row. Each row of
-the More sheet is a 48pt key. A row with a shortcut shows its keys and has
+New space. The digits 1 to 9 open a row. In the search field a digit is a
+letter of the search, so there ⌘ and the digit open the row. Each row of the
+More sheet is a key of the reach target. A row that does nothing now, such as
+Clear the draft with no draft, is `aria-disabled` and keeps the focus. A row with a shortcut shows its keys and has
 `aria-keyshortcuts`.
 
 ## Settings

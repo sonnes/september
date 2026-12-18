@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
 import { Check } from "lucide-react";
+import { platform } from "@platform/adapter";
 import { cn } from "@september/ui";
+import { Button } from "@september/ui/components/button";
 import { KEY_SIZE } from "@september/app-ui/blocks/access";
 import { moveChoice } from "@september/app-ui/blocks/pick-list";
 import { type AccessProfile, INPUT_METHODS, type Reach, reachFor, reachSummary, steppedTime, TIME_MAX_MS, TIME_MIN_MS } from "@september/core/rules/access";
@@ -37,9 +40,10 @@ function Choices<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
+      // A short group wraps, so the keys of Eyes fit a 400-point panel.
       className={cn(
-        "grid gap-[var(--reach-gap,0.5rem)]",
-        wide ? "grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]" : "grid-flow-col justify-start",
+        "gap-[var(--reach-gap,0.5rem)]",
+        wide ? "grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]" : "flex flex-wrap items-stretch",
       )}
     >
       {options.map((option) => {
@@ -93,7 +97,7 @@ function TimeStepper({
 }) {
   const key = cn(
     "border-input bg-card text-foreground focus-attention key-disabled grid place-items-center rounded-full border-2 text-2xl font-bold",
-    "size-reach",
+    "size-reach min-w-reach shrink-0",
   );
   const shorter = steppedTime(value, -1);
   const longer = steppedTime(value, 1);
@@ -101,7 +105,7 @@ function TimeStepper({
   const atLongest = longer > TIME_MAX_MS;
 
   return (
-    <div className="flex items-center gap-[var(--reach-gap,0.75rem)]">
+    <div className="flex flex-wrap items-center gap-[var(--reach-gap,0.75rem)]">
       <span className="min-w-32 text-base font-semibold">{label}</span>
       <button
         type="button"
@@ -194,6 +198,18 @@ export function AccessForm({
           wide
         />
         {confirm}
+        {value.input === "eyes" && platform.capabilities.eyeTracker ? (
+          <div className="flex flex-col items-start gap-2">
+            <p className="text-muted-foreground text-sm">
+              Eyes works with an eye tracker that moves the pointer of the
+              Mac. The camera preview is a test of eye tracking with the
+              camera of this Mac.
+            </p>
+            <Button asChild variant="outline">
+              <Link to="/eyetracker">Test camera preview</Link>
+            </Button>
+          </div>
+        ) : null}
         {reach.dwellMs !== null ? (
           <TimeStepper
             label="Dwell time"
@@ -284,7 +300,7 @@ export function AccessForm({
 function AccessGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-lg font-bold">{title}</h2>
+      <h2 className="text-title font-semibold">{title}</h2>
       {children}
     </section>
   );

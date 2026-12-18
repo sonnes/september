@@ -34,8 +34,7 @@ import { PHRASE_TEXT_LIMIT, type SavedPhrase } from "@september/core/rules/recor
  * messages. The layout is the layout of the web app: one line for one phrase,
  * the kept rows first, and a form above them both.
  *
- * The targets are 44px, where the web app uses 36px. DESIGN.md asks for 44,
- * and a user of September points with less accuracy than a user of a browser.
+ * Every key takes the reach target of the access profile, never under 48px.
  */
 export function Phrases({
   spaceId,
@@ -144,20 +143,20 @@ export function Phrases({
             variant="secondary"
             aria-label="Add phrase"
             className="shrink-0"
-            disabled={!draft.trim() || Boolean(problem)}
+            aria-disabled={!draft.trim() || Boolean(problem) || undefined}
           >
             <Plus aria-hidden />
           </Button>
         </div>
         {problem ? (
-          <p id={`${codeId}-problem`} className="text-destructive text-xs">
+          <p id={`${codeId}-problem`} className="text-destructive-text text-xs">
             {problem}
           </p>
         ) : null}
       </form>
 
       {putPhrase.isError || deletePhrase.isError ? (
-        <p role="alert" className="text-destructive text-xs">
+        <p role="alert" className="text-destructive-text text-xs">
           September did not keep the change to the phrase. Try again.
         </p>
       ) : null}
@@ -219,7 +218,7 @@ export function Phrases({
                 </RowButton>
                 <RowButton
                   label={`Do not offer ${idea.text} again`}
-                  className="hover:text-destructive"
+                  className="hover:text-destructive-text"
                   onClick={() => dismiss(idea.text)}
                 >
                   <X className="size-4" aria-hidden />
@@ -287,7 +286,7 @@ function CodeBadge({ code, muted }: { code: string; muted?: boolean }) {
         "inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-xs font-semibold",
         muted
           ? "border-border bg-muted text-muted-foreground"
-          : "border-primary/30 bg-primary/10 text-brand",
+          : "border-primary/30 bg-primary/10 text-brand dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-200",
       )}
     >
       {code}
@@ -295,7 +294,7 @@ function CodeBadge({ code, muted }: { code: string; muted?: boolean }) {
   );
 }
 
-/** One control of a row. Every one holds the 44px target of DESIGN.md. */
+/** One control of a row. Every one holds the reach target of the profile. */
 function RowButton({
   label,
   className,
@@ -313,7 +312,7 @@ function RowButton({
       aria-label={label}
       onClick={onClick}
       className={cn(
-        "focus-attention text-muted-foreground hover:text-foreground rounded-control flex size-12 shrink-0 items-center justify-center transition-colors",
+        "focus-attention text-muted-foreground hover:text-foreground rounded-control flex size-reach shrink-0 items-center justify-center transition-colors",
         className,
       )}
     >
@@ -338,12 +337,12 @@ function PhraseRow({
   const [editing, setEditing] = useState(false);
 
   return (
-    <li className="bg-card rounded-control flex items-center gap-1 border">
+    <li className="bg-card rounded-control flex flex-wrap items-center gap-1 border">
       <button
         type="button"
         title={row.text}
         onClick={() => onInsert(row.text)}
-        className="focus-attention rounded-control flex min-h-12 min-w-0 flex-1 items-center truncate px-3 py-2 text-left text-sm"
+        className="focus-attention rounded-control flex min-h-reach min-w-0 flex-1 items-center truncate px-3 py-2 text-left text-sm"
       >
         <span className="truncate">
           <TaggedText text={row.text} />
@@ -373,7 +372,7 @@ function PhraseRow({
               : "September can replace this code. Keep the phrase to hold it."
           }
           onClick={() => setEditing(true)}
-          className="focus-attention grid min-h-12 min-w-12 shrink-0 place-items-center rounded-md"
+          className="focus-attention grid min-h-reach min-w-reach shrink-0 place-items-center rounded-control"
         >
           <CodeBadge code={row.code} muted={!row.pinned} />
         </button>
@@ -396,7 +395,7 @@ function PhraseRow({
 
       <RowButton
         label={`Remove ${row.text}`}
-        className="hover:text-destructive"
+        className="hover:text-destructive-text"
         onClick={onRemove}
       >
         <X className="size-4" aria-hidden />
@@ -421,6 +420,7 @@ function CodeField({
   onDone: () => void;
 }) {
   const [value, setValue] = useState(row.code ?? "");
+  const problemId = useId();
   useEscape(onDone);
 
   const checked = value.trim()
@@ -447,15 +447,16 @@ function CodeField({
   };
 
   return (
+    <>
     <Input
       autoFocus
       value={value}
       aria-label={`Code for ${row.text}`}
       aria-invalid={Boolean(problem)}
-      title={problem ?? undefined}
+      aria-describedby={problem ? problemId : undefined}
       maxLength={CODE_MAX_LENGTH}
       className={cn(
-        "w-20 shrink-0 px-2 font-mono text-sm",
+        "w-20 shrink-0 px-2 font-mono text-base",
         problem && "border-destructive",
       )}
       onChange={(event) => setValue(event.target.value)}
@@ -467,6 +468,17 @@ function CodeField({
         }
       }}
     />
+    {/* The reason takes the last line of the row, under the keys. */}
+    {problem ? (
+      <p
+        id={problemId}
+        role="alert"
+        className="text-destructive-text order-last basis-full px-3 pb-2 text-xs"
+      >
+        {problem}
+      </p>
+    ) : null}
+    </>
   );
 }
 

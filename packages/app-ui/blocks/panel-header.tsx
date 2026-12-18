@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   Ellipsis,
   LayoutList,
+  MessageSquareQuote,
   Plus,
   Search,
 } from "lucide-react";
@@ -85,7 +86,7 @@ export function PanelHeader({
       data-tauri-drag-region
       data-scan-group
       data-housing
-      className="@container/header bg-sidebar text-sidebar-foreground flex h-16 shrink-0 items-center gap-2 pr-2.5 pl-21"
+      className="@container/header bg-sidebar text-sidebar-foreground flex min-h-16 shrink-0 items-center gap-2 py-1.5 pr-2.5 pl-21"
     >
       {page ? (
         <>
@@ -93,7 +94,7 @@ export function PanelHeader({
             type="button"
             onClick={page.onBack}
             className={cn(
-              "bg-sidebar-primary flex h-11 shrink-0 items-center gap-1 rounded-control pr-3 pl-2 text-sm font-semibold",
+              "bg-sidebar-primary flex min-h-reach shrink-0 items-center gap-1 rounded-control pr-3 pl-2 text-sm font-semibold",
               ring,
             )}
           >
@@ -115,8 +116,8 @@ export function PanelHeader({
             aria-haspopup="dialog"
             onClick={() => onSheet("spaces")}
             className={cn(
-              "bg-sidebar-primary flex h-12 max-w-56 min-w-12 shrink-0 items-center gap-2 rounded-control pr-3 pl-2.5 text-sm font-semibold whitespace-nowrap @min-[23rem]/header:shrink",
-              "@max-[23rem]/header:w-12 @max-[23rem]/header:justify-center @max-[23rem]/header:px-0",
+              "bg-sidebar-primary flex min-h-reach max-w-56 min-w-reach shrink-0 items-center gap-2 rounded-control pr-3 pl-2.5 text-sm font-semibold whitespace-nowrap @min-[23rem]/header:shrink",
+              "@max-[23rem]/header:w-reach @max-[23rem]/header:justify-center @max-[23rem]/header:px-0",
               ring,
             )}
           >
@@ -136,7 +137,7 @@ export function PanelHeader({
             // navigation, and the open mode is the current page.
             <nav
               aria-label="Space mode"
-              className="bg-sidebar-primary flex h-12 min-w-40 flex-1 rounded-control"
+              className="bg-sidebar-primary flex min-h-reach min-w-40 flex-1 rounded-control"
             >
               {shown.map(({ key, label }) => (
                 <button
@@ -144,16 +145,16 @@ export function PanelHeader({
                   type="button"
                   aria-current={key === mode ? "page" : undefined}
                   onClick={() => navigate(spaceParams(space, key))}
-                  // The whole 48-point height takes the press. The pill inside
-                  // is inset, as the mock draws it.
+                  // The whole height of the key takes the press. The pill
+                  // inside is inset, as the mock draws it.
                   className={cn(
-                    "group h-12 min-w-0 flex-1 rounded-control p-1 text-sm font-medium",
+                    "group min-h-reach min-w-0 flex-1 rounded-control p-1 text-sm font-medium",
                     ring,
                   )}
                 >
                   <span
                     className={cn(
-                      "grid h-full place-items-center rounded-[9px] px-2 transition-colors @max-[23rem]/header:px-1",
+                      "grid h-full place-items-center rounded-[calc(var(--radius-control)-0.25rem)] px-2 transition-colors @max-[23rem]/header:px-1",
                       key === mode
                         ? "bg-sidebar-foreground text-sidebar-primary font-semibold shadow-sm"
                         : "group-hover:bg-sidebar-border/40",
@@ -170,18 +171,34 @@ export function PanelHeader({
         </>
       )}
 
+      {/* In the regular tier, saved phrases are one press away. The wide
+          tier shows them in the rail, and a compact panel has no room. */}
+      {space && !page && panel?.tier === "regular" ? (
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-keyshortcuts={ariaShortcut(KEYMAP.phrases)}
+          onClick={() => onSheet("phrases")}
+          className={cn(
+            "hover:bg-sidebar-primary flex min-h-reach shrink-0 items-center gap-1.5 rounded-control px-3 text-sm font-semibold transition-colors",
+            ring,
+          )}
+        >
+          <MessageSquareQuote className="size-4 shrink-0" aria-hidden />
+          Phrases
+        </button>
+      ) : null}
+
       {/* A narrow panel has no room for the pause key here. The shell puts
           it under the header instead. */}
-      {panel?.tier === "compact" ? null : (
-        <ScanPauseKey className="min-h-12 min-w-12" />
-      )}
+      {panel?.tier === "compact" ? null : <ScanPauseKey />}
       <button
         type="button"
         aria-label="More"
         aria-haspopup="dialog"
         onClick={() => onSheet("more")}
         className={cn(
-          "hover:bg-sidebar-primary grid size-12 shrink-0 place-items-center rounded-control transition-colors",
+          "hover:bg-sidebar-primary grid size-reach shrink-0 place-items-center rounded-control transition-colors",
           ring,
         )}
       >
@@ -194,7 +211,7 @@ export function PanelHeader({
 /**
  * The rows of the More sheet: the space, the composer, and the pages of the
  * app. The sheet reads the composer as it opens, so it lists only what works
- * now. Each row is a 48-point key.
+ * now. Each row is a key of the reach target.
  */
 function MoreRows({
   space,
@@ -300,14 +317,18 @@ function MoreRow({
   children: ReactNode;
 }) {
   return (
+    // A row that does nothing now keeps the focus, so a switch user keeps
+    // their place in the scan.
     <button
       type="button"
-      disabled={disabled}
+      aria-disabled={disabled || undefined}
       aria-keyshortcuts={binding && ariaShortcut(binding)}
-      onClick={onSelect}
+      onClick={() => {
+        if (!disabled) onSelect();
+      }}
       className={cn(
-        "focus-attention-inset key-disabled hover:bg-muted flex min-h-12 w-full items-center gap-3 rounded-control px-3 text-left text-base font-medium transition-colors",
-        destructive && "text-destructive",
+        "focus-attention-inset key-disabled hover:bg-muted flex min-h-reach w-full items-center gap-3 rounded-control px-3 text-left text-base font-medium transition-colors",
+        destructive && "text-destructive-text",
       )}
     >
       <span className="flex-1">{children}</span>
@@ -328,8 +349,8 @@ function Initial({ title, list }: { title?: string; list?: boolean }) {
       className={cn(
         "grid shrink-0 place-items-center font-bold",
         list
-          ? "bg-accent text-accent-foreground size-8 rounded-[10px] text-sm"
-          : "bg-sidebar-foreground text-sidebar-primary size-6 rounded-lg text-xs",
+          ? "bg-accent text-accent-foreground size-8 rounded-control text-sm"
+          : "bg-sidebar-foreground text-sidebar-primary size-6 rounded-control text-xs",
       )}
     >
       {(title ?? "").trim().charAt(0).toUpperCase() || "?"}
@@ -422,7 +443,7 @@ export function PanelSheets({
             onClose={close}
             title="Rename space"
           >
-            <SpaceTitle space={space} mode={mode} />
+            <SpaceTitle space={space} mode={mode} labelled />
           </PanelSheet>
 
           <DeleteSpaceDialog
@@ -436,7 +457,7 @@ export function PanelSheets({
   );
 }
 
-function PanelSheet({
+export function PanelSheet({
   open,
   onClose,
   onClosed,
@@ -470,9 +491,11 @@ function PanelSheet({
 
 /**
  * The spaces, the most recent first, with a search field, All spaces, and New
- * space. While it is open, the digits 1 to 9 open the space in that row.
+ * space. While it is open, the digits 1 to 9 open the space in that row. In
+ * the search field a digit is a letter of the search, so there Command or
+ * Control and the digit open the row.
  */
-function SpaceSwitcher({
+export function SpaceSwitcher({
   spaces,
   current,
   onOpen,
@@ -499,9 +522,10 @@ function SpaceSwitcher({
     <div
       className="flex flex-col gap-2"
       onKeyDown={(event) => {
-        // A digit types into a search that has words. Otherwise it opens a row.
-        if (search || event.metaKey || event.ctrlKey || event.altKey) return;
-        if (!/^[1-9]$/.test(event.key)) return;
+        if (event.altKey || !/^[1-9]$/.test(event.key)) return;
+        const typing = event.target instanceof HTMLInputElement;
+        const modified = event.metaKey || event.ctrlKey;
+        if (typing ? !modified : modified) return;
         const chosen = shown[Number(event.key) - 1];
         if (!chosen) return;
         event.preventDefault();
@@ -536,7 +560,7 @@ function SpaceSwitcher({
               aria-current={space.id === current?.id ? "true" : undefined}
               onClick={() => onOpen(space)}
               className={cn(
-                "focus-attention-inset hover:bg-muted flex min-h-13 w-full items-center gap-3 rounded-control px-2 text-left",
+                "focus-attention-inset hover:bg-muted flex min-h-[max(3.25rem,var(--reach-target))] w-full items-center gap-3 rounded-control px-2 text-left",
                 space.id === current?.id && "bg-accent/60",
               )}
             >
@@ -570,11 +594,11 @@ function SpaceSwitcher({
       <button
         type="button"
         onClick={onAllSpaces}
-        className="focus-attention-inset hover:bg-muted flex min-h-13 items-center gap-3 rounded-control px-2 text-base font-semibold"
+        className="focus-attention-inset hover:bg-muted flex min-h-[max(3.25rem,var(--reach-target))] items-center gap-3 rounded-control px-2 text-base font-semibold"
       >
         <span
           aria-hidden
-          className="bg-accent text-accent-foreground grid size-8 place-items-center rounded-[10px]"
+          className="bg-accent text-accent-foreground grid size-8 place-items-center rounded-control"
         >
           <LayoutList className="size-4" />
         </span>
@@ -589,18 +613,18 @@ function SpaceSwitcher({
           void newSpace.create().then((made) => made && onCreated())
         }
         aria-disabled={newSpace.pending}
-        className="text-brand focus-attention-inset hover:bg-muted flex min-h-13 items-center gap-3 rounded-control px-2 text-base font-semibold aria-disabled:opacity-50"
+        className="text-brand focus-attention-inset hover:bg-muted flex min-h-[max(3.25rem,var(--reach-target))] items-center gap-3 rounded-control px-2 text-base font-semibold aria-disabled:opacity-50"
       >
         <span
           aria-hidden
-          className="bg-primary text-primary-foreground grid size-8 place-items-center rounded-[10px]"
+          className="bg-primary text-primary-foreground grid size-8 place-items-center rounded-control"
         >
           <Plus className="size-4" />
         </span>
         New space
       </button>
       {newSpace.error ? (
-        <p role="alert" className="text-destructive px-2 text-sm">
+        <p role="alert" className="text-destructive-text px-2 text-sm">
           {newSpace.error.message}
         </p>
       ) : null}

@@ -24,9 +24,13 @@ export function DeleteSpaceDialog({
   onDeleted?: () => void;
 }) {
   const deleteSpace = useDeleteSpace();
+  const pending = deleteSpace.isPending;
 
   return (
-    <AlertDialog open={Boolean(space)} onOpenChange={(open) => !open && onClose()}>
+    <AlertDialog
+      open={Boolean(space)}
+      onOpenChange={(open) => !open && !pending && onClose()}
+    >
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {space?.title}?</AlertDialogTitle>
@@ -36,22 +40,29 @@ export function DeleteSpaceDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         {deleteSpace.error ? (
-          <p role="alert" className="text-destructive text-sm">
+          <p role="alert" className="text-destructive-text text-sm">
             {deleteSpace.error.message}
           </p>
         ) : null}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={deleteSpace.isPending}>
+          {/* While the space is deleted, both keys keep the focus and do
+              nothing, so a switch user keeps their place. */}
+          <AlertDialogCancel
+            aria-disabled={pending || undefined}
+            onClick={(event) => {
+              if (pending) event.preventDefault();
+            }}
+          >
             Keep it
           </AlertDialogCancel>
           <AlertDialogAction
             // The button that erases the messages must not look like the
             // button that keeps them.
             variant="destructive"
-            disabled={deleteSpace.isPending}
+            aria-disabled={pending || undefined}
             onClick={(event) => {
               event.preventDefault();
-              if (space)
+              if (space && !pending)
                 deleteSpace.mutate(space.id, {
                   onSuccess: () => {
                     onDeleted?.();
@@ -60,7 +71,7 @@ export function DeleteSpaceDialog({
                 });
             }}
           >
-            {deleteSpace.isPending ? "Deleting…" : "Delete space"}
+            {pending ? "Deleting…" : "Delete space"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

@@ -34,7 +34,7 @@ export function SettingsLayout() {
                   to={item.path}
                   activeOptions={{ exact: true }}
                   aria-current={active ? "page" : undefined}
-                  className={`focus-attention flex min-h-12 shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 transition-colors md:items-start ${
+                  className={`focus-attention flex min-h-reach shrink-0 items-center gap-3 rounded-control px-3 py-2.5 transition-colors md:items-start ${
                     active ? "bg-muted shadow-[inset_3px_0_0_var(--brand)]" : "hover:bg-muted/60"
                   }`}
                 >

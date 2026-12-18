@@ -20,8 +20,9 @@ import { cn } from "../lib/utils";
 
 const SIDEBAR_WIDTH = '16rem';
 const SIDEBAR_WIDTH_MOBILE = '18rem';
-// The icon rail holds a 48px key with room for its inset focus ring.
-const SIDEBAR_WIDTH_ICON = '3.25rem';
+// The icon rail holds a key of the reach target with room for its inset
+// focus ring, so a key of Switch or Eyes fits it.
+const SIDEBAR_WIDTH_ICON = 'max(3.25rem, calc(var(--reach-target, 3rem) + 0.25rem))';
 
 type SidebarContextProps = {
   state: 'expanded' | 'collapsed';
@@ -366,7 +367,7 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<'li'>) {
 const sidebarMenuButtonVariants = cva(
   // The current row has a bar at its start edge, so the state is not a fill
   // alone. Focus is inset, because the sidebar content clips a ring outside.
-  'peer/menu-button focus-attention-inset relative flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm outline-hidden transition-[width,height,padding] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:bg-sidebar-accent data-[active=true]:font-medium data-[active=true]:text-sidebar-accent-foreground data-[active=true]:before:absolute data-[active=true]:before:inset-y-2.5 data-[active=true]:before:left-0.5 data-[active=true]:before:w-1 data-[active=true]:before:rounded-full data-[active=true]:before:bg-sidebar-foreground data-[state=open]:hover:bg-sidebar-accent data-[state=open]:hover:text-sidebar-accent-foreground group-data-[collapsible=icon]:size-12! group-data-[collapsible=icon]:p-4! [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0',
+  'peer/menu-button focus-attention-inset relative flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm outline-hidden transition-[width,height,padding] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:bg-sidebar-accent data-[active=true]:font-medium data-[active=true]:text-sidebar-accent-foreground data-[active=true]:before:absolute data-[active=true]:before:inset-y-2.5 data-[active=true]:before:left-0.5 data-[active=true]:before:w-1 data-[active=true]:before:rounded-full data-[active=true]:before:bg-sidebar-foreground data-[state=open]:hover:bg-sidebar-accent data-[state=open]:hover:text-sidebar-accent-foreground group-data-[collapsible=icon]:size-reach! group-data-[collapsible=icon]:p-4! [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0',
   {
     variants: {
       variant: {
@@ -376,9 +377,9 @@ const sidebarMenuButtonVariants = cva(
       },
       // Every size keeps a 48px row. The sizes differ only in the text.
       size: {
-        default: 'h-12 text-sm',
-        sm: 'h-12 text-xs',
-        lg: 'h-12 text-sm',
+        default: 'min-h-reach text-sm',
+        sm: 'min-h-reach text-xs',
+        lg: 'min-h-reach text-sm',
       },
     },
     defaultVariants: {

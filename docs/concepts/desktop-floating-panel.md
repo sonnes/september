@@ -68,7 +68,8 @@ Help, and Settings. The space sheet is named Voice controls, so that it is
 different from the Voice page. Command-? opens `/help`.
 
 The space switcher sheet lists the spaces by last use, All spaces, and New
-space. All spaces opens `/spaces`. With no spaces, a space-mode path shows
+space. A digit opens its row, or Command and the digit from the search field,
+where a bare digit is part of the search. All spaces opens `/spaces`. With no spaces, a space-mode path shows
 `No spaces yet` and New space.
 
 The shared package cannot hide a window, so the desktop bootstrap gives
@@ -112,9 +113,11 @@ tiers:
 
 | Tier    | Width                | Layout                                                                                                                                  |
 | ------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Compact | Less than 560 points | One mood menu key replaces the five mood keys, and Control-1 to Control-5 set the mood. Clear moves into the More sheet. Phrases and Voice controls open as sheets. |
-| Regular | 560 to 899 points    | The composer and the history of the web app. Phrases and Voice controls open as sheets below the header.                               |
+| Compact | Less than 560 points | One mood menu key replaces the five mood keys and opens a sheet of moods. Clear moves into the More sheet. Phrases and Voice controls open as sheets. |
+| Regular | 560 to 899 points    | The composer and the history of the web app. The header has a Phrases key. Phrases and Voice controls open as sheets below the header. |
 | Wide    | 900 points and more  | The full screens of the web app. Phrases and Voice open in the right rail.                                                             |
+
+In every tier, Control-1 to Control-5 set the mood, and Control-0 clears it.
 
 `tierFor` in `packages/core/rules/panel.ts` holds the thresholds. `PanelShell`
 measures the width of the whole panel, not of the screen body, so the rail

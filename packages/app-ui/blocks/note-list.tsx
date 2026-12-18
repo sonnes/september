@@ -52,7 +52,7 @@ export function NoteList({
 
   const row = (selected: boolean) =>
     cn(
-      "focus-attention flex min-h-14 w-full flex-col justify-center gap-0.5 rounded-control px-3 py-2 text-left transition-colors",
+      "focus-attention-inset flex min-h-[max(3.5rem,var(--reach-target))] w-full flex-col justify-center gap-0.5 rounded-control px-3 py-2 text-left transition-colors",
       selected ? "bg-primary/10 ring-brand ring-1" : "hover:bg-accent",
     );
 

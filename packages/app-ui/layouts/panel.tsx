@@ -123,10 +123,12 @@ function Panel({ onHide }: { onHide: () => void }) {
   // added again after each render.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // A sheet, such as the space switcher, has used the key already.
+      if (event.defaultPrevented) return;
       if (event.ctrlKey && !event.metaKey && !event.altKey) {
         const mood = moodForKey(event.key);
         const onMood = editor.current?.onMood;
-        if (tier !== "compact" || mood === undefined || !onMood) return;
+        if (mood === undefined || !onMood) return;
         event.preventDefault();
         onMood(mood);
         return;
@@ -184,7 +186,7 @@ function Panel({ onHide }: { onHide: () => void }) {
               data-housing
               className="bg-sidebar flex shrink-0 justify-end px-2.5 pb-2 empty:hidden"
             >
-              <ScanPauseKey className="min-h-12 min-w-12" />
+              <ScanPauseKey />
             </div>
           ) : null}
           <div className="flex min-h-0 flex-1">
@@ -233,13 +235,13 @@ function PanelEmpty() {
         size="lg"
         onClick={newSpace.create}
         aria-disabled={newSpace.pending}
-        className="h-11 rounded-full aria-disabled:opacity-50"
+        className="rounded-full"
       >
         <Plus aria-hidden />
         New space
       </Button>
       {newSpace.error ? (
-        <p role="alert" className="text-destructive text-sm">
+        <p role="alert" className="text-destructive-text text-sm">
           {newSpace.error.message}
         </p>
       ) : null}

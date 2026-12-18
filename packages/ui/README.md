@@ -34,6 +34,13 @@ owns the reach tokens: `--reach-target`, `--reach-gap`, `--reach-word`, and
 `--reach-scale`. Every text role grows with `--reach-scale`. No text role is
 smaller than 14px.
 
+`--destructive` is the red of a fill. `--destructive-text`, the
+`text-destructive-text` utility, is the red of words and lines: red-600 in
+light and red-400 in dark, so it passes 4.5:1 on the dark card.
+
+The icon rail of `Sidebar` is the reach target and 4px wide, 52px at the
+smallest, so the rail keys of Switch and Eyes fit it.
+
 `--spacing-reach` is `--reach-target`, 48px at the smallest. It gives the
 `min-h-reach`, `min-w-reach`, and `size-reach` utilities. `Button`, `Input`,
 the menu rows, and the close key of `Sheet` and `Dialog` use them.
