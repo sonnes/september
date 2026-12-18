@@ -30,6 +30,13 @@ describe('keyboard markup', () => {
   });
 });
 
+describe('legal markup', () => {
+  it('renders the words of each legal page without a browser', async () => {
+    expect(await renderPage('/privacy-policy')).toContain('Privacy Policy');
+    expect(await renderPage('/terms-of-service')).toContain('Terms of Service');
+  });
+});
+
 describe('publicPage', () => {
   it('gives the share card the screenshot of a page, and describes it in the alt text', () => {
     const { shareShot } = PUBLIC_PAGES['/keyboard'];

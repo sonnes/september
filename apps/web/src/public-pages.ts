@@ -1,13 +1,19 @@
 /**
  * The pages anyone can open without setup, and what a shared link says about
  * each one. The router draws them, and the build prerenders them.
+ *
+ * Each page loads its code when the router opens it, so an app route never
+ * downloads the landing demos or the legal text. The router loads that code
+ * before it draws, so the prerender still gets the whole page.
  */
-import type { RouteComponent } from '@tanstack/react-router';
+import { lazyRouteComponent, type RouteComponent } from '@tanstack/react-router';
 
 import { LANDING_TITLE, documentTitle } from '@september/core/rules/titles';
-import { HomePage } from '@/pages/home';
-import { KeyboardPage } from '@/pages/keyboard';
-import { PrivacyPolicy, TermsOfService } from '@/pages/legal';
+
+const HomePage = lazyRouteComponent(() => import('@/pages/home'), 'HomePage');
+const KeyboardPage = lazyRouteComponent(() => import('@/pages/keyboard'), 'KeyboardPage');
+const PrivacyPolicy = lazyRouteComponent(() => import('@/pages/legal'), 'PrivacyPolicy');
+const TermsOfService = lazyRouteComponent(() => import('@/pages/legal'), 'TermsOfService');
 
 export interface PublicPageEntry {
   heading: string;
