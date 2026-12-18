@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { createRouter, type RouterHistory } from '@tanstack/react-router';
 
 import { AppShell } from '@september/app-ui/layouts/app';
@@ -15,8 +16,8 @@ let reading: Promise<void> | null = null;
  * Reads the settings once. A public page does not call it, so the landing
  * page, the legal pages, and Help never open the database.
  */
-export function settingsReady(): Promise<void> {
-  reading ??= loadSettings().catch(reason => {
+export function settingsReady(queryClient?: QueryClient): Promise<void> {
+  reading ??= loadSettings(queryClient).catch(reason => {
     // The app still opens when this browser denies storage.
     console.error('September could not read its settings.', reason);
   });

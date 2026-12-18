@@ -477,8 +477,8 @@ export function PanelSheet({
         onCloseAutoFocus={onClosed}
         side="top"
         aria-describedby={undefined}
-        // Below the 64-point header, inset as a card.
-        className="rounded-surface inset-x-2 top-[4.5rem] max-h-[calc(100svh-5rem)] gap-3 overflow-y-auto border p-4"
+        // Below the header (which grows with --reach-target), inset as a card.
+        className="rounded-surface inset-x-2 top-[calc(max(4rem,var(--reach-target)+0.75rem)+0.5rem)] max-h-[calc(100svh-max(4rem,var(--reach-target)+0.75rem)-1rem)] gap-3 overflow-y-auto border p-4"
       >
         <SheetTitle className="text-title flex min-h-10 items-center pr-14">
           {title}

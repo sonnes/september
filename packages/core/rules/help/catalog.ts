@@ -128,12 +128,11 @@ export const HELP_GUIDES: HelpGuide[] = [
       "On Welcome, read the Terms & privacy summary and choose Get started.",
       "On How you choose, choose the way that you use September. Then choose Continue.",
       "On About you, enter your name, choose a speaking style, then choose Save and continue.",
-      "On Connect, keep No AI Assistance and System voice to start without a service account. You can connect an optional service later in Settings.",
-      "Choose Continue to review your setup.",
-      "On Finish, choose Start communicating.",
+      "On Connect, keep No AI Assistance and System voice to start without a service account. You can connect an optional service later in Settings or Voice.",
+      "Choose Start communicating to open Talk in your space.",
     ],
     expectedResult:
-      "Your setup is saved and September opens, ready for your first message. Spaces holds your conversations.",
+      "Your setup is saved and September opens Talk in your space, ready for your first message.",
     recovery:
       "If you need guidance before setup is complete, use the Help action on the setup screen.",
     media: [
@@ -740,7 +739,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       "Open Settings.",
       "Open AI Assistance.",
       "Choose an available writing service or No AI Assistance.",
-      "Turn Suggest as I type and Phrases on or off independently.",
+      "Turn AI sentence suggestions and Phrases on or off independently.",
       "Connect the service if September asks for a key.",
     ],
     expectedResult:
@@ -1162,7 +1161,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     steps: [
       "Type at least one letter in the composer.",
       "Check that the suggestions area is visible above it.",
-      "For AI suggestions, turn on Suggest as I type in Settings under AI Assistance.",
+      "For AI suggestions, turn on AI sentence suggestions in Settings under AI Assistance.",
       "Finish a word with a space or punctuation.",
       "Open About this space and add a short description if it is empty.",
       "Return to Talk and type the beginning again.",

@@ -78,7 +78,7 @@ Read aloud uses the same voice settings as Talk. It reads the selected words whe
 
 The desktop app can copy each note into the folder of the Write documents of
 September Keyboard, `~/Documents/September`. The key is Copy notes to
-September Keyboard, in Settings > Panel. One press copies every note of every
+September Keyboard, in Settings > Data. One press copies every note of every
 space. The notes stay in the desktop app.
 
 Each note becomes one `.md` file with the Markdown of the note. The Write desk

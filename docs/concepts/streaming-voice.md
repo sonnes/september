@@ -1,15 +1,17 @@
 ---
 title: Streaming voice
-description: The ElevenLabs voice plays an MP3 file from HTTP on the Mac, and streams its samples in the browser. The Dialogue voice plays while ElevenLabs makes the rest of the sentence, through the Text to Dialogue stream or socket.
+description: Both the ElevenLabs voice and the Dialogue voice stream 24 kHz PCM samples in the browser and on the Mac so the first sound plays before ElevenLabs finishes the sentence.
 package: core, desktop, web
 ---
 
 # Streaming voice
 
-Speak in both apps sends an ElevenLabs sentence to the HTTP text-to-speech
-endpoint. The endpoint returns one MP3 file, and the app plays the file. The
-Dialogue voice streams its sound. The first sound plays before ElevenLabs
-finishes the sentence. See [the Dialogue voice](#the-dialogue-voice).
+Speak in both apps streams ElevenLabs audio so the first sound plays before
+ElevenLabs finishes generating the sentence. Standard ElevenLabs voices stream
+raw 24 kHz PCM samples from the HTTP text-to-speech stream endpoint, and the
+Dialogue voice streams through the Text to Dialogue stream or socket. Exports
+request an MP3 file from the non-streaming text-to-speech endpoint. See
+[the Dialogue voice](#the-dialogue-voice).
 
 ## One Voice Request
 
@@ -23,37 +25,28 @@ the same values to the `speech_stream` command, and Rust plays the sound.
 
 ## The ElevenLabs voice
 
-Both apps send one request for each sentence:
+Both apps stream live speech samples so the first sound plays before the
+sentence is complete:
 
 ```
-POST /v1/text-to-speech/{voiceId}
+POST /v1/text-to-speech/{voiceId}/stream?output_format=pcm_24000
 xi-api-key: <key>
 
 { "text": "<sentence>", "model_id": "<modelId>",
   "voice_settings": { "stability": ..., "similarity_boost": ..., "speed": ... } }
 ```
 
-The MP3 file goes into the speech cache under a SHA-256 name of the text and
-the settings. A kept file plays again without a request. Exports use the same
-file.
-
-The web app asks for the samples instead, so the first sound plays before the
-sentence is complete:
-
-```
-POST /v1/text-to-speech/{voiceId}/stream?output_format=pcm_24000
-```
-
-The [stream players](#the-stream-players) play the samples, and the time to the
-first sound is 15 seconds. After the sentence plays, the cache keeps it as a
-WAV file under `speech:<sha256>:pcm`, and the speech does not wait for that
-write. A kept WAV file, or the MP3 file of an export under the same hash,
-plays without a request.
+The [stream players](#the-stream-players) play the 24 kHz PCM samples as they
+arrive, and the timeout to the first sound is 15 seconds. After the sentence
+finishes playing, the cache writes a WAV file (`speech:<sha256>:pcm` in
+IndexedDB on Web, `audio/<sha256>.wav` on Desktop) without blocking playback. A
+kept WAV file, or an MP3 file generated for an export (`POST /v1/text-to-speech/{voiceId}`)
+under the same hash, plays directly from cache without a network request.
 
 | App     | Request          | Playback                                                     |
 | ------- | ---------------- | ------------------------------------------------------------ |
-| Web     | The browser      | The stream player, and an `Audio` element for a kept file, on the chosen output when the browser has `setSinkId` |
-| Desktop | Rust             | The native `AVAudioEngine`, which opens the file as an `AVAudioFile` |
+| Web     | The browser      | The PCM stream player (or an `Audio` element for a kept file), on the chosen output when the browser has `setSinkId` |
+| Desktop | Rust             | The native `AVAudioEngine` (`SpeechStream` for live PCM, `AVAudioFile` for a kept file) |
 
 On desktop, the virtual microphone hears only the native engine. Sound from
 the WebView does not reach a call, so the native engine plays the file. See
@@ -68,7 +61,7 @@ record.
 
 ## The stream players
 
-The Dialogue voice, and the ElevenLabs voice in the browser, send 16-bit signed little-endian mono samples at 24 kHz, so
+The Dialogue voice and the ElevenLabs voice in both apps send 16-bit signed little-endian mono samples at 24 kHz, so
 no decoder is necessary. A chunk can end inside a sample. The app keeps the odd
 byte and puts it before the next chunk.
 

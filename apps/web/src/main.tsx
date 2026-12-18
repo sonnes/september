@@ -16,10 +16,11 @@ if (!root) throw new Error('Missing root element');
  * at once. An app page reads the settings first.
  */
 async function start(element: HTMLElement): Promise<void> {
-  if (!isPublicPath(window.location.pathname)) await settingsReady();
+  const queryClient = createQueryClient();
+  if (!isPublicPath(window.location.pathname)) await settingsReady(queryClient);
   const router = getRouter(createBrowserHistory());
   countPages(router);
-  createRoot(element).render(<App router={router} queryClient={createQueryClient()} />);
+  createRoot(element).render(<App router={router} queryClient={queryClient} />);
 }
 
 void start(root);

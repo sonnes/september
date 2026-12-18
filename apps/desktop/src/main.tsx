@@ -97,7 +97,7 @@ function followSetup(): void {
 
 /** Reads the settings once and mounts the app. */
 async function start(element: HTMLElement): Promise<void> {
-  [lastPath] = await Promise.all([readLastPath(), loadSettings()]);
+  [lastPath] = await Promise.all([readLastPath(), loadSettings(queryClient)]);
   followSetup();
   createRoot(element).render(<App router={router} queryClient={queryClient} />);
   if (!isSetupDone(currentSetup())) await panelSetup(true).catch(report("change the window"));
