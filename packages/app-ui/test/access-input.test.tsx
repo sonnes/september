@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { InputLayer, ScanPauseKey } from '@september/app-ui/blocks/input-layer';
+import { PresentOverlay } from '@september/app-ui/blocks/present';
 import { updateSetup } from '@september/app-ui/services/settings';
 import { speak, stopSpeaking } from '@september/app-ui/services/speech';
 import { parseAccess } from '@september/core/rules/access';
@@ -201,6 +202,30 @@ describe('eye gaze', () => {
     act(() => container.querySelector('p')!.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })));
     act(() => vi.advanceTimersByTime(3000));
     expect(pressed).not.toHaveBeenCalled();
+  });
+
+  it('fills a key with one animation that the browser runs, and stops it when the gaze leaves', async () => {
+    const cancel = vi.fn();
+    const animate = vi.fn(() => ({ cancel }) as unknown as Animation);
+    const frames = vi.fn(() => 0);
+    vi.stubGlobal('requestAnimationFrame', frames);
+    HTMLElement.prototype.animate = animate as unknown as HTMLElement['animate'];
+    try {
+      await show('eyes');
+      gaze('pointerover', button('go'), 100, 100);
+      act(() => vi.advanceTimersByTime(400));
+
+      expect(frames).not.toHaveBeenCalled();
+      expect(animate.mock.calls.length).toBeGreaterThan(0);
+      const options = animate.mock.calls.map(call => (call as unknown[])[1] as KeyframeAnimationOptions);
+      expect(options.every(one => one.duration === 800)).toBe(true);
+
+      gaze('pointerout', button('go'), 100, 100);
+      expect(cancel).toHaveBeenCalledTimes(animate.mock.calls.length);
+      expect(pressed).not.toHaveBeenCalled();
+    } finally {
+      delete (HTMLElement.prototype as Partial<HTMLElement>).animate;
+    }
   });
 
   it('does not dwell for a touch user', async () => {
@@ -470,6 +495,16 @@ describe('switch scanning', () => {
     expect(document.activeElement).toBe(inside());
     key('Enter');
     expect(inside()?.getAttribute('aria-label')).toBe('Resume scan');
+  });
+
+  it('puts one pause key among the keys of a presentation', async () => {
+    await show('switch', <PresentOverlay content="# Maya" onClose={() => {}} />);
+    await act(async () => {});
+
+    const keys = document.querySelectorAll<HTMLElement>('[role="dialog"] [data-scan-pause]');
+    expect(keys).toHaveLength(1);
+    const voice = document.querySelector('[aria-label="Turn the voice on"], [aria-label="Turn the voice off"]')!;
+    expect(keys[0].parentElement).toBe(voice.parentElement);
   });
 
   it('reaches a pause key inside an open menu', async () => {

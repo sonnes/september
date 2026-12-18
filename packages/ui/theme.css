@@ -183,30 +183,40 @@ body {
    springs back, and shows a check in indigo. The input layer makes a static
    key relative while it fills or shows a check. */
 [data-dwelling] {
-  background-image: linear-gradient(
-    to top,
-    var(--attention-strong) calc(var(--dwell, 0) * 100%),
-    var(--attention-soft) calc(var(--dwell, 0) * 100%)
-  ) !important;
+  background: var(--attention-soft) !important;
   color: var(--attention-foreground) !important;
   border-color: var(--attention-foreground) !important;
+  isolation: isolate;
 }
-/* Ink marks at the fill level on both edges show the progress without color. */
-[data-dwelling]::before,
+/* The fill rises from the foot of the key, under its words. The input layer
+   runs it as a transform, so the compositor draws it and no frame lays out
+   or paints the key again. */
+[data-dwelling]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--attention-strong);
+  transform: scaleY(0);
+  transform-origin: bottom;
+  pointer-events: none;
+}
+/* Ink marks at the fill level on both edges show the progress without color.
+   They rise with the fill. */
 [data-dwelling]::after {
   content: '';
   position: absolute;
-  bottom: calc(var(--dwell, 0) * 100% - 2px);
-  width: 10px;
+  inset-inline: 0;
+  bottom: -2px;
   height: 4px;
-  background: var(--attention-foreground);
+  background: linear-gradient(
+    to right,
+    var(--attention-foreground) 10px,
+    transparent 10px calc(100% - 10px),
+    var(--attention-foreground) calc(100% - 10px)
+  );
   pointer-events: none;
-}
-[data-dwelling]::before {
-  left: 0;
-}
-[data-dwelling]::after {
-  right: 0;
 }
 [data-scan='group'] {
   background: var(--attention-soft) !important;

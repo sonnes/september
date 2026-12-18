@@ -172,10 +172,13 @@ const subscribeScan = (listener: () => void) => {
 export function ScanPauseKey({
   className,
   role,
+  modal = false,
 }: {
   className?: string;
   /** `menuitem` inside a menu, so the menu holds only its own kind of row. */
   role?: "menuitem";
+  /** The key that the input layer adds to a modal that has none. */
+  modal?: boolean;
 }) {
   const control = useSyncExternalStore(subscribeScan, () => scanControl, () => null);
   if (!control) return null;
@@ -184,7 +187,7 @@ export function ScanPauseKey({
     <button
       type="button"
       role={role}
-      data-scan-pause=""
+      data-scan-pause={modal ? "modal" : ""}
       aria-label={name}
       title={name}
       onClick={control.toggle}
@@ -271,26 +274,35 @@ export function InputLayer({ profile }: { profile?: AccessProfile }) {
     let pressedAt: { x: number; y: number } | null = null;
     let gazeAt = { x: 0, y: 0 };
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let frame = 0;
-    let start = 0;
+    // The fill and the ink marks of the key. The browser runs them as
+    // transforms, so no frame of the page lays out or paints the key again.
+    let fills: Animation[] = [];
 
     const stop = () => {
       clearTimeout(timer);
-      if (frame) globalThis.cancelAnimationFrame?.(frame);
-      frame = 0;
+      for (const one of fills) one.cancel();
+      fills = [];
       if (current) {
         delete current.dataset.dwelling;
-        current.style.removeProperty("--dwell");
         settle(current);
       }
       current = null;
     };
 
-    const fill = () => {
-      if (!current) return;
-      const share = Math.min(1, (performance.now() - start) / dwell);
-      current.style.setProperty("--dwell", String(share));
-      frame = globalThis.requestAnimationFrame?.(fill) ?? 0;
+    const fill = (key: HTMLElement) => {
+      if (typeof key.animate !== "function") return;
+      const timing: KeyframeAnimationOptions = { duration: dwell, easing: "linear", fill: "forwards" };
+      const height = key.offsetHeight;
+      fills = [
+        key.animate([{ transform: "scaleY(0)" }, { transform: "scaleY(1)" }], {
+          ...timing,
+          pseudoElement: "::before",
+        }),
+        key.animate([{ transform: "translateY(0)" }, { transform: `translateY(${-height}px)` }], {
+          ...timing,
+          pseudoElement: "::after",
+        }),
+      ];
     };
 
     const onGaze = (event: PointerEvent) => {
@@ -308,8 +320,7 @@ export function InputLayer({ profile }: { profile?: AccessProfile }) {
       current = key;
       key.dataset.dwelling = "";
       lift(key);
-      start = performance.now();
-      fill();
+      fill(key);
       timer = setTimeout(() => {
         const chosen = current;
         stop();
@@ -368,17 +379,32 @@ export function InputLayer({ profile }: { profile?: AccessProfile }) {
       target !== null && target === typedIn && typing(target);
 
     const shown = (one: Element) => one.closest(HIDDEN) === null && drawn(one);
-    const keysOf = (box: Element | undefined): HTMLElement[] =>
-      box
-        ? [...box.querySelectorAll<HTMLElement>(PRESSABLE)].filter(
-            (one) => pressable(one) === one && shown(one),
-          )
-        : [];
+    // What one pass over the screen read. Each pass starts with `steps`, so a
+    // press that changes the screen is read again on the next pass.
+    let groups = new Map<Element, boolean>();
+    let keys = new Map<Element, HTMLElement[]>();
+    const keysOf = (box: Element | undefined): HTMLElement[] => {
+      if (!box) return [];
+      let found = keys.get(box);
+      if (!found) {
+        found = [...box.querySelectorAll<HTMLElement>(PRESSABLE)].filter(
+          (one) => pressable(one) === one && shown(one),
+        );
+        keys.set(box, found);
+      }
+      return found;
+    };
     // A group that the layout dissolves with `display: contents` has no box
     // for the band, so the scan steps through its keys one by one.
-    const isGroup = (one: Element | undefined | null) =>
-      (one?.hasAttribute("data-scan-group") ?? false) &&
-      getComputedStyle(one!).display !== "contents";
+    const isGroup = (one: Element | undefined | null) => {
+      if (!one?.hasAttribute("data-scan-group")) return false;
+      let group = groups.get(one);
+      if (group === undefined) {
+        group = getComputedStyle(one).display !== "contents";
+        groups.set(one, group);
+      }
+      return group;
+    };
     const groupAbove = (one: Element) => {
       for (let at = one.parentElement; at; at = at.parentElement) {
         if (isGroup(at)) return at;
@@ -389,6 +415,8 @@ export function InputLayer({ profile }: { profile?: AccessProfile }) {
     // The steps of the topmost open modal, or of the page. A new scope
     // starts the scan again at its first step.
     const steps = (): HTMLElement[] => {
+      groups = new Map();
+      keys = new Map();
       const modals = document.querySelectorAll(MODAL);
       const root = modals[modals.length - 1] ?? document.body;
       if (root !== scope) {
@@ -416,9 +444,10 @@ export function InputLayer({ profile }: { profile?: AccessProfile }) {
       one.focus();
     };
 
-    const show = () => {
+    // `all` is the pass that the caller just read, so a tick reads the
+    // screen once.
+    const show = (all: HTMLElement[] = steps()) => {
       clear();
-      const all = steps();
       const box = all[step];
       if (!box) return;
       if (level === "step") {
@@ -473,7 +502,7 @@ export function InputLayer({ profile }: { profile?: AccessProfile }) {
         level = "step";
         step = (step + 1) % all.length;
       }
-      show();
+      show(all);
       restart();
     }
 
@@ -486,25 +515,27 @@ export function InputLayer({ profile }: { profile?: AccessProfile }) {
 
     const choose = () => {
       if (level === "idle") return next();
-      const box = steps()[step];
+      const all = steps();
+      const box = all[step];
       if (!box) return next();
       if (level === "step" && isGroup(box)) {
-        const keys = keysOf(box);
-        if (keys.length > 1) {
+        const inside = keysOf(box);
+        if (inside.length > 1) {
           level = "key";
           key = 0;
-          show();
+          show(all);
           restart();
           return;
         }
-        if (keys[0]) press(keys[0]);
+        if (inside[0]) press(inside[0]);
+        // The press can change the screen, so the band reads it again.
         show();
         restart();
         return;
       }
       const chosen = level === "key" ? keysOf(box)[key] : box;
       level = "step";
-      show();
+      show(all);
       if (chosen) press(chosen);
       restart();
     };
@@ -577,7 +608,12 @@ function ModalPauseKey() {
 
   useEffect(() => {
     if (!control) return;
-    const read = () => setModal(topModal());
+    // A modal that puts a pause key among its own keys, such as Present,
+    // needs no second one.
+    const read = () => {
+      const top = topModal();
+      setModal(top?.querySelector(`[data-scan-pause]:not([data-scan-pause="modal"])`) ? null : top);
+    };
     read();
     const watch = new MutationObserver(read);
     watch.observe(document.body, {
@@ -592,7 +628,7 @@ function ModalPauseKey() {
   if (!control || !modal || !modal.isConnected) return null;
   const menu = modal.matches("[data-menu]");
   return createPortal(
-    <ScanPauseKey role={menu ? "menuitem" : undefined} className="mt-3 self-start" />,
+    <ScanPauseKey role={menu ? "menuitem" : undefined} className="mt-3 self-start" modal />,
     modal,
   );
 }

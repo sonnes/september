@@ -224,7 +224,8 @@ its parts, and the skip link of `Screen` sets `data-access-skip`:
 | `data-access-skip`  | A control that dwell and scan never press, such as the skip link. |
 
 Each shell shows a key that pauses the scan. While a sheet, a dialog, or a
-menu is open, a second pause key shows at its end.
+menu is open, a second pause key shows at its end, unless the modal puts a
+`ScanPauseKey` among its own keys, as Present does.
 
 The How you choose step and Settings, Access ask the same questions. A new
 input method applies only on Continue in setup, and only on its Use key in

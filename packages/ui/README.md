@@ -54,7 +54,9 @@ outline inside a 5px amber ring. A menu item uses
 key uses `key-disabled`, so it loses its fill and gets a dotted border.
 
 `theme.css` also styles the answers of the access layer. A key under a dwell
-fills with amber from the bottom, with ink marks at the fill level. The scan
+fills with amber from the bottom, with ink marks at the fill level. The fill
+is the `::before` of the key and the marks are its `::after`; the input layer
+moves both with one transform animation each. The scan
 band is an amber fill with an ink line, or an amber ring alone on an element
 marked `data-housing`. A key that the scan is on is amber. An accepted press
 squeezes the key and shows an indigo check, or two rings with reduced motion.

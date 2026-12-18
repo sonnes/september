@@ -36,6 +36,7 @@ import {
   type PresentTone,
 } from "@september/core/rules/present/stage";
 import { BrandMark, BrandWordmark } from "@september/app-ui/blocks/brand";
+import { ScanPauseKey } from "@september/app-ui/blocks/input-layer";
 import { platform } from "@platform/adapter";
 import { present, useSetting } from "@september/app-ui/services/settings";
 import { speak, stopSpeaking } from "@september/app-ui/services/speech";
@@ -287,6 +288,9 @@ export function PresentOverlay({
           >
             <Palette aria-hidden />
           </ChromeButton>
+          {/* While a switch scans, its pause key sits with the keys of the
+              stage, above the move zones and away from the mark. */}
+          <ScanPauseKey />
         </div>
       </div>
     </div>
