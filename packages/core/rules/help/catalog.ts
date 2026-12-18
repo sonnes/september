@@ -130,16 +130,16 @@ export const HELP_GUIDES: HelpGuide[] = [
       "On About you, enter your name, choose a speaking style, then choose Save and continue.",
       "On Connect, keep No AI Assistance and System voice to start without a service account. You can connect an optional service later in Settings.",
       "Choose Continue to review your setup.",
-      "On Finish, choose Start communicating. Open Spaces and choose a space to start a message.",
+      "On Finish, choose Start communicating.",
     ],
     expectedResult:
-      "Your setup is saved and September opens the dashboard. Spaces takes you to your conversations.",
+      "Your setup is saved and September opens, ready for your first message. Spaces holds your conversations.",
     recovery:
       "If you need guidance before setup is complete, use the Help action on the setup screen.",
     media: [
       {
         type: "screenshot",
-        src: "/help/setup-local-services-detail.png",
+        src: "/help/setup-local-services-detail.webp",
         width: 677,
         alt: "Connect offers No AI Assistance and System voice without external accounts.",
         caption:
@@ -148,7 +148,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       },
       {
         type: "screenshot",
-        src: "/help/setup-continue-detail.png",
+        src: "/help/setup-continue-detail.webp",
         width: 118,
         alt: "Continue at the bottom of the Connect setup page.",
         caption:
@@ -157,7 +157,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       },
       {
         type: "screenshot",
-        src: "/help/setup-connect-full.png",
+        src: "/help/setup-connect-full.webp",
         width: 1376,
         alt: "The Connect setup screen with AI Assistance, speech, and Continue.",
         caption: "Browser: the Connect setup screen.",
@@ -323,7 +323,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     media: [
       {
         type: "screenshot",
-        src: "/help/talk-composer-detail.png",
+        src: "/help/talk-composer-detail.webp",
         width: 792,
         alt: "Talk message input with suggestions above it and Speak at the lower right.",
         caption: "Browser: write your message here, then press Speak.",
@@ -331,7 +331,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       },
       {
         type: "screenshot",
-        src: "/help/talk-screen.png",
+        src: "/help/talk-screen.webp",
         width: 1376,
         alt: "Current Talk screen with the composer near the bottom, mode switch below, and Phrases and Voice controls on the right.",
         caption: "Browser: use this overview to locate the Talk controls.",
@@ -366,7 +366,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     media: [
       {
         type: "screenshot",
-        src: "/help/talk-composer-detail.png",
+        src: "/help/talk-composer-detail.webp",
         width: 792,
         alt: "Talk message input with suggestions above it and Speak at the lower right.",
         caption: "Browser: write your message here, then press Speak.",
@@ -374,7 +374,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       },
       {
         type: "screenshot",
-        src: "/help/talk-mode-dock-detail.png",
+        src: "/help/talk-mode-dock-detail.webp",
         width: 300,
         alt: "The mode switch offers Talk, Notes, and Agent.",
         caption:
@@ -383,7 +383,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       },
       {
         type: "screenshot",
-        src: "/help/talk-screen.png",
+        src: "/help/talk-screen.webp",
         width: 1376,
         alt: "Current Talk screen with the composer near the bottom, mode switch below, and Phrases and Voice controls on the right.",
         caption: "Browser: use this overview to locate the Talk controls.",
@@ -522,14 +522,14 @@ export const HELP_GUIDES: HelpGuide[] = [
     prerequisites: ["Finish setup."],
     steps: [
       "Open Spaces from the navigation menu.",
-      "Choose New space, or Create your first space if the list is empty.",
-      "Describe who or what the space is for and choose Create space, or choose Skip for now.",
+      "Choose New space, or Create your first space if the list is empty. September makes the space and opens it.",
+      "If AI Assistance is set, tell the Agent of the new space who or what the space is for.",
       "Choose the space name at the bottom left, or return to Spaces, to move between spaces.",
     ],
     expectedResult:
       "The selected space opens with its own messages, phrases, and notes.",
     recovery:
-      "If creation fails, keep your description and try Create space again. You can also choose Skip for now to start without a description.",
+      "If the space does not open, return to Spaces and choose New space again.",
     related: ["tell-september-about-a-space", "prepare-a-note"],
     media: [
       {
@@ -653,7 +653,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     media: [
       {
         type: "screenshot",
-        src: "/help/notes-actions-detail.png",
+        src: "/help/notes-actions-detail.webp",
         width: 551,
         alt: "The reading bar of a note with Read aloud, Present, Suggestions, and the More menu open on Export.",
         caption: "Browser: choose Export in the More menu of the reading bar.",
@@ -661,7 +661,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       },
       {
         type: "screenshot",
-        src: "/help/notes-export-detail.png",
+        src: "/help/notes-export-detail.webp",
         width: 512,
         alt: "Export dialog with Text, Audio, and Video and their voice requirements.",
         caption: "Browser: choose a file button beside the format you need.",
@@ -669,7 +669,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       },
       {
         type: "screenshot",
-        src: "/help/notes-overview.png",
+        src: "/help/notes-overview.webp",
         width: 1376,
         alt: "A note with the reading bar at its foot.",
         caption: "Browser: the note actions are in the reading bar at the foot of the note.",
@@ -740,7 +740,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       "Open Settings.",
       "Open AI Assistance.",
       "Choose an available writing service or No AI Assistance.",
-      "Set Automatic AI suggestions and Automatic phrase generation independently.",
+      "Turn Suggest as I type and Phrases on or off independently.",
       "Connect the service if September asks for a key.",
     ],
     expectedResult:
@@ -781,7 +781,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         media: [
           {
             type: "screenshot",
-            src: "/help/settings-openrouter-detail.png",
+            src: "/help/settings-openrouter-detail.webp",
             width: 712,
             alt: "OpenRouter connection page with Connect OpenRouter.",
             caption: "Browser: this button opens OpenRouter authorization.",
@@ -789,7 +789,7 @@ export const HELP_GUIDES: HelpGuide[] = [
           },
           {
             type: "screenshot",
-            src: "/help/settings-openrouter-full.png",
+            src: "/help/settings-openrouter-full.webp",
             width: 1376,
             alt: "The OpenRouter Settings page.",
             caption: "Browser: OpenRouter connection settings.",
@@ -808,7 +808,7 @@ export const HELP_GUIDES: HelpGuide[] = [
         media: [
           {
             type: "screenshot",
-            src: "/help/settings-elevenlabs-detail.png",
+            src: "/help/settings-elevenlabs-detail.webp",
             width: 712,
             alt: "ElevenLabs API key field and Connect button.",
             caption: "Browser: enter your key here. This example has no key.",
@@ -816,7 +816,7 @@ export const HELP_GUIDES: HelpGuide[] = [
           },
           {
             type: "screenshot",
-            src: "/help/settings-elevenlabs-full.png",
+            src: "/help/settings-elevenlabs-full.webp",
             width: 1376,
             alt: "The ElevenLabs Settings page.",
             caption: "Browser: ElevenLabs connection settings.",
@@ -1134,7 +1134,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     media: [
       {
         type: "screenshot",
-        src: "/help/audio-detail.png",
+        src: "/help/audio-detail.webp",
         width: 312,
         alt: "The sound output menu of the headphones key, with the current output and September Microphone, which needs the Mac app.",
         caption:
@@ -1143,7 +1143,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       },
       {
         type: "screenshot",
-        src: "/help/audio-overview.png",
+        src: "/help/audio-overview.webp",
         width: 1376,
         alt: "Talk screen with the sound output menu open.",
         caption: "Browser: the headphones key sits beside Speak.",
@@ -1162,7 +1162,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     steps: [
       "Type at least one letter in the composer.",
       "Check that the suggestions area is visible above it.",
-      "For AI suggestions, turn on Automatic AI suggestions in Settings under AI Assistance.",
+      "For AI suggestions, turn on Suggest as I type in Settings under AI Assistance.",
       "Finish a word with a space or punctuation.",
       "Open About this space and add a short description if it is empty.",
       "Return to Talk and type the beginning again.",

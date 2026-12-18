@@ -17,7 +17,11 @@ const SETUP = new URL('./vitest.setup.ts', import.meta.url).pathname;
 /** The files that both apps serve from `/`: the brand marks and the Help screenshots. */
 export const SHARED_PUBLIC = join(dirname(fileURLToPath(import.meta.url)), 'packages/app-ui/public/');
 
-const TYPES: Record<string, string> = { '.png': 'image/png', '.svg': 'image/svg+xml' };
+const TYPES: Record<string, string> = {
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
+};
 
 /** Every file under a folder, as paths relative to it. */
 const filesIn = (folder: string): string[] =>
@@ -46,12 +50,25 @@ const sharedPublic = (): Plugin => ({
   },
 });
 
+/**
+ * Drops the WOFF fallback from each `@fontsource` face. Every browser that
+ * runs the apps reads WOFF2, so the build ships no `.woff` file.
+ */
+const woff2Only = (): Plugin => ({
+  name: 'september-woff2-only',
+  enforce: 'pre',
+  transform(code, id) {
+    if (!/[\\/]@fontsource[^\\/]*[\\/].*\.css$/.test(id.split('?')[0])) return null;
+    return code.replace(/,\s*url\([^)]*\.woff\)\s*format\(['"]woff['"]\)/g, '');
+  },
+});
+
 /** `@` is the `src` folder of an app, and `@platform/adapter` is its platform. */
 const appAliases = (platform: string) => ({ '@': '/src', '@platform/adapter': platform });
 
-/** An app: React, Tailwind, the shared public files, the aliases, and a fixed dev port. */
+/** An app: React, Tailwind, WOFF2 fonts, the shared public files, the aliases, and a fixed dev port. */
 export const appConfig = (port: number): UserConfig => ({
-  plugins: [react(), tailwindcss(), sharedPublic()],
+  plugins: [woff2Only(), react(), tailwindcss(), sharedPublic()],
   resolve: { alias: appAliases('/src/platform.ts') },
   server: { port, strictPort: true },
 });

@@ -122,7 +122,7 @@ describe('a Help guide', () => {
       <HelpGuideContent
         guide={{
           ...helpGuide('learn-the-talk-screen')!,
-          media: [{ type: 'screenshot', src: '/help/talk-screen.png', alt: 'Talk controls', afterStep: 1 }],
+          media: [{ type: 'screenshot', src: '/help/talk-screen.webp', alt: 'Talk controls', afterStep: 1 }],
         }}
       />,
     );
