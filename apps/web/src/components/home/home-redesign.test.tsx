@@ -1,6 +1,10 @@
 import React, { act } from 'react';
 
+import { APP_NAV } from '@september/app-ui/navigation';
+import { rows } from '@september/app-ui/test/platform';
+import { DEFAULT_DRAFT } from '@september/core/rules/onboarding';
 import { MOODS } from '@september/core/rules/moods';
+import { SETTINGS } from '@september/core/rules/settings';
 import { type Root, createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,6 +12,7 @@ import { HomePage } from '../../pages/home';
 import { AGENT_DEMO_ASKS, AgentSection } from './agent-section';
 import { ExpressionSection } from './expression-section';
 import { Footer } from './footer';
+import { HeroSection } from './hero-section';
 import { LiveDemoSection } from './live-demo-section';
 import { NOTE_SENTENCES, NotesSection, PRESENT_CHUNKS } from './notes-section';
 import { PhraseCodesSection, matchDemoCode } from './phrase-codes-section';
@@ -267,6 +272,15 @@ describe('voice demo', () => {
     );
   });
 
+  it('names the voice list with a visible label', async () => {
+    await renderAsync(<VoiceSection />);
+    const select = container.querySelector('select')!;
+    const label = container.querySelector<HTMLLabelElement>(`label[for="${select.id}"]`);
+
+    expect(select.id).not.toBe('');
+    expect(label?.textContent?.trim()).toBeTruthy();
+  });
+
   it('disables preview when the browser supplies no voices', async () => {
     demoSpeech.listVoices.mockResolvedValue([]);
     await renderAsync(<VoiceSection />);
@@ -347,6 +361,29 @@ describe('Agent demo', () => {
     expect(choice.getAttribute('aria-pressed')).toBe('true');
     expect(container.textContent).toContain(AGENT_DEMO_ASKS[1].ask);
     expect(container.textContent).toContain(AGENT_DEMO_ASKS[1].reply);
+  });
+});
+
+describe('landing start link', () => {
+  const links = (label: string) =>
+    [...container.querySelectorAll('a')].filter(link => link.textContent?.trim() === label);
+
+  it('sends a new reader to setup', async () => {
+    await renderAsync(<HeroSection />);
+
+    expect(links('Get started').map(link => link.getAttribute('href'))).toContain('/welcome');
+    expect(links('Open September')).toHaveLength(0);
+  });
+
+  it('opens the app for a person who finished setup', async () => {
+    rows.settings.set(SETTINGS.setup, { ...DEFAULT_DRAFT, id: 'person', name: 'Meera' });
+    await renderAsync(<HeroSection />);
+
+    await vi.waitFor(() => expect(links('Open September').length).toBeGreaterThan(0));
+    for (const link of links('Open September')) {
+      expect(link.getAttribute('href')).toBe(APP_NAV[0].path);
+    }
+    expect(links('Get started')).toHaveLength(0);
   });
 });
 

@@ -1,6 +1,7 @@
 import { documentTitle } from '@september/core/rules/titles';
 
 import { Footer } from '@/components/home/footer';
+import { LIGHT_SURFACE } from '@/components/home/light-surface';
 import { KeyboardHero } from '@/components/keyboard/keyboard-hero';
 import {
   AccessSection,
@@ -13,7 +14,7 @@ import {
 
 export function KeyboardPage() {
   return (
-    <>
+    <div style={LIGHT_SURFACE} className="bg-background text-foreground">
       <title>{documentTitle('September Keyboard for Mac')}</title>
       <main className="min-h-screen bg-white">
         <KeyboardHero />
@@ -25,6 +26,6 @@ export function KeyboardPage() {
         <DownloadSection />
       </main>
       <Footer />
-    </>
+    </div>
   );
 }

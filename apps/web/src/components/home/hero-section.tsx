@@ -5,6 +5,8 @@ import { ArrowDown, Github, Volume2 } from 'lucide-react';
 
 import { BrandMark, BrandWordmark } from '@september/app-ui/blocks/brand';
 
+import { useStartLink } from './start-link';
+
 const NAV_LINKS = [
   { label: 'Features', href: '#features' },
   { label: 'Browser & Mac', href: '#apps' },
@@ -13,11 +15,16 @@ const NAV_LINKS = [
 ];
 
 export function HeroSection() {
+  const start = useStartLink();
   return (
     <section className="px-3 pt-2 sm:px-4">
       <div className="mx-auto max-w-7xl">
         <nav className="flex flex-wrap items-center justify-between gap-3 py-3 sm:py-4">
-          <Link to="/" aria-label="September home" className="flex items-center gap-2">
+          <Link
+            to="/"
+            aria-label="September home"
+            className="focus-attention flex min-h-11 items-center gap-2 rounded-sm"
+          >
             <BrandMark size={40} className="size-8 sm:size-10" />
             <BrandWordmark aria-hidden="true" className="text-xl sm:text-2xl" />
           </Link>
@@ -27,16 +34,16 @@ export function HeroSection() {
               <a
                 key={link.href}
                 href={link.href}
-                className="hidden min-h-11 items-center px-2 text-sm font-medium text-zinc-600 transition hover:text-zinc-950 sm:inline-flex"
+                className="focus-attention hidden min-h-11 items-center rounded-sm px-2 text-sm font-medium text-zinc-600 transition hover:text-zinc-950 sm:inline-flex"
               >
                 {link.label}
               </a>
             ))}
             <Button
               asChild
-              className="h-11 rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground"
+              className="focus-attention h-11 rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground"
             >
-              <Link to="/welcome">Get started</Link>
+              <Link to={start.to}>{start.label}</Link>
             </Button>
           </div>
         </nav>
@@ -72,7 +79,7 @@ export function HeroSection() {
                 data-hero-cta
                 className="h-11 rounded-full bg-primary-foreground px-6 text-sm font-semibold text-indigo-600 transition hover:bg-primary-foreground/90 sm:h-12 sm:px-8 sm:text-base"
               >
-                <Link to="/welcome">Get started</Link>
+                <Link to={start.to}>{start.label}</Link>
               </Button>
               <Badge
                 asChild

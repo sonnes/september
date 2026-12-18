@@ -402,37 +402,41 @@ export function LandingSuggestionStripes({
               <div
                 key={`${stripe.source}:${stripe.text}`}
                 data-source={stripe.source}
-                className="flex flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                className="flex items-center gap-1.5"
               >
-                <SourceMark source={stripe.source} code={stripe.code} />
-                {stripe.tokens.map((token, index) => {
-                  if (index < stripe.hidden) return null;
-                  // The typed words inside the row, so the reader sees why it is here.
-                  const found =
-                    stripe.found !== undefined &&
-                    index >= stripe.found[0] &&
-                    index < stripe.found[1];
-                  return (
-                    <button
-                      key={`${token}:${index}`}
-                      type="button"
-                      onClick={() => onTake(joinTokens(stripe.tokens.slice(0, index + 1)))}
-                      className={cn(
-                        'focus-attention min-h-11 shrink-0 rounded-chip border px-4 text-base font-medium text-foreground transition-colors',
-                        LANE[stripe.source].idle,
-                        found && 'underline decoration-primary decoration-2 underline-offset-4'
-                      )}
-                    >
-                      {token}
-                    </button>
-                  );
-                })}
+                {/* The words scroll, and the end keys stay in reach on a
+                    narrow screen. The padding leaves room for focus rings. */}
+                <div className="-my-[7px] -ml-[7px] flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto py-[7px] pr-[7px] pl-[7px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  <SourceMark source={stripe.source} code={stripe.code} />
+                  {stripe.tokens.map((token, index) => {
+                    if (index < stripe.hidden) return null;
+                    // The typed words inside the row, so the reader sees why it is here.
+                    const found =
+                      stripe.found !== undefined &&
+                      index >= stripe.found[0] &&
+                      index < stripe.found[1];
+                    return (
+                      <button
+                        key={`${token}:${index}`}
+                        type="button"
+                        onClick={() => onTake(joinTokens(stripe.tokens.slice(0, index + 1)))}
+                        className={cn(
+                          'focus-attention min-h-11 shrink-0 rounded-chip border px-4 text-base font-medium text-foreground transition-colors',
+                          LANE[stripe.source].idle,
+                          found && 'underline decoration-primary decoration-2 underline-offset-4'
+                        )}
+                      >
+                        {token}
+                      </button>
+                    );
+                  })}
+                </div>
                 {onPin && (
                   <button
                     type="button"
                     aria-label={`Keep ${stripe.text}`}
                     onClick={() => onPin(stripe.text)}
-                    className="grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted"
+                    className="focus-attention grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted"
                   >
                     <Pin className="size-4" aria-hidden="true" />
                   </button>
@@ -441,7 +445,7 @@ export function LandingSuggestionStripes({
                   type="button"
                   aria-label={`Speak ${stripe.text}`}
                   onClick={() => onSubmit(stripe.text)}
-                  className="grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted"
+                  className="focus-attention grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted"
                 >
                   <Volume2 className="size-4" aria-hidden="true" />
                 </button>

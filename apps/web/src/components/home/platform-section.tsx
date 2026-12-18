@@ -2,10 +2,12 @@ import { Button } from '@september/ui/components/button';
 import { Link } from '@tanstack/react-router';
 
 import desktop from '../../../../desktop/package.json';
+import { useStartLink } from './start-link';
 
 const MAC_DOWNLOAD = `https://github.com/sonnes/september/releases/download/v${desktop.version}/September_${desktop.version}_aarch64.dmg`;
 
 export function PlatformSection() {
+  const start = useStartLink();
   return (
     <section id="apps" className="scroll-mt-4 bg-zinc-100 px-4 py-14 sm:px-6 lg:px-8">
       <div className="mx-auto grid max-w-7xl gap-10 lg:grid-cols-[1.2fr_1fr_1fr] lg:gap-12">
@@ -23,7 +25,7 @@ export function PlatformSection() {
             Nothing to install. Talk, spaces, phrases, and notes on your tablet, laptop, or desktop.
           </p>
           <Button asChild className="mt-auto h-12 rounded-full px-6 text-base font-semibold">
-            <Link to="/welcome">Get started</Link>
+            <Link to={start.to}>{start.label}</Link>
           </Button>
         </div>
         <div className="flex flex-col items-start gap-4 border-t border-zinc-300 pt-6 lg:border-t-0 lg:pt-0">

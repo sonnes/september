@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+
+import { Label } from '@september/ui/components/label';
 
 import { Link } from '@tanstack/react-router';
 import { Mic, Play, Plus } from 'lucide-react';
@@ -39,6 +41,7 @@ function VoiceDemo() {
   const { speak, listVoices } = useDemoSpeech();
   const [voices, setVoices] = useState<DemoVoice[]>([]);
   const [selected, setSelected] = useState(0);
+  const voiceListId = useId();
 
   // Browser voices load lazily; re-list when the engine announces them.
   useEffect(() => {
@@ -81,23 +84,26 @@ function VoiceDemo() {
         </div>
 
         {/* Working preview: the natural voices already on this device. */}
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-end gap-3">
           <p className="w-full text-sm text-muted-foreground">
             Until then, start with a natural voice from this device:
           </p>
           {voices.length > 0 ? (
-            <select
-              value={selected}
-              onChange={event => setSelected(Number(event.target.value))}
-              aria-label="Choose a voice"
-              className="focus-attention h-11 min-w-56 flex-1 rounded-control border border-input bg-background px-3 text-sm text-foreground shadow-xs"
-            >
-              {voices.map((voice, index) => (
-                <option key={voice.id} value={index}>
-                  {voice.name} ({voice.language})
-                </option>
-              ))}
-            </select>
+            <div className="grid min-w-56 flex-1 gap-2">
+              <Label htmlFor={voiceListId}>Voice</Label>
+              <select
+                id={voiceListId}
+                value={selected}
+                onChange={event => setSelected(Number(event.target.value))}
+                className="focus-attention min-h-12 w-full rounded-control border border-input bg-background px-3 text-base text-foreground shadow-xs"
+              >
+                {voices.map((voice, index) => (
+                  <option key={voice.id} value={index}>
+                    {voice.name} ({voice.language})
+                  </option>
+                ))}
+              </select>
+            </div>
           ) : (
             <p className="flex-1 text-sm text-muted-foreground">
               No voices available in this browser
@@ -107,7 +113,7 @@ function VoiceDemo() {
             type="button"
             onClick={() => speak(PREVIEW_TEXT, voices[selected])}
             disabled={voices.length === 0}
-            className="focus-attention inline-flex min-h-11 items-center gap-2 rounded-full border border-input bg-background px-6 text-sm font-semibold text-foreground transition-colors hover:enabled:bg-accent key-disabled"
+            className="focus-attention inline-flex min-h-12 items-center gap-2 rounded-full border border-input bg-background px-6 text-sm font-semibold text-foreground transition-colors hover:enabled:bg-accent key-disabled"
           >
             <Play className="size-4" aria-hidden="true" />
             Hear it

@@ -22,13 +22,13 @@ function LegalPage({ title, children }: { title: string; children: ReactNode }) 
         </a>
         <nav aria-label="Legal" className="flex flex-wrap gap-4">
           <a
-            className="inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+            className="focus-attention inline-flex min-h-11 items-center rounded-sm text-sm underline underline-offset-4"
             href="/privacy-policy"
           >
             Privacy Policy
           </a>
           <a
-            className="inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+            className="focus-attention inline-flex min-h-11 items-center rounded-sm text-sm underline underline-offset-4"
             href="/terms-of-service"
           >
             Terms of Service

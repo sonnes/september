@@ -21,7 +21,11 @@ export function KeyboardHero() {
     <section className="px-3 pt-2 sm:px-4">
       <div className="mx-auto max-w-7xl">
         <nav className="flex flex-wrap items-center justify-between gap-3 py-3 sm:py-4">
-          <Link to="/" aria-label="September home" className="flex items-center gap-2">
+          <Link
+            to="/"
+            aria-label="September home"
+            className="focus-attention flex min-h-11 items-center gap-2 rounded-sm"
+          >
             <BrandMark size={40} className="size-8 sm:size-10" />
             <BrandWordmark aria-hidden="true" className="text-xl sm:text-2xl" />
           </Link>
@@ -31,14 +35,14 @@ export function KeyboardHero() {
               <a
                 key={link.href}
                 href={link.href}
-                className="hidden min-h-11 items-center px-2 text-sm font-medium text-zinc-600 transition hover:text-zinc-950 sm:inline-flex"
+                className="focus-attention hidden min-h-11 items-center rounded-sm px-2 text-sm font-medium text-zinc-600 transition hover:text-zinc-950 sm:inline-flex"
               >
                 {link.label}
               </a>
             ))}
             <Button
               asChild
-              className="bg-primary text-primary-foreground h-11 rounded-full px-5 text-sm font-semibold"
+              className="focus-attention bg-primary text-primary-foreground h-11 rounded-full px-5 text-sm font-semibold"
             >
               <a href="#download">Download</a>
             </Button>

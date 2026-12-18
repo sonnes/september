@@ -5,6 +5,7 @@ import { AgentSection } from '@/components/home/agent-section';
 import { ExpressionSection } from '@/components/home/expression-section';
 import { Footer } from '@/components/home/footer';
 import { HeroSection } from '@/components/home/hero-section';
+import { LIGHT_SURFACE } from '@/components/home/light-surface';
 import { LiveDemoSection } from '@/components/home/live-demo-section';
 import { NotesSection } from '@/components/home/notes-section';
 import { PhraseCodesSection } from '@/components/home/phrase-codes-section';
@@ -14,7 +15,7 @@ import { VoiceSection } from '@/components/home/voice-section';
 
 export function HomePage() {
   return (
-    <>
+    <div style={LIGHT_SURFACE} className="bg-background text-foreground">
       <title>{LANDING_TITLE}</title>
       <main className="min-h-screen bg-white">
         <HeroSection />
@@ -31,6 +32,6 @@ export function HomePage() {
         <PlatformSection />
       </main>
       <Footer />
-    </>
+    </div>
   );
 }
