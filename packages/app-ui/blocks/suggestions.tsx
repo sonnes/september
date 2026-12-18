@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -34,7 +35,11 @@ import { useSpeechSettings } from "@september/app-ui/services/speech";
 import { TagMark } from "@september/app-ui/blocks/tagged-text";
 import { useReach } from "@september/app-ui/blocks/access";
 import { applySuggestion } from "@september/core/autocomplete";
-import { useCompletions, useSuggestions } from "@september/app-ui/services/suggest";
+import {
+  useCompletions,
+  useSuggestions,
+  type NoteSource,
+} from "@september/app-ui/services/suggest";
 import {
   boardWords,
   joinTokens,
@@ -95,7 +100,17 @@ function sourceName(stripe: Stripe): string {
   }[stripe.source];
 }
 
-type Hover = { stripe: number; index: number } | null;
+/**
+ * A callback that keeps one identity and always calls the newest function, so
+ * a row that only takes it does not draw again on each render of the screen.
+ */
+function useSteady<A extends unknown[], R>(next: (...args: A) => R): (...args: A) => R {
+  const held = useRef(next);
+  useLayoutEffect(() => {
+    held.current = next;
+  });
+  return useCallback((...args: A) => held.current(...args), []);
+}
 
 /**
  * The rows of ready words above the composer.
@@ -118,14 +133,17 @@ export function Suggestions({
   spaceId: string;
   context: string;
   text: string;
-  /** The full note around the caret. Notes gives it, so the model reads the note. */
-  document?: { before: string; after: string };
+  /**
+   * The full note around the caret, or a getter that reads it when a request
+   * leaves. Notes gives it, so the model reads the note.
+   */
+  document?: NoteSource;
   /** The verb of the key that ends a row. Notes adds the row instead of speaking it. */
   finishLabel?: string;
   /** The mood of the conversation, from the keys of the composer. */
   mood?: MoodKey | null;
   /** The words the engine reads. Notes gives it the other lines of the note. */
-  history?: string[];
+  history?: readonly string[];
   onTake: (next: string) => void;
   onSpeak: (sentence: string) => void;
   onPin?: (phrase: string) => void;
@@ -135,7 +153,6 @@ export function Suggestions({
   // A code works in every space, so the lookup reads them all.
   const { data: allPhrases } = usePhrases();
   const { data: messages } = useMessages(spaceId);
-  const [hover, setHover] = useState<Hover>(null);
   const [selection, setSelection] = useState<{ stripe: Stripe; spaceId: string } | null>(null);
   const selected = (selection?.stripe.source !== "llm" || setup?.autoSuggestions !== false) &&
     selection?.spaceId === spaceId && text.trim() &&
@@ -146,11 +163,13 @@ export function Suggestions({
     if (selection && !selected) setSelection(null);
   }, [selection, selected]);
 
-  const take = (stripe: Stripe, next: string) => {
+  const take = useSteady((stripe: Stripe, next: string) => {
     setSelection({ stripe, spaceId });
-    setHover(null);
     onTake(next);
-  };
+  });
+  const speak = useSteady(onSpeak);
+  const pinWith = useSteady((phrase: string) => onPin?.(phrase));
+  const pin = onPin ? pinWith : undefined;
 
   const history = useMemo(
     () =>
@@ -222,8 +241,7 @@ export function Suggestions({
       ),
     [stripes, width, grow],
   );
-  const size = (base: number) => base * scale * grow;
-  const gap = Math.max(size(TILE.gapPx), reach.gapPx);
+  const gap = Math.max(TILE.gapPx * scale * grow, reach.gapPx);
 
   if (stripes.length === 0 && chips.length === 0 && words.length === 0 && !writing && !problem) {
     return null;
@@ -249,7 +267,7 @@ export function Suggestions({
                   ]),
                 )
               }
-              className="focus-attention border-primary/30 bg-card text-foreground hover:border-primary/60 hover:bg-primary/5 flex min-h-12 items-center gap-1.5 rounded-full border px-5 text-base font-medium transition-colors"
+              className="focus-attention border-primary/30 bg-card text-foreground hover:border-primary/60 hover:bg-primary/5 flex min-h-reach items-center gap-1.5 rounded-full border px-5 text-base font-medium transition-colors"
             >
               <Pin
                 className={cn("text-brand size-3.5", kept && "fill-current")}
@@ -285,107 +303,24 @@ export function Suggestions({
           </span>
         ) : null}
       </div>
-      <div className="flex flex-col gap-1.5">
-        {stripes.map((stripe, row) => {
-          const lane = LANE[stripe.source];
-          return (
-            <div
-              key={stripe.text}
-              data-source={stripe.source}
-              role="group"
-              data-scan-group
-              aria-label={`Stripe ${row + 1} of ${stripes.length}, ${sourceName(stripe)}. ${stripe.text}`}
-              className="flex flex-nowrap items-center"
-              style={{ gap }}
-              onMouseLeave={() => setHover(null)}
-            >
-              {/* One gutter for every mark, so the rows line up. The pin key
-                  fills it, so the key is a full target. */}
-              <span
-                className="grid shrink-0 place-items-center"
-                style={{ width: TILE.markPx, height: tall }}
-              >
-                <SourceMark
-                  source={stripe.source}
-                  code={stripe.code}
-                  kept={Boolean(stripe.kept)}
-                  onPin={onPin ? () => onPin(stripe.text) : undefined}
-                />
-              </span>
-
-              <StripeWords gap={gap}>
-              {/* The words already typed are not shown again, so a tile always
-                  adds something. A hover marks the tiles a press would take,
-                  and the tile under the pointer is amber, the attention color. */}
-              {stripe.tokens.map((token, index) => {
-                if (index < stripe.hidden) return null;
-                const active =
-                  hover !== null &&
-                  hover.stripe === row &&
-                  index <= hover.index;
-                const pointed = active && hover.index === index;
-                const punctuation = PUNCTUATION.test(token);
-                const tag = isTag(token);
-                // The typed words inside the row, so the user sees why it is here.
-                const found =
-                  stripe.found !== undefined &&
-                  index >= stripe.found[0] &&
-                  index < stripe.found[1];
-
-                return (
-                  <button
-                    key={index}
-                    type="button"
-                    onMouseEnter={() => setHover({ stripe: row, index })}
-                    onFocus={() => setHover({ stripe: row, index })}
-                    onBlur={() => setHover(null)}
-                    onClick={() =>
-                      take(stripe, joinTokens(takeTokens(stripe, index + 1)))
-                    }
-                    aria-label={
-                      tag
-                        ? `${tagLabel(token)}, audio tag`
-                        : `${token}. Takes: ${joinTokens(takeTokens(stripe, index + 1)).trim()}`
-                    }
-                    // A word keeps its size and the tile its height. Only the
-                    // padding shrinks to fit a row, and a longer row scrolls.
-                    style={{
-                      fontSize: word,
-                      paddingInline: size(
-                        punctuation ? TILE.punctPadXPx : TILE.wordPadXPx,
-                      ),
-                      minHeight: tall,
-                    }}
-                    className={cn(
-                      "focus-attention rounded-chip inline-flex shrink-0 items-center border transition-colors",
-                      punctuation ? "" : "font-medium",
-                      found && "decoration-primary underline decoration-2 underline-offset-4",
-                      pointed
-                        ? "border-attention-foreground bg-attention text-attention-foreground"
-                        : tag
-                          ? cn(TAG_TILE, active && "border-primary bg-primary/20")
-                          : active
-                            ? lane.active
-                            : lane.idle,
-                    )}
-                  >
-                    {tag ? <TagMark label={tagLabel(token)} /> : token}
-                  </button>
-                );
-              })}
-              </StripeWords>
-
-              <EndKey
-                stripe={stripe}
-                scale={scale}
-                tall={tall}
-                label={finishLabel}
-                onTake={(next) => take(stripe, next)}
-                onSpeak={onSpeak}
-              />
-            </div>
-          );
-        })}
+      <div className="flex flex-col" style={{ gap: reach.gapPx }}>
+        {stripes.map((stripe, row) => (
+          <StripeRow
+            key={stripe.text}
+            stripe={stripe}
+            row={row}
+            count={stripes.length}
+            gap={gap}
+            word={word}
+            tall={tall}
+            scale={scale}
+            grow={grow}
+            finishLabel={finishLabel}
+            onTake={take}
+            onSpeak={speak}
+            onPin={pin}
+          />
+        ))}
       </div>
       </section>
       ) : null}
@@ -396,12 +331,146 @@ export function Suggestions({
       {words.length > 0 ? (
         <WordRow
           words={words}
+          word={word}
+          tall={tall}
           onWord={(word) => onTake(applySuggestion(text, word))}
         />
       ) : null}
     </div>
   );
 }
+
+/**
+ * One row of tiles. The row holds its own hover, so a pointer or a gaze that
+ * moves along one row draws that row only, and not the other rows or the
+ * word row.
+ */
+const StripeRow = memo(function StripeRow({
+  stripe,
+  row,
+  count,
+  gap,
+  word,
+  tall,
+  scale,
+  grow,
+  finishLabel,
+  onTake,
+  onSpeak,
+  onPin,
+}: {
+  stripe: Stripe;
+  row: number;
+  count: number;
+  gap: number;
+  /** The word size and the tile height, from the access profile. */
+  word: number;
+  tall: number;
+  scale: number;
+  grow: number;
+  finishLabel: string;
+  onTake: (stripe: Stripe, next: string) => void;
+  onSpeak: (sentence: string) => void;
+  onPin?: (phrase: string) => void;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  const lane = LANE[stripe.source];
+  const size = (base: number) => base * scale * grow;
+  const take = (next: string) => {
+    setHover(null);
+    onTake(stripe, next);
+  };
+
+  return (
+    <div
+      data-source={stripe.source}
+      role="group"
+      data-scan-group
+      aria-label={`Stripe ${row + 1} of ${count}, ${sourceName(stripe)}. ${stripe.text}`}
+      className="flex flex-nowrap items-center"
+      style={{ gap }}
+      onMouseLeave={() => setHover(null)}
+    >
+      {/* One gutter for every mark, so the rows line up. The pin key
+          fills it, so the key is a full target. */}
+      <span
+        className="grid shrink-0 place-items-center"
+        style={{ width: TILE.markPx, height: tall }}
+      >
+        <SourceMark
+          source={stripe.source}
+          code={stripe.code}
+          kept={Boolean(stripe.kept)}
+          onPin={onPin ? () => onPin(stripe.text) : undefined}
+        />
+      </span>
+
+      <StripeWords gap={gap}>
+        {/* The words already typed are not shown again, so a tile always
+            adds something. A hover marks the tiles a press would take,
+            and the tile under the pointer is amber, the attention color. */}
+        {stripe.tokens.map((token, index) => {
+          if (index < stripe.hidden) return null;
+          const active = hover !== null && index <= hover;
+          const pointed = active && hover === index;
+          const punctuation = PUNCTUATION.test(token);
+          const tag = isTag(token);
+          // The typed words inside the row, so the user sees why it is here.
+          const found =
+            stripe.found !== undefined &&
+            index >= stripe.found[0] &&
+            index < stripe.found[1];
+
+          return (
+            <button
+              key={index}
+              type="button"
+              onMouseEnter={() => setHover(index)}
+              onFocus={() => setHover(index)}
+              onBlur={() => setHover(null)}
+              onClick={() => take(joinTokens(takeTokens(stripe, index + 1)))}
+              aria-label={
+                tag
+                  ? `${tagLabel(token)}, audio tag`
+                  : `${token}. Takes: ${joinTokens(takeTokens(stripe, index + 1)).trim()}`
+              }
+              // A word keeps its size and the tile its height. Only the
+              // padding shrinks to fit a row, and a longer row scrolls.
+              style={{
+                fontSize: word,
+                paddingInline: size(punctuation ? TILE.punctPadXPx : TILE.wordPadXPx),
+                minHeight: tall,
+              }}
+              className={cn(
+                "focus-attention rounded-chip inline-flex shrink-0 items-center border transition-colors",
+                punctuation ? "" : "font-medium",
+                found && "decoration-primary underline decoration-2 underline-offset-4",
+                pointed
+                  ? "border-attention-foreground bg-attention text-attention-foreground"
+                  : tag
+                    ? cn(TAG_TILE, active && "border-primary bg-primary/20")
+                    : active
+                      ? lane.active
+                      : lane.idle,
+              )}
+            >
+              {tag ? <TagMark label={tagLabel(token)} /> : token}
+            </button>
+          );
+        })}
+      </StripeWords>
+
+      <EndKey
+        stripe={stripe}
+        scale={scale}
+        tall={tall}
+        label={finishLabel}
+        onTake={take}
+        onSpeak={onSpeak}
+      />
+    </div>
+  );
+});
 
 /**
  * The words of one row, on one line. A row longer than the shrink allows
@@ -413,19 +482,20 @@ function StripeWords({ gap, children }: { gap: number; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
 
-  useLayoutEffect(() => {
+  const measure = () => {
     const words = box.current;
-    if (!words) return;
-    const measure = () =>
-      setMore(words.scrollLeft + words.clientWidth < words.scrollWidth - 1);
-    measure();
-    words.addEventListener("scroll", measure);
-    return () => words.removeEventListener("scroll", measure);
-  });
+    if (words) setMore(words.scrollLeft + words.clientWidth < words.scrollWidth - 1);
+  };
+
+  // The row measures when its words or its gap change, and on a scroll. A
+  // hover in another row does not read the layout of this one.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(measure, [gap, children]);
 
   return (
     <div
       ref={box}
+      onScroll={measure}
       // The ring of a focused tile needs room, so the box pads by 7 points.
       className={cn(
         "-my-[7px] flex min-w-0 flex-nowrap items-center overflow-x-auto px-[7px] py-[7px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
@@ -446,9 +516,14 @@ function StripeWords({ gap, children }: { gap: number; children: ReactNode }) {
  */
 function WordRow({
   words,
+  word: fontSize,
+  tall,
   onWord,
 }: {
   words: string[];
+  /** The word size and the key height, from the access profile. */
+  word: number;
+  tall: number;
   onWord: (word: string) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -478,7 +553,9 @@ function WordRow({
       role="group"
       aria-label="Words"
       data-scan-group
-      className="flex max-h-[calc(6.375rem+6px)] flex-wrap gap-1.5 overflow-hidden p-[3px]"
+      // Two lines of keys at the reach of the profile. The box pads by 7
+      // points, so the ring of a focused key is never cut.
+      className="-m-[7px] flex max-h-[calc(var(--spacing-reach)*2+var(--reach-gap)+0.875rem)] flex-wrap gap-[var(--reach-gap)] overflow-hidden p-[7px]"
     >
       {words.map((word) => (
         <button
@@ -488,11 +565,12 @@ function WordRow({
           inert={clipped.includes(word) || undefined}
           onClick={() => onWord(word)}
           aria-label={isTag(word) ? `${tagLabel(word)}, audio tag` : undefined}
+          style={{ fontSize, minHeight: tall }}
           className={cn(
-            "focus-attention inline-flex min-h-12 items-center rounded-lg border px-4 text-lg font-medium transition-colors",
+            "focus-attention rounded-chip inline-flex min-h-reach items-center border px-4 text-base font-medium transition-colors",
             isTag(word)
               ? TAG_TILE
-              : "border-chart-1/50 bg-card text-foreground hover:border-chart-1/70 hover:bg-chart-1/5",
+              : "border-border bg-card text-foreground hover:border-primary/50 hover:bg-primary/5",
           )}
         >
           {isTag(word) ? <TagMark label={tagLabel(word)} /> : word}

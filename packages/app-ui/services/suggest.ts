@@ -4,7 +4,7 @@
  * message of the user once. When a message it read is gone or changed, the
  * engine starts again from the messages that remain.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   createEngine,
@@ -75,6 +75,18 @@ export function useSuggestions(
   return suggestionsFor(theEngine(), draft, spaceId);
 }
 
+/** The note around the caret, as a model reads it. */
+export interface NoteAround {
+  before: string;
+  after: string;
+}
+
+/**
+ * The note around the caret, or a getter that reads it. Notes gives a getter,
+ * so a key press does not join the whole note until a request leaves.
+ */
+export type NoteSource = NoteAround | (() => NoteAround);
+
 /** The last rows of the stripe, from the writing service. */
 export function useCompletions({
   text,
@@ -87,11 +99,11 @@ export function useCompletions({
 }: {
   text: string;
   context: string;
-  history: string[];
+  history: readonly string[];
   spaceId: string;
   setup: SavedSetup | null;
   mood: MoodKey | null;
-  document?: { before: string; after: string };
+  document?: NoteSource;
 }): { rows: string[]; writing: boolean; problem: string | null } {
   // The note changes with every key, and only an edit of the typed words asks
   // again. The request reads the note as it stands when it leaves.
@@ -109,7 +121,7 @@ export function useCompletions({
   // The voice decides whether a suggestion can hold audio tags.
   const tags = tagsSpoken(useSpeechSettings());
   const previous = useRef({ text, spaceId, enabled, settingsKey, mood });
-  const historyKey = JSON.stringify(history.slice(-20));
+  const historyKey = useMemo(() => JSON.stringify(history.slice(-20)), [history]);
 
   useEffect(() => {
     // A new mood asks again at once, because the user wants its tone now.
@@ -133,7 +145,7 @@ export function useCompletions({
         typed: text,
         mood,
         tags,
-        document: note.current,
+        document: typeof note.current === "function" ? note.current() : note.current,
       });
 
       generate(

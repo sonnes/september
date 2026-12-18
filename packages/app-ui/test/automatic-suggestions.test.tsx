@@ -38,7 +38,11 @@ let show!: (text: string, spaceId?: string) => Promise<void>;
 async function render({
   initial = '',
   ...props
-}: { initial?: string; document?: { before: string; after: string }; finishLabel?: string } = {}) {
+}: {
+  initial?: string;
+  document?: { before: string; after: string } | (() => { before: string; after: string });
+  finishLabel?: string;
+} = {}) {
   function Composer() {
     const [shown, setShown] = useState({ text: initial, spaceId: 'space' });
     show = (text, spaceId = 'space') => act(async () => setShown({ text, spaceId }));
@@ -262,6 +266,19 @@ it('sends the note and the caret with a request from a note', async () => {
   await advance();
 
   await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  expect(JSON.stringify(bodyOf(request).messages)).toContain(JSON.stringify('Intro.\nhello <caret/>\nEnd.').slice(1, -1));
+});
+
+it('reads the note only when a request leaves', async () => {
+  const note = vi.fn(() => ({ before: 'Intro.\nhello ', after: '\nEnd.' }));
+  await render({ document: note });
+  await show('hello');
+  await show('hello ');
+  expect(note).not.toHaveBeenCalled();
+  await advance();
+
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  expect(note).toHaveBeenCalledTimes(1);
   expect(JSON.stringify(bodyOf(request).messages)).toContain(JSON.stringify('Intro.\nhello <caret/>\nEnd.').slice(1, -1));
 });
 
