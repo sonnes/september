@@ -29,26 +29,8 @@ async function createFirstSpace(rendered: Rendered): Promise<Space> {
 }
 
 describe('making a space', () => {
-  it('makes the space at once and opens its agent', async () => {
+  it('makes the space at once and opens it in Talk', async () => {
     await finishSetup(writing);
-    const rendered = await renderApp('/spaces');
-
-    const space = await createFirstSpace(rendered);
-
-    await vi.waitFor(() => expect(pathOf(rendered)).toBe(`/spaces/${spaceSlug(space.title)}/agent`));
-  });
-
-  it('opens Talk when no writing service is connected', async () => {
-    await finishSetup();
-    const rendered = await renderApp('/spaces');
-
-    const space = await createFirstSpace(rendered);
-
-    await vi.waitFor(() => expect(pathOf(rendered)).toBe(`/spaces/${spaceSlug(space.title)}/talk`));
-  });
-
-  it('opens Talk when the agent is off', async () => {
-    await finishSetup({ ...writing, agentEnabled: false });
     const rendered = await renderApp('/spaces');
 
     const space = await createFirstSpace(rendered);
@@ -62,8 +44,8 @@ describe('making a space', () => {
 
     const space = await createFirstSpace(rendered);
 
-    await vi.waitFor(() => expect(rendered.container.textContent).toContain('What is this space for?'));
-    expect(pathOf(rendered)).toBe(`/spaces/${spaceSlug(space.title)}/agent`);
+    await vi.waitFor(() => expect(rendered.container.textContent).toContain('Tell September what this space is for'));
+    expect(pathOf(rendered)).toBe(`/spaces/${spaceSlug(space.title)}/talk`);
     const tabs = [...rendered.container.querySelectorAll('nav[aria-label="Spaces"] button')].filter(
       tab => tab.textContent === space.title,
     );
@@ -202,5 +184,23 @@ describe('finding a space', () => {
       one.querySelector('span')?.textContent,
     );
     expect(titles).toEqual(['Physio']);
+  });
+});
+
+describe('the list of spaces', () => {
+  it('lists the space that changed last first', async () => {
+    await finishSetup();
+    addSpace('Old', { updated_at: 1 });
+    addSpace('New', { updated_at: 9 });
+    addSpace('Middle', { updated_at: 5 });
+    const { container } = await renderApp('/spaces');
+
+    await vi.waitFor(() =>
+      expect([...container.querySelectorAll('main li > button > span:first-child')].map(one => one.textContent)).toEqual([
+        'New',
+        'Middle',
+        'Old',
+      ]),
+    );
   });
 });

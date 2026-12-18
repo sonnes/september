@@ -131,3 +131,38 @@ it('speaks a sample in the sound in use', async () => {
     ),
   );
 });
+
+it('steps the speed with keys beside the slider, up to its end', async () => {
+  const { container } = await render({ speed: 1.1 });
+  const faster = container.querySelector<HTMLButtonElement>('button[aria-label="Increase Speed"]')!;
+  await press(faster);
+  await kept({ speed: 1.15 });
+  expect(container.querySelector('output')?.textContent).toBe('1.15');
+  await press(faster);
+  await kept({ speed: 1.2 });
+  expect(faster.getAttribute('aria-disabled')).toBe('true');
+  await press(faster);
+  expect(savedSpeech.get()?.speed).toBe(1.2);
+  await press(container.querySelector<HTMLButtonElement>('button[aria-label="Decrease Speed"]')!);
+  await kept({ speed: 1.15 });
+});
+
+it('turns the expressive audio tags of ElevenLabs on and off', async () => {
+  const { container } = await render();
+  const tags = await vi.waitFor(() => {
+    const found = container.querySelector<HTMLButtonElement>('[role="switch"]');
+    if (!found) throw new Error('No audio tags switch');
+    return found;
+  });
+  expect(tags.getAttribute('aria-checked')).toBe('false');
+  await press(tags);
+  await kept({ provider: 'dialogue' });
+  await press(container.querySelector<HTMLButtonElement>('[role="switch"]')!);
+  await kept({ provider: 'elevenlabs' });
+});
+
+it('links to the Voice page to change the voice', async () => {
+  const { container } = await render();
+  const link = [...container.querySelectorAll('a')].find(one => one.textContent?.includes('Change voice'));
+  expect(link?.getAttribute('href')).toBe('/voice');
+});

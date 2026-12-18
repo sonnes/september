@@ -31,6 +31,10 @@ the fields that are present, and then reads the setup with `savedSetupFrom`,
 the same reader as the settings. It preserves the setup owner ID, which both
 apps use to find restored rows.
 
+The setup no longer has a mode. The parser ignores the `mode` field of an
+older backup. The writer still puts `mode: "free"` in the setup, beside
+`voiceService`, because older builds refuse a setup without it.
+
 The file does not contain provider keys. It also excludes the selected audio
 output, last path, migration state, cached speech files, and local message
 audio paths. The Mac app keeps provider keys in the Keychain. The browser

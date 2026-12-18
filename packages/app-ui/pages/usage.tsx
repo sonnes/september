@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Download } from "lucide-react";
+import { Download, Keyboard } from "lucide-react";
 
 import { Button } from "@september/ui/components/button";
 import {
@@ -23,6 +23,9 @@ import { downloadUsageCsv, useElevenLabsQuota, useUsage } from "@september/app-u
 
 const SHORT_LIST = 8;
 
+/** Red text that keeps its contrast on the dark card. */
+const PROBLEM_TEXT = "text-red-700 dark:text-red-300";
+
 export function UsageSettings() {
   const [range, setRange] = useState<TimeRange>("month");
   const [showAll, setShowAll] = useState(false);
@@ -32,6 +35,7 @@ export function UsageSettings() {
     () => (showAll ? calls : calls.slice(0, SHORT_LIST)),
     [calls, showAll],
   );
+  const label = range === "day" ? "today" : `this ${range}`;
 
   return (
     <div className="flex flex-col gap-8">
@@ -45,9 +49,10 @@ export function UsageSettings() {
         <Button
           type="button"
           variant="outline"
-          className="h-11"
-          disabled={calls.length === 0}
-          onClick={() => downloadUsageCsv(calls)}
+          aria-disabled={calls.length === 0}
+          onClick={() => {
+            if (calls.length > 0) downloadUsageCsv(calls);
+          }}
         >
           <Download aria-hidden />
           Download CSV
@@ -57,11 +62,44 @@ export function UsageSettings() {
       {isPending ? (
         <div className="bg-muted h-64 animate-pulse rounded-surface" />
       ) : error ? (
-        <p className="text-destructive rounded-surface border border-dashed p-8 text-center text-sm">
+        <p className={`${PROBLEM_TEXT} rounded-surface border border-dashed p-8 text-center text-sm`}>
           {error.message}
         </p>
       ) : (
         <>
+          <UsageCard className="bg-primary/5 md:grid md:grid-cols-[minmax(0,1fr)_minmax(240px,0.62fr)] md:items-end md:gap-10">
+            <div className="space-y-5">
+              <h2 className="text-brand flex items-center gap-2 text-sm font-bold">
+                <Keyboard className="size-4" aria-hidden />
+                Efficiency
+              </h2>
+              <div className="text-7xl leading-none font-bold">
+                {Math.round(summary.messages.efficiency)}%
+              </div>
+              <p className="text-muted-foreground max-w-xl text-lg leading-relaxed">
+                less typing {label}. You typed{" "}
+                <strong className="text-foreground font-semibold">
+                  {formatCount(summary.messages.total_keys_typed)} keys
+                </strong>{" "}
+                to say{" "}
+                <strong className="text-foreground font-semibold">
+                  {formatCount(summary.messages.total_text_length)} characters
+                </strong>
+                .
+              </p>
+            </div>
+            <div className="mt-8 grid gap-3 sm:grid-cols-2 md:mt-0 md:grid-cols-1">
+              <QuietStat
+                label="Keystrokes saved"
+                value={formatCount(summary.messages.keystrokes_saved)}
+              />
+              <QuietStat
+                label="Messages spoken"
+                value={formatCount(summary.messages.total_messages)}
+              />
+            </div>
+          </UsageCard>
+
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <QuietStat label="Reported spend" value={formatCost(summary.services.total_usd)} />
             <QuietStat
@@ -136,7 +174,7 @@ export function UsageSettings() {
                         <td className="py-3 text-right whitespace-nowrap">{formatCount(call.latency_ms)} ms</td>
                         <td className="py-3 text-right">
                           <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${
-                            call.success ? "text-foreground" : "text-destructive"
+                            call.success ? "text-foreground" : PROBLEM_TEXT
                           }`}>
                             {call.cached ? "Reused" : call.success ? "Done" : "Failed"}
                           </span>
@@ -151,7 +189,7 @@ export function UsageSettings() {
               <Button
                 type="button"
                 variant="ghost"
-                className="mt-4 h-11"
+                className="mt-4"
                 onClick={() => setShowAll((value) => !value)}
               >
                 {showAll ? "Show less" : `Show all ${calls.length}`}

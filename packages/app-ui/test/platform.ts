@@ -156,7 +156,7 @@ function defaults(): Platform {
         choose: async () => {},
       },
     },
-    capabilities: { dashboard: true, eyeTracker: false, floatingPanel: false },
+    capabilities: { eyeTracker: false, floatingPanel: false },
   };
 }
 

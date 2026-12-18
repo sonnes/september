@@ -12,7 +12,6 @@ import { Ban, Volume2 } from "lucide-react";
 import { Button } from "@september/ui/components/button";
 import { Input } from "@september/ui/components/input";
 import { Label } from "@september/ui/components/label";
-import { Link } from "@tanstack/react-router";
 import { RadioGroupItem } from "@september/ui/components/radio-group";
 
 import { platform } from "@platform/adapter";
@@ -20,7 +19,6 @@ import { WRITING_SERVICES } from "@september/core/rules/onboarding";
 import { SERVICE_NAMES, type ServiceId } from "@september/core/rules/services";
 import type { Provider, ProviderStatus } from "@september/app-ui/platform";
 import { useConnections, useForgetKey, type Connections } from "@september/app-ui/services/connections";
-import type { ConnectionId } from "@september/core/rules/navigation";
 
 /**
  * The mark beside a service name.
@@ -32,7 +30,7 @@ import type { ConnectionId } from "@september/core/rules/navigation";
  */
 export function Mark({ service }: { service: ServiceId }) {
   const slot =
-    "grid size-9 shrink-0 place-items-center rounded-lg border border-zinc-200 bg-white";
+    "grid size-9 shrink-0 place-items-center rounded-control border border-zinc-200 bg-white dark:border-zinc-700";
 
   if (service === "elevenlabs") {
     return (
@@ -82,10 +80,11 @@ export function Status({
   text: string;
 }) {
   const skin = {
-    ready: "border-emerald-200 bg-emerald-50 text-emerald-700",
+    ready:
+      "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
     warn: "border-input bg-muted text-foreground",
-    idle: "border-zinc-200 bg-zinc-100 text-zinc-600",
-    bad: "border-red-200 bg-red-50 text-red-700",
+    idle: "border-zinc-200 bg-zinc-100 text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300",
+    bad: "border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300",
   }[tone];
 
   return (
@@ -110,20 +109,42 @@ export function CloudStatus({
   return <Status tone="idle" text="Not connected" />;
 }
 
-export function KeyPanel({ provider }: { provider: Provider }) {
-  const { connections, replace: onConnected } = useConnections();
+/** Where to make a key for a service that takes a pasted key. */
+const KEY_PAGES: Partial<Record<Provider, string>> = {
+  elevenlabs: "https://elevenlabs.io/app/settings/keys",
+};
+
+/**
+ * The connection of one cloud service, in the place that uses it.
+ * `onConnected` runs once a new connection works, so that place can choose
+ * the service.
+ */
+export function KeyPanel({
+  provider,
+  onConnected,
+}: {
+  provider: Provider;
+  onConnected?: () => void;
+}) {
+  const { connections, replace } = useConnections();
+  const connected = (next: ProviderStatus) => {
+    replace(next);
+    if (next.connected) onConnected?.();
+  };
   const status = connections[provider];
   const forget = useForgetKey();
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const keyId = useId();
+  const blocked = busy || !key.trim();
 
   async function connect() {
+    if (blocked) return;
     setBusy(true);
     setProblem("");
     try {
-      onConnected(await platform.providers.connect(provider, key.trim()));
+      connected(await platform.providers.connect(provider, key.trim()));
       setKey("");
     } catch (reason) {
       setProblem(reason instanceof Error ? reason.message : String(reason));
@@ -135,13 +156,13 @@ export function KeyPanel({ provider }: { provider: Provider }) {
   if (status.connected) {
     return (
       <div className="flex flex-wrap items-center gap-3">
-        <p className="text-xs font-semibold text-emerald-700">
+        <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
           ✓ {status.detail ?? "Connected"}
         </p>
         <Button
           type="button"
           variant="ghost"
-          className="h-9 px-3 text-xs"
+          className="px-3 text-xs"
           aria-disabled={forget.isPending}
           onClick={() => !forget.isPending && forget.mutate(provider)}
         >
@@ -156,7 +177,8 @@ export function KeyPanel({ provider }: { provider: Provider }) {
     );
   }
 
-  if (provider === "openrouter") return <OpenRouterConnect onConnected={onConnected} />;
+  if (provider === "openrouter") return <OpenRouterConnect onConnected={connected} />;
+  const keyPage = KEY_PAGES[provider];
 
   return (
     <>
@@ -170,23 +192,33 @@ export function KeyPanel({ provider }: { provider: Provider }) {
           spellCheck={false}
           value={key}
           onChange={(event) => setKey(event.target.value)}
-          className="h-11 w-full flex-1 font-mono sm:min-w-64"
+          className="w-full flex-1 font-mono sm:min-w-64"
         />
         <Button
           type="button"
           variant="outline"
-          className="h-11 px-4"
-          disabled={busy || !key.trim()}
+          className="px-4"
+          aria-disabled={blocked}
           onClick={connect}
         >
           {busy ? "Checking…" : "Connect"}
         </Button>
       </div>
       {problem && (
-        <p role="alert" className="text-xs font-semibold text-red-700">
+        <p role="alert" className="text-destructive text-xs font-semibold">
           {problem}
         </p>
       )}
+      {keyPage ? (
+        <Button
+          type="button"
+          variant="link"
+          className="justify-start px-0"
+          onClick={() => void platform.device.openInBrowser(keyPage)}
+        >
+          Get a key from {SERVICE_NAMES[provider]}
+        </Button>
+      ) : null}
     </>
   );
 }
@@ -220,10 +252,10 @@ function OpenRouterConnect({ onConnected }: { onConnected: (status: ProviderStat
     <div className="space-y-3">
       <p className="text-sm">Authorize September in OpenRouter. Your account controls access and spending.</p>
       <div className="flex flex-wrap gap-3">
-        <Button type="button" className="min-h-11" aria-disabled={busy} onClick={connect}>
+        <Button type="button" aria-disabled={busy} onClick={connect}>
           {busy ? "Waiting for OpenRouter…" : "Connect OpenRouter"}
         </Button>
-        {busy ? <Button type="button" variant="outline" className="min-h-11" onClick={() => active.current?.abort()}>Cancel</Button> : null}
+        {busy ? <Button type="button" variant="outline" onClick={() => active.current?.abort()}>Cancel</Button> : null}
       </div>
       {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
     </div>
@@ -232,7 +264,7 @@ function OpenRouterConnect({ onConnected }: { onConnected: (status: ProviderStat
 
 export function ElevenLabsImpactLink() {
   return (
-    <Button type="button" variant="link" className="h-auto min-h-11 justify-start whitespace-normal px-0 text-left"
+    <Button type="button" variant="link" className="justify-start whitespace-normal px-0 text-left"
       onClick={() => void platform.device.openInBrowser("https://elevenlabs.io/impact")}>
       ElevenLabs Impact Program
     </Button>
@@ -251,7 +283,6 @@ export function ServiceChoice({
   label,
   description,
   selected,
-  disabled,
   unready,
   badge,
   children,
@@ -260,7 +291,6 @@ export function ServiceChoice({
   label: string;
   description: string;
   selected: boolean;
-  disabled?: boolean;
   /**
    * The choice says it is not ready, and stays in the Tab and arrow order.
    * The handler of the group ignores it.
@@ -273,14 +303,14 @@ export function ServiceChoice({
     <div
       // A choice that is not ready has a dashed line, not a fade, so its
       // words stay readable.
-      className={`grid gap-4 rounded-xl border p-4 ${
+      className={`grid gap-4 rounded-surface border p-4 ${
         selected
           ? "border-brand ring-[3px] ring-indigo-500/30"
           : "border-border"
-      } ${disabled || unready ? "border-input border-dashed" : ""}`}
+      } ${unready ? "border-input border-dashed" : ""}`}
     >
       <label className="grid cursor-pointer grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-3 sm:grid-cols-[auto_auto_minmax(0,1fr)_auto] sm:gap-4">
-        <RadioGroupItem value={value} disabled={disabled} aria-disabled={unready || undefined} />
+        <RadioGroupItem value={value} aria-disabled={unready || undefined} />
         <Mark service={value} />
         <span>
           <span className="text-sm font-semibold">{label}</span>
@@ -321,24 +351,4 @@ export function appleState(connections: Connections): string {
     return "Apple Intelligence is not available on this device.";
   }
   return connections.apple.reason ?? "Turn it on in System Settings.";
-}
-
-export function ManageLink({
-  provider,
-  status,
-}: {
-  provider: ConnectionId;
-  status: ProviderStatus;
-}) {
-  return (
-    <Button
-      asChild
-      type="button"
-      variant={status.connected ? "outline" : "default"}
-    >
-      <Link to="/settings/connections/$provider" params={{ provider }}>
-        {status.connected ? "Manage" : "Set up"}
-      </Link>
-    </Button>
-  );
 }

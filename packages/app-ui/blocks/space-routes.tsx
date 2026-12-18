@@ -3,13 +3,11 @@ import { useNavigate } from "@tanstack/react-router";
 import { Bot, FileText, MessagesSquare, type LucideIcon } from "lucide-react";
 
 import { useCreateSpace, useSpaces } from "@september/app-ui/services/data";
-import { hasWritingService } from "@september/app-ui/services/ai";
 import { currentSetup, spaceModes } from "@september/app-ui/services/settings";
 import { noteSlug } from "@september/core/rules/notes";
 import { SPACE_MODE_TITLES } from "@september/core/rules/navigation";
 import { SPACE_MODES, type Space, type SpaceMode } from "@september/core/rules/records";
 import {
-  newSpaceMode,
   newSpaceTitle,
   rememberSpaceMode,
   spaceForSlug,
@@ -82,9 +80,8 @@ export interface NewSpace {
  *
  * The space exists from the press. Nothing is asked first: a user who cannot
  * type quickly should not have to write a paragraph before September will give
- * them somewhere to write it, and the space is where that question is asked
- * now. With AI Assistance connected the agent asks it, and with none the space
- * opens in Talk, where the user can speak straight away.
+ * them somewhere to write it. The space opens in Talk, where the user can
+ * speak straight away, and Talk offers to tell September what it is for.
  */
 export function useNewSpace(): NewSpace {
   const navigate = useNavigate();
@@ -97,9 +94,7 @@ export function useNewSpace(): NewSpace {
     return createSpace
       .mutateAsync(newSpaceTitle((spaces ?? []).map((one) => one.title)))
       .then((space) => {
-        return navigate(
-          spaceParams(space, newSpaceMode(hasWritingService(), agentEnabled())),
-        );
+        return navigate(spaceParams(space, "talk"));
       })
       .then(
         () => true,

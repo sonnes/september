@@ -45,7 +45,7 @@ export function VoicePicker({
           type="button"
           variant="outline"
           size="icon"
-          className="size-11 shrink-0 rounded-full"
+          className="shrink-0 rounded-full"
           aria-label={`Hear ${voice.name}`}
           aria-disabled={!voice.preview_url}
           onClick={() => {

@@ -26,13 +26,18 @@ Suggestions read `suggestionsModel` first. If this value is null, Suggestions
 read `defaultModel`. `modelConfigFor` in core takes a `GenerationFeature`, the
 job that asks for text, and owns this selection.
 
-AI Assistance shows the provider first. A provider change writes the new
-service into `defaultModel`, and into `suggestionsModel` when it is not null.
+AI Assistance shows the profile first: the name and the personal words. They
+show with every provider, also with no AI Assistance. An empty name field keeps
+the saved name. The provider follows. A provider change writes the new service
+into `defaultModel`, and into `suggestionsModel` when it is not null. The
+OpenRouter row holds its own connection. A connection that works makes
+OpenRouter the provider.
 
 The Suggestions section writes `suggestionsModel`. The Agent and phrases section
-writes `defaultModel`. Each section offers a curated list from
-`rules/model-config.ts`: Automatic, then a Frontier group and an Open models
-group. A saved model that is not on the list shows as the first row, "Current:
+writes `defaultModel`. Each section keeps its model list behind an Advanced
+model selection disclosure, which names the model in use. Automatic is the
+default. The list is curated in `rules/model-config.ts`: Automatic, then a
+Frontier group and an Open models group. A saved model that is not on the list shows as the first row, "Current:
 <id>".
 
 The browser stores the setup in IndexedDB. The desktop app stores the setup in
@@ -42,7 +47,8 @@ provider keys.
 ## Automatic Generation
 
 Writing settings also store `autoSuggestions`, `autoPhrases`, and
-`agentEnabled`. These switches work independently of the selected models. All
+`agentEnabled`. The switch of `autoSuggestions` is named AI sentence
+suggestions. These switches work independently of the selected models. All
 three default to `true`, including older saved setups and backups with missing
 fields.
 

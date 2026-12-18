@@ -1,38 +1,22 @@
+import type { ReactNode } from "react";
 import {
   createRootRoute,
   createRoute,
+  lazyRouteComponent,
   redirect,
   type RouteComponent,
 } from "@tanstack/react-router";
 
-import { OnboardingLayout } from "@september/app-ui/layouts/onboarding";
-import { SettingsLayout } from "@september/app-ui/layouts/settings";
 import { APP_NAV } from "@september/app-ui/navigation";
 import { platform } from "@platform/adapter";
-import { AgentScreen } from "@september/app-ui/pages/agent";
-import { HelpScreen } from "@september/app-ui/pages/help";
-import { NotesScreen } from "@september/app-ui/pages/notes";
-import { AccessSettings } from "@september/app-ui/pages/settings-access";
-import { DataSettings } from "@september/app-ui/pages/settings-data";
-import { ConnectionScreen, SetupSettings } from "@september/app-ui/pages/settings-services";
-import { WritingSettings } from "@september/app-ui/pages/settings-writing";
-import { SpacesScreen } from "@september/app-ui/pages/spaces";
-import {
-  ChooseStep,
-  ConnectStep,
-  FinishStep,
-  ProfileStep,
-  WelcomeStep,
-} from "@september/app-ui/pages/steps";
 import { TalkScreen } from "@september/app-ui/pages/talk";
-import { UsageSettings } from "@september/app-ui/pages/usage";
-import { VoiceCloneScreen, VoiceScreen } from "@september/app-ui/pages/voice";
 import { currentSetup } from "@september/app-ui/services/settings";
-import { helpGuide } from "@september/core/rules/help/search";
+import { isHelpGuideSlug } from "@september/core/rules/help/slugs";
 import {
   capabilityPaths,
-  isConnectionId,
+  SETTINGS_SECTIONS,
   type AppPath,
+  type PlatformPath,
   type SettingsPath,
 } from "@september/core/rules/navigation";
 import { isSetupDone, STEPS, type StepPath } from "@september/core/rules/onboarding";
@@ -44,8 +28,8 @@ export interface AppRoutes {
   home: { component: RouteComponent } | { beforeLoad: () => Promise<never> };
   /** Pages outside the shell that need no setup. */
   publicPages?: Record<string, RouteComponent>;
-  /** The pages that only this platform has, by their navigation path. */
-  pages?: Partial<Record<AppPath, RouteComponent>>;
+  /** The pages that only this platform has, by their path. */
+  pages?: Partial<Record<AppPath | PlatformPath, RouteComponent>>;
   /** The Settings sections that only this platform has. */
   sections?: Partial<Record<SettingsPath, RouteComponent>>;
   /**
@@ -67,13 +51,57 @@ function checkPages(given: string[]): void {
 
 const finished = () => isSetupDone(currentSetup());
 
+// Talk is the screen the app opens on, so it is in the first bundle. Every
+// other screen loads when a route first needs it.
+const OnboardingLayout = lazyRouteComponent(
+  () => import("@september/app-ui/layouts/onboarding"),
+  "OnboardingLayout",
+);
+const SettingsLayout = lazyRouteComponent(
+  () => import("@september/app-ui/layouts/settings"),
+  "SettingsLayout",
+);
+const steps = () => import("@september/app-ui/pages/steps");
+const AgentScreen = lazyRouteComponent(() => import("@september/app-ui/pages/agent"), "AgentScreen");
+const HelpScreen = lazyRouteComponent(() => import("@september/app-ui/pages/help"), "HelpScreen");
+const NotesScreen = lazyRouteComponent(() => import("@september/app-ui/pages/notes"), "NotesScreen");
+const SpacesScreen = lazyRouteComponent(() => import("@september/app-ui/pages/spaces"), "SpacesScreen");
+const VoiceScreen = lazyRouteComponent(() => import("@september/app-ui/pages/voice"), "VoiceScreen");
+
 const STEP_PAGES: Record<StepPath, RouteComponent> = {
-  "/welcome": WelcomeStep,
-  "/choose": ChooseStep,
-  "/profile": ProfileStep,
-  "/connect": ConnectStep,
-  "/finish": FinishStep,
+  "/welcome": lazyRouteComponent(steps, "WelcomeStep"),
+  "/choose": lazyRouteComponent(steps, "ChooseStep"),
+  "/profile": lazyRouteComponent(steps, "ProfileStep"),
+  "/connect": lazyRouteComponent(steps, "ConnectStep"),
 };
+
+/** The Settings sections that every platform has, by their path. */
+const SECTION_PAGES: Record<string, RouteComponent> = {
+  "/settings/access": lazyRouteComponent(
+    () => import("@september/app-ui/pages/settings-access"),
+    "AccessSettings",
+  ),
+  "/settings/writing": lazyRouteComponent(
+    () => import("@september/app-ui/pages/settings-writing"),
+    "WritingSettings",
+  ),
+  "/settings/usage": lazyRouteComponent(() => import("@september/app-ui/pages/usage"), "UsageSettings"),
+  "/settings/data": lazyRouteComponent(
+    () => import("@september/app-ui/pages/settings-data"),
+    "DataSettings",
+  ),
+};
+
+/**
+ * A route component that reads its own params. It carries the preload of the
+ * lazy screen it draws, so the router loads the screen before it draws it.
+ */
+function withParams(
+  screen: Pick<RouteComponent, "preload">,
+  component: () => ReactNode,
+): RouteComponent {
+  return Object.assign(component, { preload: screen.preload });
+}
 
 /**
  * The route tree of the app. Setup runs once: an unfinished setup sends an
@@ -125,7 +153,11 @@ export function createAppRoutes({
     createRoute({ getParentRoute: () => appRoute, path, component });
 
   const section = (path: string, component: RouteComponent) =>
-    createRoute({ getParentRoute: () => settingsRoute, path, component });
+    createRoute({
+      getParentRoute: () => settingsRoute,
+      path: path.slice("/settings".length),
+      component,
+    });
 
   const talkRoute = createRoute({
     getParentRoute: () => appRoute,
@@ -138,49 +170,42 @@ export function createAppRoutes({
   const agentRoute = createRoute({
     getParentRoute: () => appRoute,
     path: "/spaces/$slug/agent",
-    component: function Agent() {
+    component: withParams(AgentScreen, function Agent() {
       return <AgentScreen slug={agentRoute.useParams().slug} />;
-    },
+    }),
   });
 
   const notesRoute = createRoute({
     getParentRoute: () => appRoute,
     path: "/spaces/$slug/notes",
-    component: function Notes() {
+    component: withParams(NotesScreen, function Notes() {
       return <NotesScreen slug={notesRoute.useParams().slug} />;
-    },
+    }),
   });
 
   const noteRoute = createRoute({
     getParentRoute: () => appRoute,
     path: "/spaces/$slug/notes/$noteSlug",
-    component: function Note() {
+    component: withParams(NotesScreen, function Note() {
       const { slug, noteSlug } = noteRoute.useParams();
       return <NotesScreen slug={slug} noteSlug={noteSlug} />;
-    },
+    }),
   });
 
-  const connectionRoute = createRoute({
-    getParentRoute: () => settingsRoute,
-    path: "/connections/$provider",
-    beforeLoad: ({ params }) => {
-      if (!isConnectionId(params.provider)) throw redirect({ to: "/settings" });
-    },
-    component: function Connection() {
-      const { provider } = connectionRoute.useParams();
-      return isConnectionId(provider) ? <ConnectionScreen provider={provider} /> : null;
-    },
-  });
+  // Settings itself shows its first section. A redirect here would change
+  // the address while the last screen still shows, and the focus would land
+  // on that screen.
+  const settingsIndexRoute = section("/settings/", SECTION_PAGES[SETTINGS_SECTIONS[0].path]);
 
   const helpGuideRoute = createRoute({
     getParentRoute: () => shellRoute,
     path: "/help/$guideSlug",
     beforeLoad: ({ params }) => {
-      if (!helpGuide(params.guideSlug)) throw redirect({ to: "/help" });
+      if (!isHelpGuideSlug(params.guideSlug)) throw redirect({ to: "/help" });
     },
-    component: function HelpGuide() {
+    component: withParams(HelpScreen, function HelpGuide() {
       return <HelpScreen guideSlug={helpGuideRoute.useParams().guideSlug} />;
-    },
+    }),
   });
 
   return rootRoute.addChildren([
@@ -203,18 +228,12 @@ export function createAppRoutes({
         notesRoute,
         noteRoute,
         page("/voice", VoiceScreen),
-        page("/voice/clone", VoiceCloneScreen),
         ...Object.entries(pages).map(([path, component]) => page(path, component)),
         settingsRoute.addChildren([
-          section("/", SetupSettings),
-          section("/access", AccessSettings),
-          section("/writing", WritingSettings),
-          section("/usage", UsageSettings),
-          section("/data", DataSettings),
-          ...Object.entries(sections).map(([path, component]) =>
-            section(path.slice("/settings".length), component),
+          settingsIndexRoute,
+          ...Object.entries({ ...SECTION_PAGES, ...sections }).map(([path, component]) =>
+            section(path, component),
           ),
-          connectionRoute,
         ]),
       ]),
     ]),

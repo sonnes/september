@@ -9,7 +9,7 @@ import { navFor } from "@september/core/rules/navigation";
 import { useSpaces } from "@september/app-ui/services/data";
 import type { Space } from "@september/core/rules/records";
 import { Screen } from "@september/app-ui/blocks/screen";
-import { filterSpaces, timeAgo } from "@september/core/rules/spaces";
+import { byRecent, filterSpaces, timeAgo } from "@september/core/rules/spaces";
 
 import { EmptyState, Problem } from "@september/app-ui/blocks/states";
 import { DeleteSpaceDialog } from "@september/app-ui/blocks/delete-space-dialog";
@@ -28,7 +28,7 @@ export function SpacesScreen() {
   const newSpace = useNewSpace();
 
   const shown = useMemo(
-    () => filterSpaces(spaces ?? [], search),
+    () => byRecent(filterSpaces(spaces ?? [], search)),
     [spaces, search],
   );
 
@@ -103,13 +103,13 @@ export function SpacesScreen() {
       ) : null}
 
       {shown.length ? (
-        <ul className="flex flex-col divide-y rounded-xl border">
+        <ul className="flex flex-col divide-y rounded-surface border">
           {shown.map((space) => (
             <li key={space.id} className="flex items-center gap-2 px-2">
               <button
                 type="button"
                 onClick={() => navigate(openParams(space))}
-                className="focus-attention hover:text-brand min-h-14 min-w-0 flex-1 rounded-md px-2 py-3 text-left transition-colors"
+                className="focus-attention hover:text-brand min-h-14 min-w-0 flex-1 rounded-control px-2 py-3 text-left transition-colors"
               >
                 <span className="block truncate text-base font-medium">
                   {space.title}

@@ -4,7 +4,6 @@ import { CLOSED_PANEL, PANEL_TABS, panelStateFrom, type PanelState } from "./pan
 import { presentSettings, type PresentSettings } from "./present/settings.ts";
 import { PRESENT_TONES } from "./present/stage.ts";
 import {
-  SETUP_MODES,
   savedSetupFrom,
   speechFromOlderSetup,
   WRITING_SERVICES,
@@ -314,7 +313,6 @@ function setupFrom(value: unknown): SavedSetup | null {
     name: stringOf(row.name, "setup name", { empty: false }),
     speakingStyle: stringOf(row.speakingStyle, "setup speaking style"),
     personalWords: stringOf(row.personalWords, "setup personal words"),
-    mode: oneOf(row.mode, SETUP_MODES, "setup mode"),
     access: parseAccess(row.access),
     autoSuggestions: given(row.autoSuggestions, (field) =>
       booleanOf(field, "automatic suggestions"),
@@ -707,13 +705,13 @@ export function encodeBackup(backup: SeptemberBackup): string {
       left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
     );
   const { setup, speech } = backup.settings;
-  // Older builds refuse a setup without its voice service, so the backup
-  // still names it. This build reads the voice from `speech`.
+  // Older builds refuse a setup without its voice service or its mode, so the
+  // backup still names both. This build reads the voice from `speech`.
   const voiceService = !speech || speech.provider === "system" ? "system" : "elevenlabs";
   return `${JSON.stringify(
     {
       ...backup,
-      settings: { ...backup.settings, setup: setup && { ...setup, voiceService } },
+      settings: { ...backup.settings, setup: setup && { ...setup, voiceService, mode: "free" } },
       spaces: byId(backup.spaces),
       messages: byId(backup.messages),
       agentMessages: byId(backup.agentMessages),

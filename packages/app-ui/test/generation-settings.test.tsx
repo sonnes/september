@@ -6,7 +6,7 @@ import { AGENT_MODELS, SUGGESTIONS_MODELS } from '@september/core/rules/model-co
 import type { SavedSetup } from '@september/core/rules/onboarding';
 
 import { platform } from './platform';
-import { finishSetup, press, renderApp, typeInto } from './render';
+import { findButton, finishSetup, press, renderApp, typeInto } from './render';
 
 const saved = (): SavedSetup => setup.get()!;
 
@@ -188,17 +188,18 @@ it('does not move to a provider that is not connected', async () => {
 
 it('shows the instructions field only for a custom speaking style', async () => {
   const container = await open();
-  expect(container.querySelector('textarea')).toBeNull();
-  await press(row(section('Speaking style', container), 'Custom'));
-  expect(container.querySelector('textarea')).not.toBeNull();
-  await press(row(section('Speaking style', container), 'Plain'));
-  expect(container.querySelector('textarea')).toBeNull();
+  const style = () => section('Speaking style', container)!;
+  expect(style().querySelector('textarea')).toBeNull();
+  await press(row(style(), 'Custom'));
+  expect(style().querySelector('textarea')).not.toBeNull();
+  await press(row(style(), 'Plain'));
+  expect(style().querySelector('textarea')).toBeNull();
 });
 
 it('saves custom instructions half a second after the last key', async () => {
   const container = await open();
   await press(row(section('Speaking style', container), 'Custom'));
-  const field = container.querySelector('textarea')!;
+  const field = section('Speaking style', container)!.querySelector('textarea')!;
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     await typeInto(field, 'Be brief');
@@ -214,4 +215,54 @@ it('saves custom instructions half a second after the last key', async () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+/** The field that a label with exactly this text names. */
+function labelled(container: HTMLElement, text: string): HTMLInputElement | HTMLTextAreaElement {
+  const label = [...container.querySelectorAll('label')].find(one => one.textContent === text);
+  const field = label && (document.getElementById(label.htmlFor) as HTMLInputElement | null);
+  if (!field) throw new Error(`No field labelled ${text}`);
+  return field;
+}
+
+it('edits the name and the personal words with no provider', async () => {
+  await setup.set({ ...saved(), defaultModel: { service: 'none', model: '' } });
+  const container = await open();
+
+  await typeInto(labelled(container, 'Name'), 'Ravi Atluri');
+  await typeInto(labelled(container, 'Personal words'), 'Miso, Hyderabad');
+  labelled(container, 'Personal words').blur();
+
+  await vi.waitFor(() =>
+    expect(saved()).toMatchObject({ name: 'Ravi Atluri', personalWords: 'Miso, Hyderabad' }),
+  );
+});
+
+it('keeps the saved name while the name field is empty', async () => {
+  const container = await open();
+  const name = labelled(container, 'Name');
+
+  await typeInto(name, '   ');
+
+  expect(name.getAttribute('aria-invalid')).toBe('true');
+  expect(saved().name).toBe('Ravi');
+});
+
+it('connects OpenRouter in place and makes it the provider', async () => {
+  vi.mocked(platform.providers.status).mockResolvedValue([
+    { provider: 'openrouter', connected: false, label: null, detail: null },
+    { provider: 'elevenlabs', connected: false, label: null, detail: null },
+  ]);
+  vi.mocked(platform.providers.connectOpenRouter).mockResolvedValue({
+    provider: 'openrouter',
+    connected: true,
+    label: null,
+    detail: 'Signed in',
+  });
+  await setup.set({ ...saved(), defaultModel: { service: 'none', model: '' } });
+  const container = await open();
+
+  await press(await findButton('Connect OpenRouter', container));
+
+  await vi.waitFor(() => expect(saved().defaultModel).toEqual({ service: 'openrouter', model: '' }));
 });

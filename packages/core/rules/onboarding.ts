@@ -6,23 +6,10 @@ import {
   type ModelSettings,
   type WritingModelConfig,
 } from "./model-config.ts";
-import {
-  DEFAULT_SPEECH,
-  speechServices,
-  type SpeechService,
-  type SpeechServiceChoice,
-  type SpeechSettings,
-} from "./voice.ts";
-
-export const SETUP_MODES = ["free", "advanced"] as const;
-
-export type SetupMode = (typeof SETUP_MODES)[number];
+import { DEFAULT_SPEECH, type Speaker, type SpeechSettings } from "./voice.ts";
 
 /** The service that suggests words while the user types. */
 export type WritingService = WritingModelConfig["service"];
-
-/** The voices that setup offers. The Dialogue voice is on the Voice screen. */
-export type SetupVoice = Exclude<SpeechService, "dialogue">;
 
 /** The setup answers that the app keeps. */
 export interface SetupAnswers extends ModelSettings {
@@ -32,14 +19,13 @@ export interface SetupAnswers extends ModelSettings {
   name: string;
   speakingStyle: string;
   personalWords: string;
-  mode: SetupMode | null;
   /** How the person chooses things, and how large the screen must be. */
   access: AccessProfile;
 }
 
 /** The answers of the setup steps. The voice goes to the speech settings, not to the setup. */
 export interface OnboardingDraft extends SetupAnswers {
-  voiceService: SetupVoice;
+  voiceService: Speaker;
 }
 
 /** The finished setup, with the identifier of the owner beside its answers. */
@@ -69,7 +55,6 @@ export const DEFAULT_ANSWERS: SetupAnswers = {
   name: "",
   speakingStyle: SPEAKING_STYLES[0].value,
   personalWords: "",
-  mode: "free",
   defaultModel: { service: "none", model: "" },
   suggestionsModel: null,
   autoSuggestions: true,
@@ -84,7 +69,7 @@ export const DEFAULT_DRAFT: OnboardingDraft = { ...DEFAULT_ANSWERS, voiceService
 /**
  * A saved setup in the current shape. A setup saved before a switch existed
  * has the switch on, and one saved with a single flat model gets the model
- * settings.
+ * settings. The mode of an older setup is dropped.
  */
 export function savedSetupFrom(saved: SavedSetup | null): SavedSetup | null {
   if (!saved) return null;
@@ -92,8 +77,10 @@ export function savedSetupFrom(saved: SavedSetup | null): SavedSetup | null {
     voiceService: _voiceService,
     writingService: _writingService,
     writingModel: _writingModel,
+    mode: _mode,
     ...answers
-  } = saved as SavedSetup & Record<"voiceService" | "writingService" | "writingModel", unknown>;
+  } = saved as SavedSetup &
+    Record<"voiceService" | "writingService" | "writingModel" | "mode", unknown>;
   return {
     ...answers,
     ...modelSettingsFrom(saved),
@@ -126,12 +113,6 @@ export const WRITING_SERVICES = [
   description: string;
 }[];
 
-/** The voices that setup offers. `systemVoice` describes the voice of this platform. */
-export const setupVoices = (systemVoice: string) =>
-  speechServices(systemVoice).filter(
-    (choice): choice is SpeechServiceChoice & { value: SetupVoice } => choice.value !== "dialogue",
-  );
-
 /**
  * The speech settings of a setup saved before setup wrote them, or null.
  * That setup names its voice service.
@@ -140,6 +121,9 @@ export function speechFromOlderSetup(setup: unknown): SpeechSettings | null {
   const service = (setup as { voiceService?: unknown } | null)?.voiceService;
   return service === "elevenlabs" ? { ...DEFAULT_SPEECH, provider: "elevenlabs" } : null;
 }
+
+/** The space that the end of setup makes for a person who has none. */
+export const FIRST_SPACE_TITLE = "Everyday";
 
 export const STEPS = [
   {
@@ -176,14 +160,6 @@ export const STEPS = [
     subtitle:
       "Both answers are ready. Change one only if you want a different service.",
     helper: "You can change every service later, in Settings.",
-    action: "Continue",
-  },
-  {
-    path: "/finish",
-    label: "Finish",
-    title: "You’re all set.",
-    subtitle: "Review your choices before you start communicating.",
-    helper: "You can change this anytime in Settings.",
     action: "Start communicating",
   },
 ] as const;
@@ -209,14 +185,9 @@ export function previousStep(path: StepPath): StepPath | null {
   return index > 0 ? STEPS[index - 1].path : null;
 }
 
-/**
- * Setup is done when it holds the two answers every screen needs: a name and
- * a mode.
- */
-export function isSetupDone(
-  setup: Pick<OnboardingDraft, "name" | "mode"> | null,
-): boolean {
-  return Boolean(setup && setup.name.trim() && setup.mode);
+/** Setup is done when it holds the one answer every screen needs: a name. */
+export function isSetupDone(setup: Pick<OnboardingDraft, "name"> | null): boolean {
+  return Boolean(setup && setup.name.trim());
 }
 
 /** A step after About you needs a name. */

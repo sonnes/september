@@ -15,6 +15,7 @@ import {
   SidebarRail,
 } from "@september/ui/components/sidebar";
 
+import { platform } from "@platform/adapter";
 import { BrandMark, BrandWordmark } from "@september/app-ui/blocks/brand";
 import { APP_NAV, pageOf } from "@september/app-ui/navigation";
 import { ApplyAccess } from "@september/app-ui/blocks/access";
@@ -27,6 +28,8 @@ import {
   SkipLink,
   useRouteFocus,
 } from "@september/app-ui/blocks/screen";
+import { useSpaces } from "@september/app-ui/services/data";
+import { openingPath } from "@september/core/rules/navigation";
 
 /** The app sidebar starts collapsed; manual toggles survive resizing. */
 export function AppShell() {
@@ -84,16 +87,17 @@ function AppSidebar() {
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
+  const { data: spaces } = useSpaces();
 
   return (
     <Sidebar variant="inset" collapsible="icon">
       <SidebarHeader className="group-data-[collapsible=icon]:px-0.5">
-        {/* Home, the way every site puts it behind its own name. On the
-            desktop app `/` sends the user back to where they were. */}
+        {/* Home, the way every site puts it behind its own name: Talk of
+            the space that changed last, or the first page with no space. */}
         <Link
-          to="/"
+          to={openingPath(null, spaces ?? [], platform.capabilities)}
           aria-label="September home"
-          className="focus-attention-inset group-data-[collapsible=icon]:justify-center flex h-12 items-center gap-2 rounded-lg outline-hidden"
+          className="focus-attention-inset group-data-[collapsible=icon]:justify-center flex h-12 items-center gap-2 rounded-control outline-hidden"
         >
           <BrandMark size={32} className="size-8 rounded-lg" />
           <BrandWordmark

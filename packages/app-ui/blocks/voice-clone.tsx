@@ -1,7 +1,8 @@
 import { type ChangeEvent, type DragEvent, type FormEvent, useEffect, useRef, useState } from "react";
-import { Link } from "@tanstack/react-router";
 import { CheckCircle2, ChevronLeft, ChevronRight, Mic, Play, Square, Trash2, Upload } from "lucide-react";
 import { Button } from "@september/ui/components/button";
+import { Callout } from "@september/ui/components/callout";
+import { KeyPanel } from "@september/app-ui/blocks/services";
 import { ChoiceKey } from "@september/app-ui/blocks/pick-list";
 import { Input } from "@september/ui/components/input";
 import { Label } from "@september/ui/components/label";
@@ -255,25 +256,20 @@ export function VoiceCloneForm({
   draft: VoiceCloneDraft;
   onCreated: (created: CreatedVoice) => void | Promise<void>;
 }) {
+  const blocked =
+    connected !== true || !draft.hasSamples || draft.recording || draft.submitting;
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (blocked) return;
     void draft.submit(onCreated);
   };
 
   return (
     <form onSubmit={submit} className="space-y-6 pb-12">
       {connected === false ? (
-        <div className="rounded-control border border-input bg-muted text-foreground p-4 text-sm">
-          Add an ElevenLabs key before you create a voice.{" "}
-          <Link
-            to="/settings/connections/$provider"
-            params={{ provider: "elevenlabs" }}
-            className="font-semibold underline"
-          >
-            Open ElevenLabs in Settings
-          </Link>
-          .
-        </div>
+        <Callout tone="warning" title="Connect ElevenLabs before you create a voice">
+          <KeyPanel provider="elevenlabs" />
+        </Callout>
       ) : null}
 
       <section className="space-y-4 rounded-surface border bg-card p-5 shadow-sm">
@@ -335,7 +331,6 @@ export function VoiceCloneForm({
             value={draft.name}
             onChange={(event) => draft.setName(event.target.value)}
             placeholder="My voice"
-            className="h-11"
             required
           />
         </div>
@@ -360,16 +355,7 @@ export function VoiceCloneForm({
         </p>
       ) : null}
 
-      <Button
-        type="submit"
-        className="h-11 w-full"
-        disabled={
-          connected !== true ||
-          !draft.hasSamples ||
-          draft.recording ||
-          draft.submitting
-        }
-      >
+      <Button type="submit" className="w-full" aria-disabled={blocked}>
         {connected === null
           ? "Checking ElevenLabs…"
           : connected === false
@@ -418,7 +404,6 @@ function UploadSamples({ draft }: { draft: VoiceCloneDraft }) {
         <Button
           type="button"
           variant="outline"
-          className="h-11"
           onClick={() => inputRef.current?.click()}
         >
           Choose audio
@@ -446,14 +431,14 @@ function UploadSamples({ draft }: { draft: VoiceCloneDraft }) {
           {draft.uploaded.map((file, index) => (
             <li
               key={`${file.name}-${file.lastModified}-${index}`}
-              className="bg-muted flex min-h-11 items-center gap-3 rounded-control px-3"
+              className="bg-muted flex min-h-reach items-center gap-3 rounded-control px-3"
             >
               <span className="min-w-0 flex-1 truncate text-sm">{file.name}</span>
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-11 shrink-0"
+                className="shrink-0"
                 aria-label={`Remove ${file.name}`}
                 onClick={() => draft.removeUpload(file)}
               >
@@ -489,7 +474,7 @@ function RecordSamples({ draft }: { draft: VoiceCloneDraft }) {
           type="button"
           variant="outline"
           size="icon"
-          className="size-11 shrink-0 rounded-full"
+          className="shrink-0 rounded-full"
           aria-label="Previous sample"
           onClick={() => move(index - 1)}
         >
@@ -497,12 +482,11 @@ function RecordSamples({ draft }: { draft: VoiceCloneDraft }) {
         </Button>
         <div className="min-w-0 flex-1 rounded-control border bg-muted/50 p-4">
           <p className="text-sm font-medium">{sample.text}</p>
-          <div className="mt-3 flex min-h-11 items-center gap-2">
+          <div className="mt-3 flex min-h-reach items-center gap-2">
             {status === "recording" ? (
               <Button
                 type="button"
                 variant="outline"
-                className="h-11"
                 onClick={() => draft.stopRecording(sample.id)}
               >
                 <Square aria-hidden />
@@ -513,7 +497,6 @@ function RecordSamples({ draft }: { draft: VoiceCloneDraft }) {
                 <Button
                   type="button"
                   variant="outline"
-                  className="h-11"
                   onClick={() =>
                     playing
                       ? draft.stopPlaying()
@@ -527,7 +510,6 @@ function RecordSamples({ draft }: { draft: VoiceCloneDraft }) {
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-11"
                   aria-label="Delete this recording"
                   onClick={() => draft.removeRecording(sample.id)}
                 >
@@ -542,7 +524,6 @@ function RecordSamples({ draft }: { draft: VoiceCloneDraft }) {
               <Button
                 type="button"
                 variant="outline"
-                className="h-11"
                 onClick={() => draft.startRecording(sample.id)}
               >
                 <Mic aria-hidden />
@@ -560,7 +541,7 @@ function RecordSamples({ draft }: { draft: VoiceCloneDraft }) {
           type="button"
           variant="outline"
           size="icon"
-          className="size-11 shrink-0 rounded-full"
+          className="shrink-0 rounded-full"
           aria-label="Next sample"
           onClick={() => move(index + 1)}
         >

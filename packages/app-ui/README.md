@@ -20,7 +20,7 @@ different in the browser and on the Mac:
 | `providers`    | The status, the keys, the OpenRouter sign-in, the voices, the quota, and the clones. |
 | `writing`      | The endpoint and the key of OpenRouter, and of Apple Intelligence where it runs.     |
 | `device`       | The identity, the browser, and the sound outputs.                                    |
-| `capabilities` | The flags `dashboard`, `eyeTracker`, and `floatingPanel`.                            |
+| `capabilities` | The flags `eyeTracker` and `floatingPanel`.                                          |
 
 An optional member is a capability. A platform that cannot do the work has no
 such member. The optional members are `writing.apple`, `device.fullScreen`,
@@ -105,18 +105,48 @@ Help, the pages, and the Settings sections. Each app gives what only it has:
 | `shell`       | `AppShell` from `layouts/app.tsx` | `PanelShell` from `layouts/panel.tsx`, with `onHide` |
 | `home`        | The landing page                  | A redirect to `openingPath`                          |
 | `publicPages` | The legal pages                   | None                                                 |
-| `pages`       | `/dashboard`                      | `/eyetracker`                                        |
+| `pages`       | None                              | `/eyetracker`                                        |
 | `sections`    | None                              | `/settings/panel`                                    |
 | `settingsReady` | Reads the settings once         | None, because the app reads them before it mounts    |
 
 The setup steps and the app pages await `settingsReady` before their guards
 read the setup.
 
-The keys of `pages` and `sections` are paths of `APP_PAGES` and
-`SETTINGS_SECTIONS`. They must be the paths that the capabilities of the
+The keys of `pages` and `sections` are paths of `APP_PAGES`, `PLATFORM_PAGES`,
+and `SETTINGS_SECTIONS`. They must be the paths that the capabilities of the
 platform offer, or `createAppRoutes` throws. Setup runs once. Before setup is done, an app page goes
 to `/welcome`. After setup is done, a setup step goes to the first page of
-`APP_NAV`.
+`APP_NAV`, `/spaces`.
+
+Setup has four steps: Welcome, How you choose, About you, and Connect. Start
+communicating on Connect saves the setup and opens Talk. A person with no space
+gets a first space, `Everyday`, with the starter phrases. A new space opens in
+Talk too.
+
+Talk is in the first bundle. Every other screen, the setup layout and steps,
+and the Settings layout and sections load with `lazyRouteComponent` when a
+route first needs them. A route that reads its params carries the `preload` of
+its lazy screen, so the router loads the screen before it draws it. The Help
+guide route checks its slug with `isHelpGuideSlug` from
+`@september/core/rules/help/slugs`, so the Help catalog loads only with Help.
+
+Settings opens on Access: `/settings` and `/settings/access` show the same
+section. A redirect would change the address while the last screen still
+shows, and the focus would land on that screen. Settings has no Services
+section. AI Assistance holds the OpenRouter connection, and `/voice` holds the
+ElevenLabs connection, each with `KeyPanel` from `blocks/services.tsx`. A
+connection that works chooses its service. AI Assistance starts with the
+profile, the name and the personal words, which show with every provider.
+
+`/voice` shows who speaks, the ElevenLabs account, the voices, and the sound
+card of `blocks/speech-settings.tsx`. Cloning opens in a sheet over `/voice`.
+The draft of the clone belongs to the page, so a closed sheet keeps its
+samples. The sound card in the space rail links to `/voice` with Change voice.
+Each slider of the sound card has a minus key and a plus key.
+
+The brand of the sidebar opens `openingPath`: Talk of the space that changed
+last, or `/spaces`. Settings → Usage shows the typing that the spoken messages
+saved, beside the service use.
 
 `navigation.ts` gives `APP_NAV` and `SETTINGS_NAV`. They are the lists of
 `@september/core/rules/navigation` for the capabilities of the platform, with
@@ -199,27 +229,37 @@ so the keys of Eyes fit a panel of 400 points.
 
 ## Setup
 
-Setup goes Welcome, How you choose, About you, Connect, Finish. The draft
-stays in memory until Finish saves it. If a reload drops the draft, an
-unreachable step goes back to Welcome.
+Setup goes Welcome, How you choose, About you, Connect. The draft stays in
+memory until Start communicating on Connect saves it. If a reload drops the
+draft, an unreachable step goes back to Welcome.
 
 From `md` (768px) up, the indigo panel of setup is a sidebar. Below `md`, it
 is a bar across the top. The progress list is one `ol` in both shapes, so a
 screen reader reads each step once. Each step that the person can open is a
 link, named by the words that it shows. The current step is not a link, and
-it has `aria-current="step"`.
+it has `aria-current="step"`. Every step shows in full white. A step to come
+has a dashed outline, a step that is done a solid circle with a check, and the
+current step a solid circle with a ring.
+
+The setup screen starts with a skip link to `main`. The title of each step is
+the `h1`, and a move to another step puts the focus on it. A scroll area keeps
+7px of padding inside its edge, so a focus ring stays whole. Save and continue
+is `aria-disabled` while the name is empty, and an unready service stays in
+the Tab order with `aria-disabled`.
 
 Welcome shows a four-point summary of the Terms and Privacy. It opens the full
 policies in the browser, and the setup answers stay. About you asks for a name
-and a speaking style. The speaking style has Plain, Warm, Detailed, and
-Custom. The instructions field shows only for Custom.
+and a speaking style, with `SpeakingStyle` from `blocks/setup-fields.tsx`. The
+speaking style has Plain, Warm, Detailed, and Custom. The instructions field
+shows only for Custom.
 
 Connect picks working defaults for each job and offers the optional services.
 With an ElevenLabs key, it lists the voices of the account. Hear it plays a
 sample of the chosen voice. If a voice list, a sample, or a save fails, the
 step shows an alert. OpenRouter connects through the sign-in of the platform,
 and ElevenLabs takes an API key. The ElevenLabs area links to its Impact
-Program.
+Program. Start communicating saves the setup and opens Talk of the space that
+changed last, or of a new `Everyday` space with the starter phrases.
 
 A step is laid out for a 320px screen first. A part that does not fit at that
 width moves under the words, and the main action takes the whole row.
@@ -246,15 +286,15 @@ the Spaces list goes to that mode. The space switcher of the panel keeps the
 open mode. A space mode saved by slug in an
 older setting or backup moves to the id when the settings load.
 
-New space makes the space on the press and opens it. It opens Agent when a
-writing service is set, and Talk when none is. The space list and the dock
-behave the same.
+New space makes the space on the press and opens it in Talk. The space list
+and the dock behave the same. The Spaces list shows the space that changed
+last first.
 
 When the space tabs do not fit the dock, its Switch space key opens the space
 switcher of the panel in a sheet, with its search field.
 
-A space that has no description yet sets itself up in its Agent. The empty
-transcript asks what the space is for. The first message becomes the
+A space that has no description yet sets itself up in its Agent. Talk offers
+that, and the empty Agent transcript asks what the space is for. The first message becomes the
 description, and the setup turn then names the space and writes its phrases.
 When the turn renames the space, the screen follows the space by its id.
 

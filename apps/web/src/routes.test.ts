@@ -51,11 +51,4 @@ describe('the routes', () => {
 
     for (const { path } of [...APP_NAV, ...SETTINGS_NAV]) expect(await lands(path)).toBe(path);
   });
-
-  it('send an unknown service back to Settings', async () => {
-    await saveSetup({ ...DEFAULT_DRAFT, name: 'Meera' });
-
-    expect(await lands('/settings/connections/openrouter')).toBe('/settings/connections/openrouter');
-    expect(await lands('/settings/connections/nobody')).toBe('/settings');
-  });
 });

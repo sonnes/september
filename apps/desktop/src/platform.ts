@@ -171,5 +171,5 @@ export const platform: Platform = {
       stop: () => call("virtual_microphone_stop"),
     },
   },
-  capabilities: { dashboard: false, eyeTracker: true, floatingPanel: true },
+  capabilities: { eyeTracker: true, floatingPanel: true },
 };

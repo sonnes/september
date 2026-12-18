@@ -1,7 +1,15 @@
 import { useState } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronLeft, Mic, Plus, Volume2 } from "lucide-react";
+import { Mic, Plus, Volume2 } from "lucide-react";
 import { Button } from "@september/ui/components/button";
+import { Callout } from "@september/ui/components/callout";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@september/ui/components/sheet";
 import { ChoiceKey } from "@september/app-ui/blocks/pick-list";
 import { Skeleton } from "@september/ui/components/skeleton";
 import { navFor } from "@september/core/rules/navigation";
@@ -9,22 +17,31 @@ import { platform } from "@platform/adapter";
 import type { Voice } from "@september/app-ui/platform";
 import { useConnections, useKeepCreatedVoice, useVoices } from "@september/app-ui/services/connections";
 import { heardVoices as heardSetting } from "@september/app-ui/services/settings";
-import { heardVoices, speechServices, VOICE_SAMPLE_TEXT, type SpeechSettings } from "@september/core/rules/voice";
+import {
+  heardVoices,
+  providerFor,
+  speakerOf,
+  speechServices,
+  VOICE_SAMPLE_TEXT,
+  type SpeechSettings as Speech,
+} from "@september/core/rules/voice";
 import { play } from "@september/app-ui/services/player";
 import type { CreatedVoice } from "@september/app-ui/services/cloning";
 import { Screen } from "@september/app-ui/blocks/screen";
+import { ElevenLabsImpactLink, KeyPanel } from "@september/app-ui/blocks/services";
+import { SpeechSettings } from "@september/app-ui/blocks/speech-settings";
 import { speak, speechSettings, updateSpeech, useSpeechSettings } from "@september/app-ui/services/speech";
 import { useVoiceCloneDraft, VoiceCloneForm } from "@september/app-ui/blocks/voice-clone";
 import { VoicePicker } from "@september/app-ui/blocks/voice-picker";
 
 /**
- * The voice screen: which service and which voice speak, and making a voice
- * of your own.
+ * The voice screen: who speaks, which voice, how it sounds, and making a
+ * voice of your own.
  *
- * The model and the sliders are in the Voice tab of the rail beside a space,
- * where the user hears a change next to the sentence being written. The
- * voices are here: an account holds a hundred of them, each one worth hearing
- * before it is chosen, and that list wants a whole screen.
+ * An account holds a hundred voices, each one worth hearing before it is
+ * chosen, and that list wants a whole screen. The sound card is here and in
+ * the rail beside a space, where a change is heard next to the sentence being
+ * written.
  */
 export function VoiceScreen() {
   const speech = useSpeechSettings();
@@ -36,8 +53,7 @@ export function VoiceScreen() {
   // visit, so a row never moves under a user who is scanning the list.
   const [heardBefore] = useState(() => heardSetting.get());
   const [problem, setProblem] = useState("");
-  // Both ElevenLabs services speak with a voice from the same list.
-  const cloud = provider !== "system";
+  const cloud = speakerOf(provider) === "elevenlabs";
   const listed = useVoices(cloud && connected === true);
   const voices = listed.data ?? null;
 
@@ -46,7 +62,7 @@ export function VoiceScreen() {
 
   // One field of the setting changes at a time. The rest comes from the
   // store, so a slider moved in the rail card is not written back over.
-  const change = (patch: Partial<SpeechSettings>) => {
+  const change = (patch: Partial<Speech>) => {
     setProblem("");
     updateSpeech(patch).catch(show);
   };
@@ -81,9 +97,9 @@ export function VoiceScreen() {
             <ChoiceKey
               key={service.value}
               value={service.value}
-              checked={provider === service.value}
-              tabbable={provider === service.value}
-              onChoose={() => change({ provider: service.value })}
+              checked={speakerOf(provider) === service.value}
+              tabbable={speakerOf(provider) === service.value}
+              onChoose={() => change({ provider: providerFor(service.value, provider) })}
             >
               <span className="min-w-0 flex-1 space-y-1">
                 <span className="block text-sm font-medium">{service.label}</span>
@@ -94,14 +110,19 @@ export function VoiceScreen() {
         </div>
 
         {cloud && connected === false ? (
-          <p className="text-muted-foreground text-sm">
-            No ElevenLabs key is stored, so this device speaks instead.{" "}
-            <Link to="/settings" className="text-brand underline">
-              Add a key in Settings
-            </Link>
-            .
-          </p>
+          <Callout tone="warning" title="No ElevenLabs key is stored">
+            This device speaks instead until you connect ElevenLabs below.
+          </Callout>
         ) : null}
+
+        <div className="space-y-3 rounded-surface border p-4">
+          <h3 className="text-sm font-semibold">ElevenLabs account</h3>
+          <KeyPanel
+            provider="elevenlabs"
+            onConnected={() => change({ provider: providerFor("elevenlabs", provider) })}
+          />
+          <ElevenLabsImpactLink />
+        </div>
       </section>
 
       {cloud && connected ? (
@@ -136,73 +157,71 @@ export function VoiceScreen() {
         </p>
       )}
 
-      <Link
-        to="/voice/clone"
-        className="focus-attention hover:bg-accent flex min-h-16 w-full items-center gap-3 rounded-surface border border-dashed border-primary/50 bg-primary/5 px-4 py-3 text-left transition-colors"
-      >
-        <span className="text-brand flex size-11 shrink-0 items-center justify-center rounded-control border bg-background">
-          <Mic className="size-5" aria-hidden />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold">Clone your voice</span>
-          <span className="text-muted-foreground block text-sm">
-            Record or upload a few samples to make a personal voice.
-          </span>
-        </span>
-        <span className="text-brand flex shrink-0 items-center gap-2 text-sm font-semibold">
-          <Plus className="size-4" aria-hidden />
-          Clone
-        </span>
-      </Link>
+      <section className="space-y-1">
+        <h2 className="text-sm font-semibold">Sound</h2>
+        <div className="-mx-4">
+          <SpeechSettings place="voice" />
+        </div>
+      </section>
 
-      <p className="text-muted-foreground text-sm">
-        The model and the sound are in the Voice tab of the rail beside a
-        space, so a change is heard next to the sentence you are writing.{" "}
-        <Link to="/spaces" className="text-brand underline">
-          Open a space
-        </Link>
-        .
-      </p>
+      <CloneSheet connected={connected} />
     </Screen>
   );
 }
 
-export function VoiceCloneScreen() {
-  const navigate = useNavigate();
-  const { connections, checking } = useConnections();
-  const connected = checking ? null : connections.elevenlabs.connected;
+/**
+ * Cloning opens in a sheet over the Voice page. The samples live in the
+ * draft of the page, so a sheet that closes by mistake keeps them.
+ */
+function CloneSheet({ connected }: { connected: boolean | null }) {
+  const [open, setOpen] = useState(false);
   const draft = useVoiceCloneDraft();
   const keepCreatedVoice = useKeepCreatedVoice();
 
   const handleCreated = async (created: CreatedVoice) => {
-    const current = speechSettings();
     await updateSpeech({
       // A new clone speaks through the ElevenLabs service in use.
-      provider: current.provider === "dialogue" ? "dialogue" : "elevenlabs",
+      provider: providerFor("elevenlabs", speechSettings().provider),
       voiceId: created.id,
     });
     keepCreatedVoice(created);
-    await navigate({ to: "/voice", replace: true });
+    setOpen(false);
   };
 
   return (
-    <Screen
-      title="Clone your voice"
-      description="Add clear samples with only your voice. September sends them to ElevenLabs when you create the voice."
-      action={
-        <Button asChild variant="outline" className="h-11">
-          <Link to="/voice">
-            <ChevronLeft aria-hidden />
-            Back to Voice
-          </Link>
-        </Button>
-      }
-    >
-      <VoiceCloneForm
-        connected={connected}
-        draft={draft}
-        onCreated={handleCreated}
-      />
-    </Screen>
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger asChild>
+        <button
+          type="button"
+          className="focus-attention hover:bg-accent flex min-h-16 w-full items-center gap-3 rounded-surface border border-dashed border-primary/50 bg-primary/5 px-4 py-3 text-left transition-colors"
+        >
+          <span className="text-brand flex size-reach shrink-0 items-center justify-center rounded-control border bg-background">
+            <Mic className="size-5" aria-hidden />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold">Clone your voice</span>
+            <span className="text-muted-foreground block text-sm">
+              Record or upload a few samples to make a personal voice.
+            </span>
+          </span>
+          <span className="text-brand flex shrink-0 items-center gap-2 text-sm font-semibold">
+            <Plus className="size-4" aria-hidden />
+            Clone
+          </span>
+        </button>
+      </SheetTrigger>
+      <SheetContent className="w-full overflow-y-auto sm:max-w-2xl">
+        <SheetHeader>
+          <SheetTitle>Clone your voice</SheetTitle>
+          <SheetDescription>
+            Add clear samples with only your voice. September sends them to
+            ElevenLabs when you create the voice.
+          </SheetDescription>
+        </SheetHeader>
+        <div className="px-4">
+          <VoiceCloneForm connected={connected} draft={draft} onCreated={handleCreated} />
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }

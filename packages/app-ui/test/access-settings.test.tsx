@@ -145,8 +145,6 @@ describe('the How you choose step of setup', () => {
     await press(await findButton(stepFor('/profile').action, container));
     await vi.waitFor(() => expect(path()).toBe('/connect'));
     await press(await findButton(stepFor('/connect').action, container));
-    await vi.waitFor(() => expect(path()).toBe('/finish'));
-    await press(await findButton(stepFor('/finish').action, container));
 
     await vi.waitFor(() =>
       expect(rows.settings.get(SETTINGS.setup)).toMatchObject({ name: 'Meera', access: { input: 'switch' } }),
@@ -154,21 +152,21 @@ describe('the How you choose step of setup', () => {
   });
 });
 
-describe('the Finish step of setup', () => {
+describe('the last step of setup', () => {
   it('stays on the step and says so when the setup did not save', async () => {
     vi.mocked(platform.device.identity).mockResolvedValue({ name: 'Meera', userId: null });
     await loadSettings();
     const { container, router } = await renderApp('/choose');
     const path = () => router!.state.location.pathname;
-    for (const step of ['/choose', '/profile', '/connect'] as const) {
+    for (const step of ['/choose', '/profile'] as const) {
       await press(await findButton(stepFor(step).action, container));
     }
-    await vi.waitFor(() => expect(path()).toBe('/finish'));
+    await vi.waitFor(() => expect(path()).toBe('/connect'));
 
     vi.mocked(platform.store.putSetting).mockRejectedValue(new Error('Storage unavailable'));
-    await press(await findButton(stepFor('/finish').action, container));
+    await press(await findButton(stepFor('/connect').action, container));
 
     await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toBe('Storage unavailable'));
-    expect(path()).toBe('/finish');
+    expect(path()).toBe('/connect');
   });
 });

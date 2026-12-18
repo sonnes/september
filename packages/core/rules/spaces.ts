@@ -127,20 +127,6 @@ export function newSpaceTitle(
 }
 
 /**
- * Which mode a space that was just made opens in.
- *
- * A space is made empty, and the agent is what fills it: it asks what the
- * space is for and writes the name, the description, and the first phrases
- * from the answer. With no writing service there is nothing to ask, so the
- * space opens where a user can use it straight away. A user who turned the
- * agent off in AI Assistance also starts in Talk.
- */
-export const newSpaceMode = (
-  hasWriting: boolean,
-  agentEnabled = true,
-): SpaceMode => (hasWriting && agentEnabled ? "agent" : "talk");
-
-/**
  * Whether a space has still to be told what it is for.
  *
  * A space exists from the moment the user asks for one, before it has a

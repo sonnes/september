@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   appNav,
-  CONNECTION_GUIDES,
-  isConnectionId,
   navFor,
   openingPath,
   sectionFor,
@@ -14,8 +12,8 @@ import {
   type Capabilities,
 } from "./navigation.ts";
 
-const mac: Capabilities = { dashboard: false, eyeTracker: true, floatingPanel: true };
-const browser: Capabilities = { dashboard: true, eyeTracker: false, floatingPanel: false };
+const mac: Capabilities = { eyeTracker: true, floatingPanel: true };
+const browser: Capabilities = { eyeTracker: false, floatingPanel: false };
 
 const spaces = [
   { title: "Amma", updated_at: 10 },
@@ -25,20 +23,14 @@ const spaces = [
 
 describe("the pages of a platform", () => {
   it("keeps only the pages that the platform offers", () => {
-    expect(appNav(mac).map((page) => page.path)).toEqual([
-      "/spaces",
-      "/voice",
-      "/eyetracker",
-      "/help",
-      "/settings",
-    ]);
-    expect(appNav(browser).map((page) => page.path)).toEqual([
-      "/dashboard",
-      "/spaces",
-      "/voice",
-      "/help",
-      "/settings",
-    ]);
+    for (const capabilities of [mac, browser]) {
+      expect(appNav(capabilities).map((page) => page.path)).toEqual([
+        "/spaces",
+        "/voice",
+        "/help",
+        "/settings",
+      ]);
+    }
   });
 
   it("resolves each page by its path", () => {
@@ -56,18 +48,9 @@ describe("the open settings section", () => {
     for (const section of settingsNav(mac)) expect(sectionFor(section.path)).toBe(section);
   });
 
-  it("keeps Services open on a connection page", () => {
-    expect(sectionFor("/settings/connections/openrouter")).toBe(settingsNav(mac)[0]);
-  });
-});
-
-describe("connections", () => {
-  it("accepts each guide and refuses any other name", () => {
-    for (const [provider, guide] of Object.entries(CONNECTION_GUIDES)) {
-      expect(isConnectionId(provider)).toBe(true);
-      expect(new URL(guide.url).protocol).toBe("https:");
-    }
-    expect(isConnectionId("unknown")).toBe(false);
+  it("opens Access first", () => {
+    expect(settingsNav(browser)[0].path).toBe("/settings/access");
+    expect(sectionFor("/settings")).toBe(settingsNav(browser)[0]);
   });
 });
 
@@ -83,13 +66,12 @@ describe("the opening path", () => {
     }
   });
 
-  it("reopens a saved page, section, connection, or guide of the platform", () => {
+  it("reopens a saved page, section, or guide of the platform", () => {
     for (const { path } of appNav(mac)) expect(openingPath(path, spaces, mac)).toBe(path);
     for (const path of [
-      "/voice/clone",
+      "/eyetracker",
       "/settings/writing",
       "/settings/panel",
-      "/settings/connections/openrouter",
       "/help/set-up-september",
     ]) {
       expect(openingPath(path, spaces, mac)).toBe(path);
@@ -103,11 +85,9 @@ describe("the opening path", () => {
       "/spaces/gone/talk",
       "/spaces/new",
       "/spaces/amma/notes/a/b",
-      "/dashboard",
       "/welcome",
       "/spacesomething",
       "/settings/nowhere",
-      "/settings/connections/nobody",
       "/help/no-such-guide",
     ]) {
       expect(openingPath(path, spaces, mac)).toBe(recent);
@@ -116,13 +96,13 @@ describe("the opening path", () => {
 
   it("refuses a page that the platform does not offer", () => {
     expect(openingPath("/settings/panel", spaces, browser)).toBe("/spaces/work-team/talk");
-    expect(openingPath("/dashboard", spaces, browser)).toBe("/dashboard");
+    expect(openingPath("/eyetracker", spaces, browser)).toBe("/spaces/work-team/talk");
   });
 
   it("opens the first page of the platform with no spaces", () => {
     expect(openingPath(null, [], mac)).toBe("/spaces");
     expect(openingPath("/spaces/amma/talk", [], mac)).toBe("/spaces");
-    expect(openingPath(null, [], browser)).toBe("/dashboard");
+    expect(openingPath(null, [], browser)).toBe("/spaces");
     expect(openingPath("/settings", [], mac)).toBe("/settings");
   });
 });
@@ -154,6 +134,6 @@ describe("the mode keys", () => {
 describe("the pages that need a capability", () => {
   it("are the pages and sections that the platform offers beyond the common ones", () => {
     expect(capabilityPaths(mac)).toEqual(["/eyetracker", "/settings/panel"]);
-    expect(capabilityPaths(browser)).toEqual(["/dashboard"]);
+    expect(capabilityPaths(browser)).toEqual([]);
   });
 });

@@ -52,6 +52,11 @@ instructions. Related links and search operate on the same catalog.
 `packages/app-ui/blocks/help-guide.tsx` renders the complete written guide by
 itself, so the setup sheet uses it too.
 
+`HelpScreen` loads with its route, so the catalog is not in the first bundle.
+The `/help/$guideSlug` route checks the slug with `isHelpGuideSlug` from
+`packages/core/rules/help/slugs.ts`, a short list that a test keeps equal to
+the slugs of the catalog.
+
 ## Routes and setup access
 
 The shared route tree of `packages/app-ui/routes.tsx` gives both apps these Help addresses:

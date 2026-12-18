@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@september/ui/components/button";
+import { Input } from "@september/ui/components/input";
 import { Label } from "@september/ui/components/label";
 import { Textarea } from "@september/ui/components/textarea";
 
@@ -46,14 +47,17 @@ export function Section({
 
 /**
  * Three styles and Custom. The instructions field shows only for Custom, so a
- * stray edit cannot change every suggestion.
+ * stray edit cannot change every suggestion. A form that keeps the answer
+ * itself, such as a setup step, sets `delay` to 0 to get each keystroke.
  */
 export function SpeakingStyle({
   value,
   onChange,
+  delay = 500,
 }: {
   value: string;
   onChange: (value: string) => void;
+  delay?: number;
 }) {
   const preset = SPEAKING_STYLES.find((option) => option.value === value);
   const [custom, setCustom] = useState(!preset);
@@ -73,7 +77,7 @@ export function SpeakingStyle({
                 setCustom(false);
                 onChange(option.value);
               }}
-              className="h-11 rounded-full px-4"
+              className="rounded-full px-4"
             >
               {option.label}
             </Button>
@@ -84,13 +88,13 @@ export function SpeakingStyle({
           variant={custom ? "default" : "outline"}
           aria-pressed={custom}
           onClick={() => setCustom(true)}
-          className="h-11 rounded-full px-4"
+          className="rounded-full px-4"
         >
           Custom
         </Button>
       </div>
       {custom ? (
-        <SavedText label="Your instructions" value={value} onSave={onChange} />
+        <SavedText label="Your instructions" value={value} onSave={onChange} delay={delay} />
       ) : (
         <p className="text-muted-foreground text-sm">{preset?.value}</p>
       )}
@@ -99,17 +103,77 @@ export function SpeakingStyle({
 }
 
 /**
- * A text field that keeps itself. It waits half a second after the last
- * keystroke, so one sentence is one write, not thirty.
+ * The name and the personal words of the person. Every feature reads them, so
+ * they show with or without a provider. A name is needed, so an empty field
+ * keeps the last name and says so.
+ */
+export function ProfileFields({
+  name,
+  personalWords,
+  onChange,
+}: {
+  name: string;
+  personalWords: string;
+  onChange: (patch: Partial<Pick<SetupAnswers, "name" | "personalWords">>) => void;
+}) {
+  const [text, setText] = useState(name);
+  const nameId = useId();
+  const problemId = useId();
+  const empty = !text.trim();
+
+  return (
+    <Section title="Profile" description="Who you are, and the words that are yours.">
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={nameId} className="text-sm font-medium">
+          Name
+        </Label>
+        <Input
+          id={nameId}
+          value={text}
+          autoComplete="name"
+          aria-invalid={empty || undefined}
+          aria-describedby={empty ? problemId : undefined}
+          className="max-w-md"
+          onChange={(event) => {
+            setText(event.target.value);
+            const next = event.target.value.trim();
+            if (next) onChange({ name: next });
+          }}
+        />
+        {empty ? (
+          <p id={problemId} className="text-destructive text-sm">
+            Enter a name. September keeps {name} until you do.
+          </p>
+        ) : null}
+      </div>
+      <SavedText
+        label="Personal words"
+        value={personalWords}
+        onSave={(next) => onChange({ personalWords: next })}
+        delay={500}
+      />
+      <p className="text-muted-foreground -mt-1 text-sm">
+        Names, places, and words September should know and suggest.
+      </p>
+    </Section>
+  );
+}
+
+/**
+ * A text field that keeps itself. It waits `delay` milliseconds after the
+ * last keystroke, so one sentence is one write, not thirty. Leaving the field
+ * keeps the words at once.
  */
 function SavedText({
   label,
   value,
   onSave,
+  delay,
 }: {
   label: string;
   value: string;
   onSave: (value: string) => void;
+  delay: number;
 }) {
   const [text, setText] = useState(value);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -134,7 +198,20 @@ function SavedText({
           const next = event.target.value;
           setText(next);
           clearTimeout(timer.current);
-          timer.current = setTimeout(() => onSave(next), 500);
+          if (delay === 0) {
+            onSave(next);
+            return;
+          }
+          timer.current = setTimeout(() => {
+            timer.current = undefined;
+            onSave(next);
+          }, delay);
+        }}
+        onBlur={() => {
+          if (timer.current === undefined) return;
+          clearTimeout(timer.current);
+          timer.current = undefined;
+          onSave(text);
         }}
       />
     </div>

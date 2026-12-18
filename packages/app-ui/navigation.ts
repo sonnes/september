@@ -2,15 +2,12 @@ import {
   Accessibility,
   CircleHelp,
   DatabaseBackup,
-  Eye,
   Gauge,
-  House,
   Lightbulb,
   MessageSquare,
   Mic,
   PanelTop,
   Settings2,
-  SlidersHorizontal,
   type LucideIcon,
 } from "lucide-react";
 
@@ -25,16 +22,13 @@ import {
 } from "@september/core/rules/navigation";
 
 const ICONS: Record<AppPath, LucideIcon> = {
-  "/dashboard": House,
   "/spaces": MessageSquare,
   "/voice": Mic,
-  "/eyetracker": Eye,
   "/help": CircleHelp,
   "/settings": Settings2,
 };
 
 const SETTINGS_ICONS: Record<SettingsPath, LucideIcon> = {
-  "/settings": SlidersHorizontal,
   "/settings/access": Accessibility,
   "/settings/writing": Lightbulb,
   "/settings/usage": Gauge,

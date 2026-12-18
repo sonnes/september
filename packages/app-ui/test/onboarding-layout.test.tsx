@@ -42,6 +42,27 @@ describe('the setup sidebar', () => {
   });
 });
 
+describe('the setup screen', () => {
+  it('starts with a link that skips to the step', async () => {
+    const { container } = await renderApp('/welcome');
+    const skip = container.querySelector<HTMLAnchorElement>('a[href="#main"]');
+    expect(skip?.textContent).toBe('Skip to main content');
+    expect(container.querySelector('main#main')).not.toBeNull();
+  });
+
+  it('names each step with one heading of the first level', async () => {
+    const { container } = await renderApp('/welcome');
+    const headings = [...container.querySelectorAll('h1')];
+    expect(headings.map(one => one.textContent)).toEqual([stepFor('/welcome').title]);
+  });
+
+  it('marks the steps that are done', async () => {
+    const { container } = await renderApp('/choose');
+    expect(steps(container)[0].textContent).toContain('completed');
+    expect(steps(container)[2].textContent).not.toContain('completed');
+  });
+});
+
 describe('the access profile during setup', () => {
   it('shows the profile that the person confirmed in setup', async () => {
     const { container } = await renderApp('/choose');

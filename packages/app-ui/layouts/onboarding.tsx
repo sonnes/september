@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { Link, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
 import { CircleHelp } from "lucide-react";
@@ -8,6 +8,7 @@ import { ApplyAccess } from "@september/app-ui/blocks/access";
 import { InputLayer, ScanPauseKey } from "@september/app-ui/blocks/input-layer";
 import { HelpGuideContent } from "@september/app-ui/blocks/help-guide";
 import { DraftContext } from "@september/app-ui/blocks/onboarding-draft";
+import { MAIN_ID, SkipLink, useRouteFocus } from "@september/app-ui/blocks/screen";
 import { helpGuide } from "@september/core/rules/help/search";
 import { Button } from "@september/ui/components/button";
 import {
@@ -38,6 +39,8 @@ export function OnboardingLayout() {
   const value = useMemo(() => ({ draft, setDraft }), [draft]);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const current = stepIndex(pathname);
+  const main = useRef<HTMLElement>(null);
+  useRouteFocus(pathname, main);
 
   // A reload keeps the route but drops the draft, so send an unreachable step
   // back to the start.
@@ -47,13 +50,14 @@ export function OnboardingLayout() {
 
   return (
     <DraftContext.Provider value={value}>
+      <SkipLink />
       {/* The profile of How you choose applies once the person continues. */}
       <ApplyAccess profile={draft.access} />
       <InputLayer profile={draft.access} />
       {/* Below `md` the indigo panel is a bar across the top; from `md` up it
           is the sidebar. DESIGN.md moves the app sidebar at the same width. */}
       <div className="flex h-dvh flex-col gap-2 bg-zinc-100 p-2 md:flex-row dark:bg-zinc-950">
-        <aside data-housing className="flex shrink-0 flex-row items-center gap-3 rounded-xl bg-sidebar px-3 py-3 text-sidebar-foreground shadow-sm md:w-72 md:flex-col md:items-stretch md:gap-8 md:overflow-y-auto md:px-6 md:py-8">
+        <aside data-housing className="flex shrink-0 flex-row items-center gap-3 rounded-surface bg-sidebar px-3 py-3 text-sidebar-foreground shadow-sm md:w-72 md:flex-col md:items-stretch md:gap-8 md:overflow-y-auto md:px-6 md:py-8">
           <div className="flex shrink-0 items-center gap-2">
             <BrandMark
               alt="September"
@@ -69,11 +73,13 @@ export function OnboardingLayout() {
             />
           </div>
 
+          {/* The heading of the screen is the title of the step, so a narrow
+              screen without this panel still has one. */}
           <div className="hidden md:block">
-            <h1 className="text-2xl leading-tight font-bold">
+            <p className="text-2xl leading-tight font-bold">
               Set up without the hard parts.
-            </h1>
-            <p className="mt-2 text-sm leading-relaxed text-indigo-100">
+            </p>
+            <p className="mt-2 text-sm leading-relaxed font-medium text-sidebar-foreground">
               Recommended choices are ready. You can connect extra services
               later.
             </p>
@@ -88,7 +94,7 @@ export function OnboardingLayout() {
                 type="button"
                 variant="ghost"
                 aria-label="Help"
-                className="size-11 shrink-0 justify-center border border-indigo-400 p-0 text-white hover:bg-indigo-500 hover:text-white md:mt-auto md:size-auto md:min-h-11 md:w-full md:justify-start md:px-4"
+                className="min-h-reach min-w-reach shrink-0 justify-center border border-indigo-400 p-0 text-white hover:bg-indigo-500 hover:text-white md:mt-auto md:w-full md:justify-start md:px-4"
               >
                 <CircleHelp aria-hidden="true" />
                 <span className="hidden md:inline">Help</span>
@@ -108,7 +114,12 @@ export function OnboardingLayout() {
           </Sheet>
         </aside>
 
-        <main className="bg-card flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto rounded-xl px-4 py-6 shadow-sm md:px-10 md:py-8">
+        <main
+          ref={main}
+          id={MAIN_ID}
+          tabIndex={-1}
+          className="bg-card flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto rounded-surface px-4 py-6 shadow-sm outline-hidden md:px-10 md:py-8"
+        >
           <Outlet />
         </main>
       </div>
@@ -117,7 +128,7 @@ export function OnboardingLayout() {
 }
 
 const STEP_CLASS =
-  "flex items-center gap-3 rounded-full p-1.5 md:rounded-md md:p-0";
+  "flex min-h-reach min-w-reach items-center justify-center gap-3 rounded-full p-1.5 md:justify-start md:rounded-md md:p-0";
 
 function ProgressNav({
   current,
@@ -131,21 +142,26 @@ function ProgressNav({
   return (
     // One list in both shapes, so a screen reader never hears the run twice:
     // it lies on its side in the bar and stands up in the sidebar.
+    // The padding inside the scroll edge keeps the focus ring of a step
+    // whole, and the margin gives the space back to the bar.
     <nav
       aria-label="Onboarding progress"
       data-scan-group
-      className="min-w-0 flex-1 overflow-x-auto md:flex-none md:overflow-visible"
+      className="-m-[7px] min-w-0 flex-1 overflow-x-auto p-[7px] md:flex-none md:overflow-visible"
     >
       <ol className="flex min-w-max flex-row items-center justify-between gap-0.5 sm:justify-start md:flex-col md:items-stretch md:gap-0">
         {steps.map((step, index) => {
           const completed = current > index;
           const isCurrent = current === index;
           const isLast = index === steps.length - 1;
+          // White on the indigo at full strength for every step. A step to
+          // come has a dashed outline, a step that is done a solid circle
+          // with a check, and the current step a solid circle with a ring.
           const state = isCurrent
-            ? "border-white bg-white text-indigo-600"
+            ? "border-white bg-white text-indigo-700 ring-2 ring-white ring-offset-2 ring-offset-sidebar"
             : completed
-              ? "border-indigo-200 bg-indigo-200 text-indigo-700"
-              : "border-indigo-300 text-indigo-100";
+              ? "border-white bg-white text-indigo-700"
+              : "border-dashed border-white text-sidebar-foreground";
 
           const marker = (
             <>
@@ -158,7 +174,7 @@ function ProgressNav({
                   already the heading beside it. Below `md` only a screen
                   reader reads the label. */}
               <span
-                className={`sr-only text-sm font-semibold md:not-sr-only ${current >= index ? "text-white" : "text-indigo-100"}`}
+                className={`sr-only text-sm text-sidebar-foreground md:not-sr-only ${isCurrent ? "font-bold" : "font-medium"}`}
               >
                 {step.label}
               </span>

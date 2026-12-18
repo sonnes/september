@@ -17,9 +17,15 @@ export const SPEECH_SERVICES = ["system", "elevenlabs", "dialogue"] as const;
 
 export type SpeechService = (typeof SPEECH_SERVICES)[number];
 
+/**
+ * Who speaks, as the person chooses it. The Dialogue voice is ElevenLabs with
+ * expressive audio tags on, so it is not a choice of its own.
+ */
+export type Speaker = Exclude<SpeechService, "dialogue">;
+
 /** One service that speaks, as a choice shows it. */
 export interface SpeechServiceChoice {
-  value: SpeechService;
+  value: Speaker;
   label: string;
   description: string;
 }
@@ -33,13 +39,25 @@ export function speechServices(systemVoice: string): readonly SpeechServiceChoic
       label: SERVICE_NAMES.elevenlabs,
       description: "Cloud service. Natural voices, and you can clone a voice.",
     },
-    {
-      value: "dialogue",
-      label: SERVICE_NAMES.dialogue,
-      description: "Eleven v3 voices that can laugh, sigh, and whisper. It needs your ElevenLabs key.",
-    },
   ];
 }
+
+/** Who speaks with a saved service. */
+export const speakerOf = (provider: SpeechService): Speaker =>
+  provider === "dialogue" ? "elevenlabs" : provider;
+
+/** Whether the voice reads audio tags such as [laughs] and [sighs]: the Dialogue voice does. */
+export const hasAudioTags = (settings: Pick<SpeechSettings, "provider">): boolean =>
+  settings.provider === "dialogue";
+
+/** The service that turns the expressive audio tags of ElevenLabs on or off. */
+export const withAudioTags = (on: boolean): Pick<SpeechSettings, "provider"> => ({
+  provider: on ? "dialogue" : "elevenlabs",
+});
+
+/** The service for a choice of who speaks. ElevenLabs keeps its audio tags. */
+export const providerFor = (speaker: Speaker, current: SpeechService): SpeechService =>
+  speaker === "elevenlabs" && current === "dialogue" ? "dialogue" : speaker;
 
 /** Everything that shapes the sound. All of it names the audio file. */
 export interface SpeechSettings {

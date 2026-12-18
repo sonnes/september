@@ -30,9 +30,13 @@ The setting name is `space-modes`. SQLite stores it on desktop. The `settings` I
 
 ## New space
 
-A new space has no route of its own. The press makes the space and opens it: in
-Agent when a writing service is configured and the agent is on, and in Talk
-otherwise.
+A new space has no route of its own. The press makes the space and opens it in
+Talk. Talk shows a prompt to tell September what the space is for, and the
+prompt does not block the composer.
+
+The end of setup opens Talk too. A person with no space gets a first space,
+`Everyday` (`FIRST_SPACE_TITLE`), with the starter phrases. A person with
+spaces gets Talk of the space that changed last.
 
 A space with no description and an empty Agent transcript has still to be set
 up. Its Agent asks what it is for, with the same composer and suggestion stripe

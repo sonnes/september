@@ -88,19 +88,18 @@ goes to `/spaces` after it is done.
 
 | Path                                                                                                  | Screen                         |
 | ----------------------------------------------------------------------------------------------------- | ------------------------------ |
-| `/welcome`, `/choose`, `/profile`, `/connect`, `/finish`                                              | The setup steps                |
+| `/welcome`, `/choose`, `/profile`, `/connect`                                                         | The setup steps                |
 | `/`                                                                                                   | Redirects to `openingPath`     |
 | `/spaces`                                                                                             | `SpacesScreen`                 |
 | `/spaces/$slug/talk`, `/spaces/$slug/notes`, `/spaces/$slug/notes/$noteSlug`, `/spaces/$slug/agent`   | Talk, Notes, and Agent         |
-| `/voice`, `/voice/clone`, `/eyetracker`, `/help`, `/help/$guideSlug`, `/settings` and its sections    | The pages of the app           |
+| `/voice`, `/eyetracker`, `/help`, `/help/$guideSlug`, `/settings` and its sections                   | The pages of the app           |
 
 `openingPath(saved, spaces, capabilities)` in `packages/core/rules/navigation.ts` gives the
 saved `lastPath` only when that path is exactly one of these pages:
 
 - A space-mode path whose space exists
-- A path of `APP_NAV`, or `/voice/clone`
+- A path of `APP_NAV`, or `/eyetracker`
 - A settings section
-- A connection page of a known provider
 - A Help guide that exists
 
 Else it gives Talk of the space with the highest `updated_at`. With no spaces,

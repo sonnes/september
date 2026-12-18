@@ -11,13 +11,17 @@ import {
   expressionOf,
   EXPRESSIONS,
   expressionSound,
+  hasAudioTags,
   heardVoices,
+  providerFor,
+  speakerOf,
   speechServices,
   stabilityFor,
   VOICE_MODELS,
   voiceList,
   voiceModelFrom,
   voiceRows,
+  withAudioTags,
 } from "./voice.ts";
 
 describe("voiceModelFrom", () => {
@@ -136,10 +140,31 @@ describe("cloudSound", () => {
 });
 
 describe("speechServices", () => {
-  it("offers each service once, with the system voice of the platform", () => {
+  it("offers the system voice of the platform and one ElevenLabs choice", () => {
     const services = speechServices("Built into this device.");
-    expect(services.map((one) => one.value)).toEqual(["system", "elevenlabs", "dialogue"]);
+    expect(services.map((one) => one.value)).toEqual(["system", "elevenlabs"]);
     expect(services[0].description).toBe("Built into this device.");
+  });
+});
+
+describe("expressive audio tags", () => {
+  it("are on only for the Dialogue voice, which speaks as ElevenLabs", () => {
+    expect(hasAudioTags({ provider: "dialogue" })).toBe(true);
+    expect(hasAudioTags({ provider: "elevenlabs" })).toBe(false);
+    expect(speakerOf("dialogue")).toBe("elevenlabs");
+    expect(speakerOf("elevenlabs")).toBe("elevenlabs");
+    expect(speakerOf("system")).toBe("system");
+  });
+
+  it("turn on and off with the Dialogue voice", () => {
+    expect(withAudioTags(true)).toEqual({ provider: "dialogue" });
+    expect(withAudioTags(false)).toEqual({ provider: "elevenlabs" });
+  });
+
+  it("stay on when ElevenLabs is chosen again", () => {
+    expect(providerFor("elevenlabs", "dialogue")).toBe("dialogue");
+    expect(providerFor("elevenlabs", "system")).toBe("elevenlabs");
+    expect(providerFor("system", "dialogue")).toBe("system");
   });
 });
 

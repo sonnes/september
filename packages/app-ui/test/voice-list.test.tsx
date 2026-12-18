@@ -130,13 +130,36 @@ it('shows who speaks as choices, with the one in use checked', async () => {
   expect(checked.map(one => one.textContent)).toEqual([expect.stringContaining('ElevenLabs')]);
 });
 
-it('offers the Dialogue voice and keeps the voice list for it', async () => {
+it('shows the Dialogue voice as ElevenLabs with its audio tags on, and keeps the voice list', async () => {
+  await savedSpeech.set({ ...savedSpeech.get()!, provider: 'dialogue' });
   const { container } = await render();
-  const choice = container.querySelector<HTMLButtonElement>('button[value="dialogue"]');
-  expect(choice).not.toBeNull();
-  await press(choice!);
-  await vi.waitFor(() => expect(savedSpeech.get()).toEqual(expect.objectContaining({ provider: 'dialogue' })));
+  const group = container.querySelector('[role="radiogroup"][aria-label="Who speaks"]');
+  const checked = [...(group?.querySelectorAll('[role="radio"][aria-checked="true"]') ?? [])];
+  expect(checked.map(one => one.getAttribute('value'))).toEqual(['elevenlabs']);
+  expect(container.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('true');
+
+  await press(group!.querySelector<HTMLButtonElement>('button[value="elevenlabs"]')!);
+  expect(savedSpeech.get()?.provider).toBe('dialogue');
   expect(listed(container)).toEqual(OWN_AND_CHOSEN);
+});
+
+it('connects ElevenLabs in place and makes it speak', async () => {
+  vi.mocked(platform.providers.status).mockResolvedValue([
+    { provider: 'openrouter', connected: false, label: null, detail: null },
+    { provider: 'elevenlabs', connected: false, label: null, detail: null },
+  ]);
+  await savedSpeech.set({ ...savedSpeech.get()!, provider: 'system' });
+  const { container } = await renderApp('/voice');
+  const field = await vi.waitFor(() => {
+    const found = container.querySelector<HTMLInputElement>('input[type="password"]');
+    if (!found) throw new Error('No key field');
+    return found;
+  });
+
+  await typeInto(field, 'sk-test');
+  await press(await findButton('Connect', container));
+
+  await vi.waitFor(() => expect(savedSpeech.get()?.provider).toBe('elevenlabs'));
 });
 
 it('speaks a sample in the voice in use', async () => {
@@ -153,8 +176,20 @@ it('speaks a sample in the voice in use', async () => {
   );
 });
 
+/** Opens the Voice page and its clone sheet, and gives the sheet. */
+async function openClone() {
+  const rendered = await renderApp('/voice');
+  await press(await findButton('Clone your voice', rendered.container));
+  const sheet = await vi.waitFor(() => {
+    const found = document.querySelector<HTMLElement>('[role="dialog"]');
+    if (!found) throw new Error('No clone sheet');
+    return found;
+  });
+  return { ...rendered, sheet };
+}
+
 it('offers the source of the voice samples as a choice of two', async () => {
-  const { container } = await renderApp('/voice/clone');
+  const { sheet: container } = await openClone();
   const choices = () => [
     ...container.querySelectorAll<HTMLButtonElement>(
       '[role="radiogroup"][aria-label="Voice sample source"] [role="radio"]',
@@ -171,7 +206,7 @@ it('offers the source of the voice samples as a choice of two', async () => {
 });
 
 it('names the file field of the voice samples', async () => {
-  const { container } = await renderApp('/voice/clone');
+  const { sheet: container } = await openClone();
   const field = await vi.waitFor(() => {
     const input = container.querySelector<HTMLInputElement>('input[type="file"]');
     if (!input) throw new Error('No file field');
@@ -182,9 +217,9 @@ it('names the file field of the voice samples', async () => {
 
 it('shows a voice made a moment ago, before ElevenLabs lists it', async () => {
   vi.mocked(platform.providers.cloneVoice).mockResolvedValue({ id: 'fresh' });
-  const { container } = await renderApp('/voice/clone');
+  const { container, sheet } = await openClone();
   const input = await vi.waitFor(() => {
-    const field = container.querySelector<HTMLInputElement>('input[type="file"]');
+    const field = sheet.querySelector<HTMLInputElement>('input[type="file"]');
     if (!field) throw new Error('No file field');
     return field;
   });
@@ -193,9 +228,10 @@ it('shows a voice made a moment ago, before ElevenLabs lists it', async () => {
     Object.defineProperty(input, 'files', { value: [sample], configurable: true });
     input.dispatchEvent(new Event('change', { bubbles: true }));
   });
-  await typeInto(container.querySelector<HTMLInputElement>('#clone-name')!, 'Fresh voice');
-  await press(await findButton('Create voice', container));
+  await typeInto(sheet.querySelector<HTMLInputElement>('#clone-name')!, 'Fresh voice');
+  await press(await findButton('Create voice', sheet));
 
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
   await vi.waitFor(() => expect(listed(container)).toContain('Fresh voice'));
   expect(savedSpeech.get()).toEqual(expect.objectContaining({ voiceId: 'fresh' }));
 });
@@ -203,9 +239,9 @@ it('shows a voice made a moment ago, before ElevenLabs lists it', async () => {
 it('keeps a voice made a moment ago when the voice list cannot be read', async () => {
   vi.mocked(platform.providers.cloneVoice).mockResolvedValue({ id: 'fresh' });
   vi.mocked(platform.providers.voices).mockRejectedValue(new Error('ElevenLabs is down'));
-  const { container, router } = await renderApp('/voice/clone');
+  const { container, router, sheet } = await openClone();
   const input = await vi.waitFor(() => {
-    const field = container.querySelector<HTMLInputElement>('input[type="file"]');
+    const field = sheet.querySelector<HTMLInputElement>('input[type="file"]');
     if (!field) throw new Error('No file field');
     return field;
   });
@@ -214,9 +250,9 @@ it('keeps a voice made a moment ago when the voice list cannot be read', async (
     Object.defineProperty(input, 'files', { value: [sample], configurable: true });
     input.dispatchEvent(new Event('change', { bubbles: true }));
   });
-  await typeInto(container.querySelector<HTMLInputElement>('#clone-name')!, 'Fresh voice');
+  await typeInto(sheet.querySelector<HTMLInputElement>('#clone-name')!, 'Fresh voice');
   vi.mocked(platform.providers.voices).mockClear();
-  await press(await findButton('Create voice', container));
+  await press(await findButton('Create voice', sheet));
 
   await vi.waitFor(() => expect(router!.state.location.pathname).toBe('/voice'));
   await vi.waitFor(() => expect(listed(container)).toContain('Fresh voice'));

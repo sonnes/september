@@ -38,7 +38,7 @@ builds the same application a second time for Node, renders each path in
 | `dist/app.html` | every application route | The empty shell |
 
 One file per page, because one shell cannot be all of them. If the shell
-carried the landing markup, a deep link to `/dashboard` would paint the
+carried the landing markup, a deep link to `/spaces` would paint the
 marketing page for as long as the bundle took to boot.
 
 `PUBLIC_PAGES` in `apps/web/src/public-pages.ts` holds the public pages, with
@@ -107,7 +107,7 @@ read the address and the title of every page the user moves to, and a
 September address names the person the user talks to.
 
 `countPages` in `src/router.tsx` reports each page instead. A screen that names nobody is reported
-by its address — `/dashboard`, `/help/clone-a-voice`. A screen that carries a
+by its address — `/spaces`, `/help/clone-a-voice`. A screen that carries a
 name is reported by the shape of its route — `/spaces/$slug/talk`. So a count
 says a space was opened without saying whose, and the words stay on the
 device with everything else.

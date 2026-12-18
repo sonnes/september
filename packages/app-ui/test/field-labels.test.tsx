@@ -4,7 +4,8 @@ import { Phrases } from '@september/app-ui/blocks/phrase-panel';
 import { PickList } from '@september/app-ui/blocks/pick-list';
 import { KeyPanel } from '@september/app-ui/blocks/services';
 
-import { renderPart } from './render';
+import { platform } from './platform';
+import { press, renderPart } from './render';
 
 /** The words of the visible labels of each field, in page order. */
 const labels = (container: HTMLElement) =>
@@ -28,4 +29,12 @@ it('gives the search of a long list a visible label', async () => {
 it('gives the key of a service a visible label', async () => {
   const { container } = await renderPart(<KeyPanel provider="elevenlabs" />);
   expect(labels(container)).toEqual(['ElevenLabs key']);
+});
+
+it('refuses a key press of Connect while the key field is empty', async () => {
+  const { container } = await renderPart(<KeyPanel provider="elevenlabs" />);
+  const connect = [...container.querySelectorAll('button')].find(button => button.textContent === 'Connect')!;
+  expect(connect.getAttribute('aria-disabled')).toBe('true');
+  await press(connect);
+  expect(platform.providers.connect).not.toHaveBeenCalled();
 });

@@ -6,19 +6,19 @@ import { ScreenHeader } from '@september/app-ui/blocks/screen';
 import { APP_NAV } from '@september/app-ui/navigation';
 import { DEFAULT_ACCESS } from '@september/core/rules/access';
 
-import { findButton, finishSetup, mockMedia, press, renderApp } from './render';
+import { addSpace, findButton, finishSetup, mockMedia, press, renderApp } from './render';
 
 afterEach(() => vi.useRealTimers());
 
 /** A screen that a test controls, at a path that the route tree takes from the platform. */
-let screen: () => ReactNode = () => <h1>Dashboard</h1>;
-function Dashboard() {
+let screen: () => ReactNode = () => <h1>Screen</h1>;
+function Screen() {
   return <>{screen()}</>;
 }
 
-/** The app with the test screen at `/dashboard`, over a memory history. */
+/** The app with the test screen at `/eyetracker`, over a memory history. */
 async function renderShell(path = '/voice', { strict = false } = {}): Promise<AnyRouter> {
-  return (await renderApp(path, { dashboard: Dashboard, strict })).router!;
+  return (await renderApp(path, { page: Screen, strict })).router!;
 }
 
 const go = (router: AnyRouter, to: string) => act(() => router.navigate({ to }));
@@ -33,7 +33,7 @@ function setWidth(width: number) {
 
 beforeEach(async () => {
   setWidth(1280);
-  screen = () => <h1>Dashboard</h1>;
+  screen = () => <h1>Screen</h1>;
   await finishSetup();
 });
 
@@ -48,6 +48,18 @@ describe('the app shell', () => {
     const nav = document.querySelector('nav[aria-label="Main"]');
     expect(nav).not.toBeNull();
     for (const page of APP_NAV) expect(nav!.textContent).toContain(page.title);
+  });
+
+  it('sends the brand to Talk of the most recent space', async () => {
+    addSpace('Home', { updated_at: 5 });
+    addSpace('Work', { updated_at: 9 });
+    await renderShell();
+
+    await vi.waitFor(() =>
+      expect(document.querySelector('a[aria-label="September home"]')?.getAttribute('href')).toBe(
+        '/spaces/work/talk',
+      ),
+    );
   });
 
   it('marks the page that is open as the current page', async () => {
@@ -94,10 +106,10 @@ describe('the app shell', () => {
     const router = await renderShell();
     link('Help')!.focus();
 
-    await go(router, '/dashboard');
+    await go(router, '/eyetracker');
 
     expect(document.activeElement?.tagName).toBe('H1');
-    expect(document.activeElement?.textContent).toBe('Dashboard');
+    expect(document.activeElement?.textContent).toBe('Screen');
   });
 
   it('moves the focus to the heading that replaces the old screen a moment later', async () => {
@@ -105,29 +117,29 @@ describe('the app shell', () => {
     function Later() {
       const [ready, setReady] = useState(false);
       show = setReady;
-      return ready ? <h1 key="new">Dashboard</h1> : <h1 key="old">Loading</h1>;
+      return ready ? <h1 key="new">Screen</h1> : <h1 key="old">Loading</h1>;
     }
     screen = () => <Later />;
     const router = await renderShell();
     link('Help')!.focus();
 
-    await go(router, '/dashboard');
+    await go(router, '/eyetracker');
     await act(async () => show(true));
 
-    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe('Dashboard'));
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe('Screen'));
   });
 
   it('keeps the focus on a field that the next screen focused itself', async () => {
     screen = () => (
       <>
-        <h1>Dashboard</h1>
+        <h1>Screen</h1>
         <input aria-label="Message" autoFocus />
       </>
     );
     const router = await renderShell();
     link('Help')!.focus();
 
-    await go(router, '/dashboard');
+    await go(router, '/eyetracker');
 
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Message');
   });
@@ -150,14 +162,14 @@ describe('the app shell', () => {
 describe('the header of a screen', () => {
   it('names the screen with a heading', async () => {
     screen = () => <ScreenHeader heading="Family · Talk" />;
-    await renderShell('/dashboard');
+    await renderShell('/eyetracker');
 
     expect([...document.querySelectorAll('h1')].map(one => one.textContent)).toEqual(['Family · Talk']);
   });
 
   it('names the sidebar key Menu and says whether the sidebar is open', async () => {
-    screen = () => <ScreenHeader heading="Dashboard" />;
-    await renderShell('/dashboard');
+    screen = () => <ScreenHeader heading="Screen" />;
+    await renderShell('/eyetracker');
 
     const menu = await findButton('Menu', document.querySelector('header')!);
     expect(menu.getAttribute('aria-expanded')).toBe('false');
@@ -184,11 +196,11 @@ describe('the access profile in the app shell', () => {
   it('scans the home key, the main menu as one group, the pause key, then the header', async () => {
     await finishSetup({ access: { ...DEFAULT_ACCESS, input: 'switch' } });
     screen = () => (
-      <ScreenHeader heading="Dashboard">
+      <ScreenHeader heading="Screen">
         <button type="button">Rename</button>
       </ScreenHeader>
     );
-    await renderShell('/dashboard');
+    await renderShell('/eyetracker');
     vi.useFakeTimers();
 
     pressKey(' ');

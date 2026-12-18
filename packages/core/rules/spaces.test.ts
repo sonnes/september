@@ -5,7 +5,6 @@ import {
   composerAction,
   deleteLastWord,
   messageTime,
-  newSpaceMode,
   newSpaceTitle,
   recentThatFit,
   spaceForSlug,
@@ -69,21 +68,6 @@ describe("newSpaceTitle", () => {
 
   it("passes over the names of spaces the user chose", () => {
     expect(newSpaceTitle(["Mum", "Clinic"])).toBe("Untitled");
-  });
-});
-
-describe("newSpaceMode", () => {
-  // The agent sets a new space up, so a user who has one goes to it.
-  it("opens the agent when it can answer", () => {
-    expect(newSpaceMode(true)).toBe("agent");
-  });
-
-  it("opens Talk when no service is connected", () => {
-    expect(newSpaceMode(false)).toBe("talk");
-  });
-
-  it("opens Talk when the agent is off", () => {
-    expect(newSpaceMode(true, false)).toBe("talk");
   });
 });
 

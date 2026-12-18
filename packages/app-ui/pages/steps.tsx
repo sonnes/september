@@ -1,14 +1,14 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "@september/ui/components/button";
 import { Input } from "@september/ui/components/input";
 import { RadioGroup } from "@september/ui/components/radio-group";
-import { Textarea } from "@september/ui/components/textarea";
 
 import { useDraft } from "@september/app-ui/blocks/onboarding-draft";
 import { AccessForm } from "@september/app-ui/blocks/access-form";
-import { Section } from "@september/app-ui/blocks/setup-fields";
+import { Section, SpeakingStyle } from "@september/app-ui/blocks/setup-fields";
 import { VoicePicker } from "@september/app-ui/blocks/voice-picker";
 import {
   CloudStatus,
@@ -19,29 +19,27 @@ import {
   Status,
   writingServiceOf,
 } from "@september/app-ui/blocks/services";
-import { INPUT_METHODS } from "@september/core/rules/access";
 import { withProvider } from "@september/core/rules/model-config";
+import { openingPath } from "@september/core/rules/navigation";
 import {
   defaultServices,
+  FIRST_SPACE_TITLE,
   nextStep,
   previousStep,
-  SPEAKING_STYLES,
-  setupVoices,
   stepFor,
   type StepPath,
 } from "@september/core/rules/onboarding";
-import { voiceList } from "@september/core/rules/voice";
+import { speechServices, voiceList } from "@september/core/rules/voice";
 import { documentTitle } from "@september/core/rules/titles";
 import { platform } from "@platform/adapter";
-import { APP_NAV } from "@september/app-ui/navigation";
 import { useConnections, useVoices } from "@september/app-ui/services/connections";
+import { spacesQuery, useCreateSpace } from "@september/app-ui/services/data";
 import { play } from "@september/app-ui/services/player";
 import { saveSetup } from "@september/app-ui/services/settings";
 import { updateSpeech } from "@september/app-ui/services/speech";
 
-// DESIGN.md asks for a 44px target on primary actions; `lg` is 40px.
-// Below `sm` it takes the whole row, which is the widest target available.
-const ACTION = "h-11 w-full px-6 font-semibold sm:w-auto";
+// Below `sm` the action takes the whole row, which is the widest target available.
+const ACTION = "w-full px-6 font-semibold sm:w-auto";
 
 function Step({
   path,
@@ -63,9 +61,9 @@ function Step({
       <title>{documentTitle(step.label, "Setup")}</title>
       <div className="flex shrink-0 items-start justify-between gap-4">
         <div className="flex flex-col gap-2">
-          <h2 className="text-2xl leading-tight font-bold md:text-3xl lg:text-4xl">
+          <h1 className="text-2xl leading-tight font-bold md:text-3xl lg:text-4xl">
             {step.title}
-          </h2>
+          </h1>
           <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground md:text-base">
             {step.subtitle}
           </p>
@@ -78,7 +76,7 @@ function Step({
             title="Go back"
             onClick={() => navigate({ to: back })}
             aria-label="Go back"
-            className="h-11 shrink-0 px-3 sm:px-4"
+            className="min-h-reach min-w-reach shrink-0 px-3 sm:px-4"
           >
             <span aria-hidden="true">←</span>
             <span className="hidden sm:inline">Back</span>
@@ -86,7 +84,9 @@ function Step({
         )}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto pr-1">{children}</div>
+      {/* The padding inside the scroll edge keeps a focus ring whole, and the
+          margin gives the space back. */}
+      <div className="-m-[7px] min-h-0 flex-1 overflow-y-auto p-[7px]">{children}</div>
 
       <div className="flex shrink-0 flex-col gap-4 border-t border-zinc-200 pt-4 sm:flex-row sm:items-center sm:justify-between sm:pt-6">
         <p className="text-xs text-muted-foreground">{step.helper}</p>
@@ -125,11 +125,11 @@ export function WelcomeStep() {
         </ul>
         <p>Continuing does not give consent to optional data processing.</p>
         <div className="flex flex-col gap-3 sm:flex-row">
-          <Button type="button" variant="outline" className="min-h-11"
+          <Button type="button" variant="outline"
             onClick={() => void platform.device.openInBrowser("https://september.to/terms-of-service")}>
             Terms of Service
           </Button>
-          <Button type="button" variant="outline" className="min-h-11"
+          <Button type="button" variant="outline"
             onClick={() => void platform.device.openInBrowser("https://september.to/privacy-policy")}>
             Privacy Policy
           </Button>
@@ -178,13 +178,12 @@ export function ProfileStep() {
   const { draft, setDraft } = useDraft();
   const [name, setName] = useState(draft.name);
   const [speakingStyle, setSpeakingStyle] = useState(draft.speakingStyle);
-  const selected = SPEAKING_STYLES.find((option) => option.value === speakingStyle);
   const nameId = useId();
-  const styleId = useId();
+  const named = Boolean(name.trim());
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!name.trim()) return;
+    if (!named) return;
     setDraft((current) => ({
       ...current,
       name: name.trim(),
@@ -202,7 +201,7 @@ export function ProfileStep() {
             type="submit"
             size="lg"
             className={ACTION}
-            disabled={!name.trim()}
+            aria-disabled={!named}
           >
             {stepFor("/profile").action}
           </Button>
@@ -221,116 +220,14 @@ export function ProfileStep() {
               placeholder="Your name"
               autoComplete="name"
               required
-              className="h-11 max-w-md"
+              className="max-w-md"
             />
           </Section>
 
-          <Section
-            title="Speaking style"
-            description="Choose a style or write a brief note about how you speak."
-            htmlFor={styleId}
-          >
-            <div className="flex flex-wrap gap-2">
-              {SPEAKING_STYLES.map((option) => (
-                <Button
-                  key={option.label}
-                  type="button"
-                  variant={speakingStyle === option.value ? "default" : "outline"}
-                  aria-pressed={speakingStyle === option.value}
-                  onClick={() => setSpeakingStyle(option.value)}
-                  className="h-11 rounded-full px-4"
-                >
-                  {option.label}
-                </Button>
-              ))}
-            </div>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              {selected?.description ?? "Edit the note below any time."}
-            </p>
-            <Textarea
-              id={styleId}
-              value={speakingStyle}
-              onChange={(event) => setSpeakingStyle(event.target.value)}
-              rows={4}
-              maxLength={1000}
-              className="leading-relaxed"
-            />
-          </Section>
+          <SpeakingStyle value={speakingStyle} onChange={setSpeakingStyle} delay={0} />
         </div>
       </Step>
     </form>
-  );
-}
-
-export function FinishStep() {
-  const { draft } = useDraft();
-  const navigate = useNavigate();
-  const [problem, setProblem] = useState("");
-  const style = SPEAKING_STYLES.find(
-    (option) => option.value === draft.speakingStyle,
-  );
-
-  return (
-    <Step
-      path="/finish"
-      footer={
-        <Button
-          type="button"
-          size="lg"
-          className={ACTION}
-          onClick={() => {
-            setProblem("");
-            saveSetup(draft).then(
-              () => navigate({ to: APP_NAV[0].path }),
-              (reason: unknown) =>
-                setProblem(reason instanceof Error ? reason.message : String(reason)),
-            );
-          }}
-        >
-          {stepFor("/finish").action}
-        </Button>
-      }
-    >
-      {problem ? (
-        <p role="alert" className="text-destructive mb-4 text-sm">
-          {problem}
-        </p>
-      ) : null}
-      <div className="grid gap-5 rounded-xl border border-indigo-200 bg-indigo-50 p-4 sm:grid-cols-[auto_1fr] sm:p-8">
-        <span
-          aria-hidden="true"
-          className="grid size-11 place-items-center rounded-full bg-indigo-600 text-xl text-white sm:size-13 sm:text-2xl"
-        >
-          ✓
-        </span>
-        <div>
-          <p className="text-xs font-bold text-indigo-600">Your setup</p>
-          <dl className="mt-5 grid gap-3">
-            <SummaryRow label="Name" value={draft.name} />
-            <SummaryRow
-              label="How you choose"
-              value={
-                INPUT_METHODS.find((one) => one.value === draft.access.input)?.label ?? ""
-              }
-            />
-            <SummaryRow
-              label="Speaking style"
-              value={style?.label ?? "Custom"}
-            />
-            <SummaryRow label="Services" value="Change anytime in Settings" />
-          </dl>
-        </div>
-      </div>
-    </Step>
-  );
-}
-
-function SummaryRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="grid gap-1 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-3">
-      <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="text-sm font-semibold">{value}</dd>
-    </div>
   );
 }
 
@@ -348,7 +245,10 @@ export function ConnectStep() {
     ? picked
     : (voiceList(listed, [], "")[0]?.id ?? "");
   const [problem, setProblem] = useState("");
-  const voiceOptions = setupVoices(platform.voice.systemDescription);
+  const [starting, setStarting] = useState(false);
+  const voiceOptions = speechServices(platform.voice.systemDescription);
+  const client = useQueryClient();
+  const createSpace = useCreateSpace();
 
   // The step answers itself once, so a supported Mac needs no action. A
   // service that connects later does not undo a choice the person made.
@@ -361,18 +261,34 @@ export function ConnectStep() {
     );
   }, [checking, appleAvailable, openrouterConnected, elevenlabsConnected, setDraft]);
 
-  function submit() {
-    setProblem("");
+  /**
+   * Keeps the setup and opens Talk. A person with no space gets a first one
+   * with the starter phrases, so the first screen after setup is one they
+   * can speak from.
+   */
+  async function start() {
     // `/voice` owns the voice, in the `speech` setting. Setup seeds it, so the
     // voice chosen here is the voice that speaks the first message.
-    updateSpeech({
+    await updateSpeech({
       provider: draft.voiceService,
       voiceId: draft.voiceService === "elevenlabs" ? voiceId || null : null,
-    }).then(
-      () => navigate({ to: nextStep("/connect")! }),
-      (reason: unknown) =>
-        setProblem(reason instanceof Error ? reason.message : String(reason)),
-    );
+    });
+    await saveSetup(draft);
+    const spaces = await client.fetchQuery(spacesQuery());
+    const opened = spaces.length
+      ? spaces
+      : [await createSpace.mutateAsync(FIRST_SPACE_TITLE)];
+    await navigate({ to: openingPath(null, opened, platform.capabilities) });
+  }
+
+  function submit() {
+    if (starting) return;
+    setProblem("");
+    setStarting(true);
+    start().catch((reason: unknown) => {
+      setProblem(reason instanceof Error ? reason.message : String(reason));
+      setStarting(false);
+    });
   }
 
   function hear(url: string) {
@@ -386,7 +302,13 @@ export function ConnectStep() {
     <Step
       path="/connect"
       footer={
-        <Button type="button" size="lg" className={ACTION} onClick={submit}>
+        <Button
+          type="button"
+          size="lg"
+          className={ACTION}
+          aria-disabled={starting}
+          onClick={submit}
+        >
           {stepFor("/connect").action}
         </Button>
       }
@@ -407,7 +329,8 @@ export function ConnectStep() {
             value={draft.defaultModel.service}
             onValueChange={(value) => {
               const service = writingServiceOf(value);
-              if (service) setDraft((current) => ({ ...current, ...withProvider(current, service) }));
+              if (!service || (service === "apple" && !appleAvailable)) return;
+              setDraft((current) => ({ ...current, ...withProvider(current, service) }));
             }}
           >
             {offeredWritingServices(connections).map((option) => (
@@ -417,7 +340,7 @@ export function ConnectStep() {
                 label={option.label}
                 description={option.description}
                 selected={draft.defaultModel.service === option.value}
-                disabled={option.value === "apple" && !appleAvailable}
+                unready={option.value === "apple" && !appleAvailable}
                 badge={
                   option.value === "apple" ? (
                     <Status

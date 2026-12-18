@@ -1,14 +1,28 @@
 ---
 title: Voice expression
-description: The Voice tab of the space rail sets the ElevenLabs model, and three presets and Custom set the stability and similarity.
+description: The sound card of the space rail and of the Voice page sets the ElevenLabs model, the audio tags, and the speed, and three presets and Custom set the stability and similarity.
 package: core, app-ui, desktop, web
 ---
 
 # Voice expression
 
-The Voice tab of the space rail shows Speed for every voice except Dialogue.
-An ElevenLabs or Dialogue voice also shows Voice model and Expression when
-ElevenLabs is connected. For an ElevenLabs voice, the Voice model list holds
+The sound card shows in the Voice tab of the space rail and in the Sound
+section of `/voice`. In the rail it starts with a Change voice key that opens
+`/voice`. It shows Speed for every voice except Dialogue. An ElevenLabs or
+Dialogue voice also shows Voice model and Expression when ElevenLabs is
+connected.
+
+Who speaks offers two choices: the system voice and ElevenLabs. The Dialogue
+voice is ElevenLabs with the Expressive audio tags switch on. The switch shows
+for a connected ElevenLabs voice. It writes `provider: "dialogue"` when on and
+`provider: "elevenlabs"` when off (`withAudioTags`), so a saved Dialogue
+voice reads as ElevenLabs with the switch on (`speakerOf`, `hasAudioTags`).
+A choice of ElevenLabs keeps the switch (`providerFor`).
+
+Each slider has a minus key and a plus key beside it. A key moves the value
+one step of 0.05 and is marked `aria-disabled` at its end. The value beside the
+label is an `output` with `aria-live="polite"`, so a screen reader says each
+change. For an ElevenLabs voice, the Voice model list holds
 Flash v2.5, Multilingual v2, and Eleven v3. Expression holds Steady,
 Natural, Expressive, and Custom.
 
@@ -40,7 +54,7 @@ model. If the sound matches no preset, the tab opens in Custom.
 The Dialogue voice has two models: Eleven v3 and Eleven v3 Conversational. Its
 tab shows Voice model with these two models, and Steady, Natural, and
 Expressive, which are the three stability modes of Eleven v3. Speed and Custom
-do not show. The model goes in `dialogueModelId`. The Dialogue endpoint has no speed field. The
+do not show, so the speed stays at 1.0x while the audio tags are on. The model goes in `dialogueModelId`. The Dialogue endpoint has no speed field. The
 saved `modelId` stays, so a return to the ElevenLabs service finds the model
 that the user chose.
 

@@ -169,14 +169,13 @@ one. `src/share-card.test.ts` holds both to that.
 
 `createAppRoutes` in `@september/app-ui/routes` builds the route tree that the
 web and desktop apps share. `src/router.tsx` gives it what only the browser
-has: the `AppShell` sidebar, the landing page at `/`, the legal pages, and
-`/dashboard`. `getRouter(history)` takes a browser history in `src/main.tsx`
+has: the `AppShell` sidebar, the landing page at `/`, and the legal pages. `getRouter(history)` takes a browser history in `src/main.tsx`
 and a memory history in the prerender and the tests. `src/main.tsx` also calls
 `countPages(router)`, so only the browser counts pages.
 
 Setup runs once. An application route asked for before setup is finished
 turns back to `/welcome`. A setup step asked for after it is finished goes on
-to the first page of `APP_NAV`, `/dashboard`. So the landing page's calls to
+to the first page of `APP_NAV`, `/spaces`. So the landing page's calls to
 action, a bookmark, and the back button all land a returning user in the app.
 `src/routes.test.ts` holds both directions, and opens every page and section of
 the navigation.
@@ -191,14 +190,12 @@ console, and the app still opens.
 
 The application routes are:
 
-- `/dashboard`
 - `/spaces`
 - `/spaces/$slug/talk`
 - `/spaces/$slug/agent`
 - `/spaces/$slug/notes`
 - `/spaces/$slug/notes/$noteSlug`
 - `/voice`
-- `/voice/clone`
 - `/help`
 - `/help/$guideSlug`
 - `/settings`
@@ -206,9 +203,8 @@ The application routes are:
 - `/settings/writing`
 - `/settings/usage`
 - `/settings/data`
-- `/settings/connections/$provider`
 
-The `/` route opens the public landing page. Its calls to action open setup at `/welcome`, which sends a returning user on to `/dashboard`. All hosting targets must return the application shell for a direct application-route request.
+The `/` route opens the public landing page. Its calls to action open setup at `/welcome`, which sends a returning user on to `/spaces`. All hosting targets must return the application shell for a direct application-route request.
 
 The landing page moves from the hero into the working Talk demo. Agent
 customization has its own request-and-result section. Its preview shows the

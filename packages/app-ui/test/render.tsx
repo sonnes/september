@@ -27,7 +27,7 @@ import { saveSetup } from '@september/app-ui/services/settings';
 import { DEFAULT_DRAFT } from '@september/core/rules/onboarding';
 import type { Space } from '@september/core/rules/records';
 
-import { rows } from './platform';
+import { platform, rows } from './platform';
 
 const mounted: { root: Root; container: HTMLElement }[] = [];
 
@@ -71,20 +71,21 @@ export function PanelWindow() {
 
 /**
  * The whole app at `path`, in the shell of the browser app or another shell.
- * `dashboard` draws the page at `/dashboard`, and `strict` runs it in StrictMode.
+ * `page` draws a platform page at `/eyetracker`, and `strict` runs it in StrictMode.
  */
 export function renderApp(
   path: string,
   {
     shell = AppShell,
-    dashboard = () => <h1>Today</h1>,
+    page,
     strict = false,
-  }: { shell?: RouteComponent; dashboard?: RouteComponent; strict?: boolean } = {},
+  }: { shell?: RouteComponent; page?: RouteComponent; strict?: boolean } = {},
 ): Promise<Rendered> {
+  if (page) platform.capabilities.eyeTracker = true;
   const routeTree = createAppRoutes({
     shell,
     home: { component: () => <p>Home</p> },
-    pages: { '/dashboard': dashboard },
+    pages: page ? { '/eyetracker': page } : {},
   });
   const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
   return renderRouter(router, strict);

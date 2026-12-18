@@ -43,5 +43,5 @@ export const platform: Platform = {
       return renderNoteVideo({ audio: blob, alignment, tone, onStage });
     },
   },
-  capabilities: { dashboard: true, eyeTracker: false, floatingPanel: false },
+  capabilities: { eyeTracker: false, floatingPanel: false },
 };

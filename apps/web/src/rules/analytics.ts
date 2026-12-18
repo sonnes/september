@@ -11,11 +11,10 @@
 /**
  * The routes whose parameters we wrote ourselves.
  *
- * A guide slug is our own writing, and a provider is the name of a service.
- * Reporting them costs the user nothing and answers the questions worth
- * asking: which guide is read, which service is connected.
+ * A guide slug is our own writing. Reporting it costs the user nothing and
+ * answers a question worth asking: which guide is read.
  */
-export const OWN_PARAMETER_ROUTES = new Set(['/help/$guideSlug', '/settings/connections/$provider']);
+export const OWN_PARAMETER_ROUTES = new Set(['/help/$guideSlug']);
 
 /**
  * The path to report for a resolved route.

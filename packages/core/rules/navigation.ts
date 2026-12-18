@@ -6,15 +6,12 @@
  * platform has.
  */
 
-import { helpGuide } from "./help/search.ts";
-import { SERVICE_NAMES } from "./services.ts";
+import { isHelpGuideSlug } from "./help/slugs.ts";
 import { SPACE_MODES, type SpaceMode } from "./records.ts";
 import { spaceFromSlug, spaceSlug } from "./spaces.ts";
 
 /** What a platform offers beyond the pages that every platform has. */
 export interface Capabilities {
-  /** A Today page that sums up the day. */
-  dashboard: boolean;
   /** A camera eye tracker with its own test page. */
   eyeTracker: boolean;
   /** A panel window that can float above other apps. */
@@ -25,12 +22,6 @@ type Capability = keyof Capabilities;
 
 export const APP_PAGES = [
   {
-    path: "/dashboard",
-    title: "Today",
-    description: "What happened today, and what to do next.",
-    requires: "dashboard",
-  },
-  {
     path: "/spaces",
     title: "Spaces",
     description: "One space for each person or place you talk in.",
@@ -39,12 +30,6 @@ export const APP_PAGES = [
     path: "/voice",
     title: "Voice",
     description: "Who speaks, which voice, and one you make yourself.",
-  },
-  {
-    path: "/eyetracker",
-    title: "Eye tracker",
-    description: "Test eye tracking inside the camera box.",
-    requires: "eyeTracker",
   },
   {
     path: "/help",
@@ -66,10 +51,30 @@ export const APP_PAGES = [
 export type AppPage = (typeof APP_PAGES)[number];
 export type AppPath = AppPage["path"];
 
+/**
+ * The pages that a platform offers outside the navigation. Settings links to
+ * them, and the app reopens them.
+ */
+export const PLATFORM_PAGES = [
+  {
+    path: "/eyetracker",
+    title: "Eye tracker",
+    description: "Test eye tracking inside the camera box.",
+    requires: "eyeTracker",
+  },
+] as const satisfies readonly {
+  path: string;
+  title: string;
+  description: string;
+  requires: Capability;
+}[];
+
+export type PlatformPath = (typeof PLATFORM_PAGES)[number]["path"];
+
 const offered = (capabilities: Capabilities) => (page: object) =>
   !("requires" in page) || capabilities[page.requires as Capability];
 
-/** The pages of the sidebar, in order. Setup ends at the first one. */
+/** The pages of the navigation, in order. Setup ends at the first one. */
 export function appNav(capabilities: Capabilities): readonly AppPage[] {
   return APP_PAGES.filter(offered(capabilities));
 }
@@ -79,11 +84,6 @@ export function navFor(path: AppPath): AppPage {
 }
 
 export const SETTINGS_SECTIONS = [
-  {
-    path: "/settings",
-    title: "Services",
-    description: "The services September uses, and their keys.",
-  },
   {
     path: "/settings/access",
     title: "Access",
@@ -124,46 +124,13 @@ export function settingsNav(capabilities: Capabilities): readonly SettingsSectio
   return SETTINGS_SECTIONS.filter(offered(capabilities));
 }
 
-/** The open section. A key page is a child of Services, so Services stays open. */
+/** The open section. Settings itself opens the first section, Access. */
 export function sectionFor(pathname: string): SettingsSection {
   return (
-    SETTINGS_SECTIONS.find(
-      (section) => section.path !== "/settings" && pathname.startsWith(section.path),
-    ) ?? SETTINGS_SECTIONS[0]
+    SETTINGS_SECTIONS.find((section) => pathname.startsWith(section.path)) ??
+    SETTINGS_SECTIONS[0]
   );
 }
-
-/** How to get a key, in the words of the user. */
-export const CONNECTION_GUIDES = {
-  openrouter: {
-    name: SERVICE_NAMES.openrouter,
-    lede: "One service that gives AI Assistance. Free models are available, and no card is necessary.",
-    steps: [
-      "Choose Connect OpenRouter below.",
-      "Sign in and authorize September in your browser.",
-      "Return to AI Assistance to choose the models.",
-    ],
-    url: "https://openrouter.ai/keys",
-  },
-  elevenlabs: {
-    name: SERVICE_NAMES.elevenlabs,
-    lede: "Natural voices, and a clone of your own voice. In September it speaks your messages.",
-    steps: [
-      "Open the ElevenLabs keys page and sign in.",
-      'Press "Create API key" and copy it.',
-      "Paste the key below.",
-    ],
-    url: "https://elevenlabs.io/app/settings/keys",
-  },
-} as const satisfies Record<
-  string,
-  { name: string; lede: string; steps: readonly string[]; url: string }
->;
-
-export type ConnectionId = keyof typeof CONNECTION_GUIDES;
-
-export const isConnectionId = (value: string): value is ConnectionId =>
-  value in CONNECTION_GUIDES;
 
 /** The title of each mode of a space. */
 export const SPACE_MODE_TITLES: Record<SpaceMode, string> = {
@@ -176,8 +143,6 @@ const SPACE_PATH = new RegExp(
   `^/spaces/([^/]+)/(?:(${SPACE_MODES.join("|")})|(notes)/[^/]+)$`,
 );
 const HELP_GUIDE_PATH = /^\/help\/([^/]+)$/;
-const CONNECTION_PATH = /^\/settings\/connections\/([^/]+)$/;
-const CLONE_PATH = "/voice/clone";
 
 /**
  * The space and the mode that a path names: Talk, Notes, a note, or Agent.
@@ -197,19 +162,22 @@ export function modeForDigit(code: string): SpaceMode | undefined {
 
 /** The paths that need a capability and that this platform offers. */
 export function capabilityPaths(capabilities: Capabilities): string[] {
-  return [...appNav(capabilities), ...settingsNav(capabilities)]
+  return offeredPages(capabilities)
     .filter((page) => "requires" in page)
     .map((page) => page.path);
 }
 
+/** Every page and section that the platform offers, in the navigation or outside it. */
+const offeredPages = (capabilities: Capabilities) => [
+  ...appNav(capabilities),
+  ...PLATFORM_PAGES.filter(offered(capabilities)),
+  ...settingsNav(capabilities),
+];
+
 function isPage(path: string, capabilities: Capabilities): boolean {
-  if (path === CLONE_PATH) return true;
-  if (appNav(capabilities).some((page) => page.path === path)) return true;
-  if (settingsNav(capabilities).some((section) => section.path === path)) return true;
-  const provider = path.match(CONNECTION_PATH)?.[1];
-  if (provider) return isConnectionId(provider);
+  if (offeredPages(capabilities).some((page) => page.path === path)) return true;
   const guide = path.match(HELP_GUIDE_PATH)?.[1];
-  return Boolean(guide && helpGuide(guide));
+  return Boolean(guide && isHelpGuideSlug(guide));
 }
 
 /**

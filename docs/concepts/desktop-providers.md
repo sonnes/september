@@ -133,8 +133,8 @@ account, so the account list returns it.
 
 ## A clone crosses as raw multipart audio
 
-React owns the uploaded files and microphone recordings while `/voice/clone`
-is open. It makes the ElevenLabs multipart form once, then sends the bytes and
+React owns the uploaded files and microphone recordings while the clone sheet
+of `/voice` is open. It makes the ElevenLabs multipart form once, then sends the bytes and
 the generated `content-type` boundary through raw Tauri IPC. The native
 command adds the cached key and forwards the same body to the fixed
 `/v1/voices/add` endpoint.
@@ -143,12 +143,13 @@ The UI rejects samples over 100 MB in total before they cross IPC. Rust
 rejects a body over 101 MiB, which leaves room for the multipart headers.
 
 This boundary avoids a base64 copy and keeps both the key and an arbitrary
-provider URL out of the WebView. The samples stay in memory. Leaving the
-cloning page or quitting the app removes them.
+provider URL out of the WebView. The samples stay in memory. A closed sheet
+keeps them while `/voice` stays open. Leaving `/voice` or quitting the app
+removes them.
 
 After a successful clone, the screen selects the new voice. It selects
 ElevenLabs, or keeps Dialogue when Dialogue is in use. It
-does not replace the current model. It then returns to `/voice`. The voice list
+does not replace the current model. It then closes the sheet. The voice list
 there keeps the new row visible while ElevenLabs catches up. A failed request
 keeps the user on the cloning page with the draft intact.
 

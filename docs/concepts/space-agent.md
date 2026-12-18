@@ -94,8 +94,9 @@ the conversation.
 A space exists from the press that asked for it. Nothing is asked first: a
 user who types slowly should not have to write a paragraph before September
 will give them somewhere to write it. The space is made empty, named `Untitled`
-— and `Untitled 1`, `Untitled 2` for the ones after it — and opens in Agent — or in Talk, when no writing service is connected or the
-agent is turned off.
+— and `Untitled 1`, `Untitled 2` for the ones after it — and opens in Talk, so
+the user can speak at once. Talk offers to tell September what the space is
+for, and that link opens Agent.
 
 A space with no description and an empty transcript has still to be set up.
 `spaceNeedsSetup` is that state, and Agent wears it: the empty transcript shows

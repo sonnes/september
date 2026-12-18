@@ -6,8 +6,15 @@ import { useConnections } from "@september/app-ui/services/connections";
 import { useSetup } from "@september/app-ui/services/settings";
 import { AGENT_MODELS, type CuratedModel, modelChoices, SUGGESTIONS_MODELS, withProvider } from "@september/core/rules/model-config";
 import { PickList } from "@september/app-ui/blocks/pick-list";
-import { appleState, ManageLink, offeredWritingServices, ServiceChoice, writingServiceOf } from "@september/app-ui/blocks/services";
-import { SaveFailed, Section, SettingsTitle, SpeakingStyle, useSetupAnswers } from "@september/app-ui/blocks/setup-fields";
+import { appleState, KeyPanel, offeredWritingServices, ServiceChoice, writingServiceOf } from "@september/app-ui/blocks/services";
+import {
+  ProfileFields,
+  SaveFailed,
+  Section,
+  SettingsTitle,
+  SpeakingStyle,
+  useSetupAnswers,
+} from "@september/app-ui/blocks/setup-fields";
 import { sectionFor } from "@september/core/rules/navigation";
 
 type WritingServiceId = SetupAnswers["defaultModel"]["service"];
@@ -18,7 +25,7 @@ type SwitchField = "autoSuggestions" | "autoPhrases" | "agentEnabled";
  *
  * The switch shows the saved value, not the value it asked for, so a failed
  * write never leaves a switch that says one thing and does another. The whole
- * row is the label, so it gives a 44px target around the small switch.
+ * row is the label, so it gives a full target around the small switch.
  */
 function SetupSwitch({
   field,
@@ -38,7 +45,7 @@ function SetupSwitch({
   const id = `setting-${field}`;
 
   return (
-    <div className="flex min-h-12 items-center justify-between gap-4 rounded-xl border px-4 py-3">
+    <div className="flex min-h-reach items-center justify-between gap-4 rounded-surface border px-4 py-3">
       <Label htmlFor={id} className="flex flex-1 cursor-pointer flex-col items-start gap-1">
         <span className="text-sm font-medium">{label}</span>
         <span
@@ -58,7 +65,12 @@ function SetupSwitch({
   );
 }
 
-/** A curated model list, with Automatic first. An empty id is Automatic. */
+/**
+ * A curated model list, with Automatic first. An empty id is Automatic.
+ *
+ * Automatic is right for almost everyone, so the list waits behind a
+ * disclosure that names the model in use.
+ */
 function ModelList({
   models,
   value,
@@ -68,18 +80,27 @@ function ModelList({
   value: string;
   onPick: (id: string) => void;
 }) {
+  const choices = modelChoices(models, value);
+  const current = choices.find((choice) => choice.id === value)?.name ?? value;
+
   return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-sm font-medium">Model</span>
-      <PickList
-        rows={modelChoices(models, value)}
-        value={value}
-        onPick={onPick}
-        label="Search models"
-        name="Model"
-        fixedHeight
-      />
-    </div>
+    <details className="group rounded-surface border">
+      <summary className="focus-attention-inset flex min-h-reach cursor-pointer items-center justify-between gap-3 rounded-surface px-4 text-sm font-medium">
+        Advanced model selection
+        <span className="text-muted-foreground font-normal">{current}</span>
+      </summary>
+      <div className="flex flex-col gap-1.5 px-4 pb-4">
+        <span className="text-sm font-medium">Model</span>
+        <PickList
+          rows={choices}
+          value={value}
+          onPick={onPick}
+          label="Search models"
+          name="Model"
+          fixedHeight
+        />
+      </div>
+    </details>
   );
 }
 
@@ -126,6 +147,12 @@ export function WritingSettings() {
       />
       {failed ? <SaveFailed retry={retry} /> : null}
 
+      <ProfileFields
+        name={setup.name}
+        personalWords={setup.personalWords}
+        onChange={change}
+      />
+
       <Section
         title="Provider"
         description="Every feature below uses this provider."
@@ -152,7 +179,10 @@ export function WritingSettings() {
               unready={!ready[option.value]}
             >
               {option.value === "openrouter" ? (
-                <ManageLink provider="openrouter" status={connections.openrouter} />
+                <KeyPanel
+                  provider="openrouter"
+                  onConnected={() => change(withProvider(setup, "openrouter"))}
+                />
               ) : null}
             </ServiceChoice>
           ))}
@@ -173,8 +203,8 @@ export function WritingSettings() {
               field="autoSuggestions"
               asked={setup.autoSuggestions !== false}
               onChange={(autoSuggestions) => change({ autoSuggestions })}
-              label="Suggest as I type"
-              description="Off waits for a press of Suggest."
+              label="AI sentence suggestions"
+              description="Suggest full phrases and sentence endings after each word. Local word completions stay on."
             />
             {provider === "openrouter" ? (
               <ModelList

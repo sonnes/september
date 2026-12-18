@@ -30,7 +30,6 @@ const validBackup = (): SeptemberBackup => ({
       name: "Ravi",
       speakingStyle: "Plain and direct.",
       personalWords: "My cat is called Miso.",
-      mode: "advanced",
       defaultModel: { service: "openrouter", model: "default/model" },
       suggestionsModel: { service: "openrouter", model: "suggestions/model" },
       autoSuggestions: true,
@@ -174,6 +173,13 @@ describe("the portable September backup", () => {
     },
   );
 
+  it("names a setup mode, for older builds that require it", () => {
+    const written = JSON.parse(encodeBackup(validBackup())) as {
+      settings: { setup: Record<string, unknown> };
+    };
+    expect(written.settings.setup.mode).toBe("free");
+  });
+
   it("preserves the ElevenLabs Dialogue voice", () => {
     const backup = validBackup();
     backup.settings.speech!.provider = "dialogue";
@@ -230,6 +236,14 @@ describe("the portable September backup", () => {
     const { settings } = parseBackup(JSON.stringify(backup)).backup;
     expect(settings.speech?.provider).toBe("elevenlabs");
     expect(settings.setup).not.toHaveProperty("voiceService");
+  });
+
+  it("restores an older backup whose setup names a mode", () => {
+    const backup = validBackup();
+    (backup.settings.setup as unknown as Record<string, unknown>).mode = "advanced";
+    const { settings } = parseBackup(JSON.stringify(backup)).backup;
+    expect(settings.setup?.name).toBe("Ravi");
+    expect(settings.setup).not.toHaveProperty("mode");
   });
 
   it("turns the agent on for a backup made before the agent switch", () => {

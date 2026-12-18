@@ -1,7 +1,6 @@
 import { createRouter, type RouterHistory } from '@tanstack/react-router';
 
 import { AppShell } from '@september/app-ui/layouts/app';
-import { DashboardScreen } from '@september/app-ui/pages/dashboard';
 import { createAppRoutes } from '@september/app-ui/routes';
 import { loadSettings } from '@september/app-ui/services/settings';
 import { PUBLIC_PAGES } from '@/public-pages';
@@ -32,7 +31,6 @@ const routeTree = createAppRoutes({
       'component' in page ? [[path, page.component]] : []
     )
   ),
-  pages: { '/dashboard': DashboardScreen },
   settingsReady,
 });
 

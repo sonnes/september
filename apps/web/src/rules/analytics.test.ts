@@ -39,14 +39,8 @@ describe('analyticsPath', () => {
   });
 
   it('reports a screen with no name of its own as it is', () => {
-    expect(analyticsPath('/dashboard', '/dashboard')).toBe('/dashboard');
+    expect(analyticsPath('/spaces', '/spaces')).toBe('/spaces');
     expect(analyticsPath('/settings/usage', '/settings/usage')).toBe('/settings/usage');
-  });
-
-  it('keeps the name of a service, which the user did not write', () => {
-    expect(
-      analyticsPath('/settings/connections/$provider', '/settings/connections/openrouter'),
-    ).toBe('/settings/connections/openrouter');
   });
 
   it('says nothing about a route it cannot name', () => {
