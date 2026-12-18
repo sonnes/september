@@ -35,13 +35,13 @@ The web app stores data and its bounded speech cache in one IndexedDB database. 
 - Each space has an Agent that can read its context and propose approved
   changes to its setup, notes, phrases, and Talk transcript.
 - System and ElevenLabs voices speak Talk messages and notes.
-- The ElevenLabs Dialogue voice reads audio tags such as `[laughs]`. Five mood keys set the tone of the suggestions.
+- Expressive audio tags in ElevenLabs read cues such as `[laughs]`. Five mood keys set the tone of the suggestions.
 - Notes store prepared long-form text inside a space.
 - A note presents full-screen in the user's voice, and exports as text, audio, or a captioned video.
 - Phrase codes expand short input into a full phrase.
-- Local usage reports show saved keystrokes and provider use.
+- Local usage reports in Settings > Usage show saved keystrokes and provider use.
 - AI Assistance uses one provider. Suggestions have their own model. The agent and phrases share a second model.
-- Separate switches control automatic AI suggestions, phrase generation, and the agent. AI suggestions wait for a space or punctuation.
+- Separate switches control AI sentence suggestions, phrase generation, and the agent. AI suggestions wait for a space or punctuation.
 - A portable JSON backup moves settings and data between the browser and Mac apps.
 - ElevenLabs can create a cloned voice from browser or desktop recordings.
 - Help groups step-by-step guidance by task, searches the shared guide catalog,
@@ -68,14 +68,6 @@ the user's voice.
 white type, "Questions for the physio on Thursday". Previous, Stop, and Next
 sit under the words.](docs/screenshots/present.png)
 
-Today reports the typing the app saved and what the services cost. The numbers
-stay on the device.
-
-![The Today screen with This week chosen from Today, This week, and This month.
-Efficiency reads 7 percent less typing, beside 19 keystrokes saved and 9
-messages spoken. Service use reads no cost across 10 System voice
-requests.](docs/screenshots/today.png)
-
 ## Requirements
 
 - Node.js 20 or later
@@ -91,7 +83,7 @@ Install the JavaScript workspace from the repository root:
 pnpm install
 ```
 
-The web app does not use environment variables for provider keys. Add OpenRouter or ElevenLabs keys in the application settings.
+The web app does not use environment variables for provider keys. Add OpenRouter keys in Settings > AI Assistance, or ElevenLabs keys on the Voice screen.
 
 ## Develop
 

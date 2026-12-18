@@ -214,7 +214,7 @@ describe('BrowserRepository', () => {
     });
     await new Promise<void>((resolve, reject) => {
       const transaction = versionOne.transaction('settings', 'readwrite');
-      transaction.objectStore('settings').put({ key: 'lastPath', value: '/dashboard' });
+      transaction.objectStore('settings').put({ key: 'lastPath', value: '/voice' });
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error);
     });
@@ -222,7 +222,7 @@ describe('BrowserRepository', () => {
 
     const repository = await openRepository({ migrate: false });
 
-    expect(await repository.getSetting('lastPath')).toBe('/dashboard');
+    expect(await repository.getSetting('lastPath')).toBe('/voice');
     await repository.putBlob('speech-1', new Blob(['audio']));
     expect(await repository.getBlob('speech-1')).not.toBeNull();
     await repository.close();

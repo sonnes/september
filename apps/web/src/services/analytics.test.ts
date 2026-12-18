@@ -87,9 +87,9 @@ describe('countPage', () => {
     window.dispatchEvent(new Event('load'));
     Object.defineProperty(document, 'readyState', { value: 'complete', configurable: true });
     const sent = stubTracker();
-    countPage('/dashboard');
+    countPage('/voice');
 
-    expect(sent.map((one) => one.url)).toEqual(['/dashboard']);
+    expect(sent.map((one) => one.url)).toEqual(['/voice']);
   });
 
   /**
@@ -99,7 +99,7 @@ describe('countPage', () => {
   it('holds nothing once the window has loaded without one', async () => {
     const { countPage } = await service();
 
-    countPage('/dashboard');
+    countPage('/voice');
     countPage('/spaces');
     const sent = stubTracker();
 

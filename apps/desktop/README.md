@@ -54,17 +54,17 @@ when they open, so the first chunk of Talk does not hold them.
 
 | Layout | Component                                                    | Routes                                                                                                                                                                                                                                                                                                         |
 | ------ | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Setup  | `OnboardingLayout`, `packages/app-ui/layouts/onboarding.tsx` | `/welcome` `/choose` `/profile` `/connect` `/finish`                                                                                                                                                                                                                                                                     |
-| Panel  | `PanelShell`, `packages/app-ui/layouts/panel.tsx`            | `/spaces` `/spaces/$slug/talk` `/spaces/$slug/notes` `/spaces/$slug/notes/$noteSlug` `/spaces/$slug/agent` `/voice` `/voice/clone` `/eyetracker` `/help` `/help/$guideSlug` `/settings` `/settings/access` `/settings/writing` `/settings/usage` `/settings/panel` `/settings/data` `/settings/connections/$provider` |
+| Setup  | `OnboardingLayout`, `packages/app-ui/layouts/onboarding.tsx` | `/welcome` `/choose` `/profile` `/connect`                                                                                                                                                                                             |
+| Panel  | `PanelShell`, `packages/app-ui/layouts/panel.tsx`            | `/spaces` `/spaces/$slug/talk` `/spaces/$slug/notes` `/spaces/$slug/notes/$noteSlug` `/spaces/$slug/agent` `/voice` `/eyetracker` `/help` `/help/$guideSlug` `/settings` `/settings/access` `/settings/writing` `/settings/usage` `/settings/panel` `/settings/data` |
 
 `/` redirects to the opening path. A setup step asked for after setup is done
 goes to the first page of `APP_NAV`, `/spaces`. The bootstrap gives `PanelShell` one callback,
 `onHide`, which calls `panel_hide`.
 
-`APP_NAV` in `packages/app-ui/navigation.ts` lists the pages for the
-capabilities of the Mac: Spaces, Voice, Eye tracker, Help, and Settings. The More menu of the panel
-header lists them. All of them except Eye tracker use the same screens as the
-browser app.
+`APP_NAV` in `packages/app-ui/navigation.ts` lists the pages in the More menu:
+Spaces, Voice, Help, and Settings. All of them use the same screens as the
+browser app. The Mac-only `/eyetracker` camera preview sits in `PLATFORM_PAGES`
+and is linked from Settings > Access > Eyes.
 
 Help uses the shared task catalog at `/help` and one stable guide slug at
 `/help/$guideSlug`. Both Help routes use `PanelShell` but stay outside the
@@ -78,8 +78,7 @@ screen. If the login name cannot be read, the rows belong to `local-user`. Setup
 runs one time. During setup, the panel is a normal
 window with a Dock icon. See
 [Show and hide the panel](../../docs/concepts/desktop-floating-panel.md#show-and-hide-the-panel).
-The last step keeps its answers in the `setup` setting, then opens the first
-page of `APP_NAV`, `/spaces`.
+The last step (`/connect`) keeps its answers in the `setup` setting, creates an `Everyday` space with starter phrases if none exists, and opens Talk in the most recent space.
 
 The app comes back where it was. The router keeps each arrival in the
 `lastPath` setting, and `/` reads it. `openingPath(saved, spaces, capabilities)`
@@ -87,9 +86,8 @@ in `packages/core/rules/navigation.ts` owns the rule. It gives the saved path on
 is exactly one of these pages:
 
 - A Talk, Notes, note, or Agent path whose space exists.
-- A page of `APP_NAV`, or `/voice/clone`.
+- A page of `APP_NAV` or `PLATFORM_PAGES` offered by the platform.
 - A settings section.
-- A connection page of a known provider.
 - A Help guide that exists.
 
 Else `openingPath` gives Talk of the space with the highest `updated_at`. With
@@ -101,7 +99,7 @@ document title, such as `Amma · Talk · September`, and `main.tsx` copies the
 document title to the window of the Mac.
 
 `isSetupDone` in `packages/core/rules/onboarding.ts` owns that rule: setup is done when it
-holds a name and a mode. The app layout reads the same rule, so an app screen
+holds a name. The app layout reads the same rule, so an app screen
 opened before setup turns back to `/welcome`.
 
 To run setup again, erase the `setup` setting.
@@ -687,18 +685,17 @@ Each writer changes its own fields, over the setting as it stands. The screen
 writes `provider` or `voiceId`, and the card writes the model or a slider, so
 a change made in one place is not written back over by the other.
 
-The model is asked for twice, on purpose. It sits with the ElevenLabs key, at
-`/settings/connections/elevenlabs`, because only a key lists the models. The
-card of the rail repeats the question, because a message sounds like the model
-as much as the voice, and the card is where the sound is judged. Both write the
-same `speech` setting.
-
-The `/voice` screen keeps the work that needs a whole screen: who speaks,
-choosing a voice from the account, and cloning one.
+The `/voice` screen holds the ElevenLabs key connection, who speaks, the sound
+controls (model, expressive audio tags, speed, steadiness, and likeness), the
+voices of the account, and voice cloning, with a **Try it** button beside the
+title. The space rail repeats the sound controls and links back to `/voice` so
+a user can tune speech without leaving a conversation. Both write the same
+`speech` setting.
 
 ### Clone a voice
 
-**Clone your voice** opens the dedicated `/voice/clone` page. A user can
+**Clone your voice** opens a right-hand `Sheet` on `/voice`, preserving
+uploaded or recorded samples if closed and reopened. A user can
 upload one or more audio files, record any of 10 guided samples with the
 microphone, or combine both sources. Each file can be at most 25 MB. A name
 and one sample are required. The encoded request can be at most 100 MB.
@@ -809,9 +806,8 @@ A failed record goes to the console.
 
 ## Walk through setup
 
-Each step is a route: `/welcome`, `/choose`, `/profile`, `/connect`, and
-`/finish`.
-Everyone follows the same five steps. Connecting cloud services is optional.
+Each step is a route: `/welcome`, `/choose`, `/profile`, and `/connect`.
+Everyone follows the same four steps. Connecting cloud services is optional.
 `STEPS` in `packages/core/rules/onboarding.ts` owns the sequence, and the sidebar, the
 guards, and both navigation directions all read it. The router uses hash history,
 because Tauri serves the built files from the asset protocol. A step opens only
@@ -889,10 +885,9 @@ section list beside the open section, ported from the web app.
 
 | Section       | Route               | Holds                                                   |
 | ------------- | ------------------- | ------------------------------------------------------- |
-| Services      | `/settings`         | The state of each service, its key, and its model       |
-| Access        | `/settings/access`  | How you choose things, the text size, and the theme     |
-| AI Assistance | `/settings/writing` | Who writes, and what the model knows about you          |
-| Usage         | `/settings/usage`   | Service use, quota, recent calls, and CSV               |
+| Access        | `/settings` (`/settings/access`) | How you choose things, the text size, and the theme |
+| AI Assistance | `/settings/writing` | Your name and personal words, the writing provider and its key, and feature switches and models |
+| Usage         | `/settings/usage`   | Typing efficiency, service use, quota, recent calls, and CSV |
 | Panel         | `/settings/panel`   | Float on top, and the state of the global key           |
 | Data          | `/settings/data`    | A portable backup download and restore, and Copy notes to September Keyboard |
 
@@ -925,18 +920,15 @@ name in the backup and keeps the stored setup value unchanged.
 Older panel settings can name the retired Camera tab. Export and import change
 this tab to Phrases. Other unsupported panel tabs remain invalid.
 
-A press on **Set up** opens `/settings/connections/openrouter` or
-`/settings/connections/elevenlabs`. The page gives the steps, takes the key,
-and opens the address of the service in the browser of the Mac. The key goes
-straight to the Keychain, through `providers.connect` in `src/platform.ts`.
+OpenRouter connects inline on AI Assistance (`/settings/writing`), and
+ElevenLabs connects inline on `/voice`. Connecting a key automatically selects
+that service and stores the key straight in the Keychain through
+`providers.connect` in `src/platform.ts`.
 
-The key pages hold no model list. The OpenRouter page links to AI Assistance,
-where the user chooses the models.
-
-AI Assistance shows the provider first: Apple Intelligence, OpenRouter, or No
-AI Assistance. The Suggestions section has a switch and a model list. The Agent
-and phrases section has two switches and one model list. Each list is a
-`PickList` with a fixed height. See [One list picks one row](#one-list-picks-one-row).
+AI Assistance shows Profile (`Name` and `Personal words`), then the provider:
+Apple Intelligence, OpenRouter, or No AI Assistance. Feature switches stay in
+view, while manual per-feature model `PickList` tables sit inside an
+**Advanced model selection** disclosure. See [One list picks one row](#one-list-picks-one-row).
 
 `packages/core/rules/model-config.ts` holds the two curated lists,
 `SUGGESTIONS_MODELS` and `AGENT_MODELS`. Each list starts with **Automatic**.
