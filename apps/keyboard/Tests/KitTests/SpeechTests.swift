@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import SeptemberKit
 
@@ -120,6 +121,32 @@ private func accountRoutes(_ request: URLRequest, _ body: Data) -> StubURLProtoc
 
 private struct Broken: Error {}
 
+private final class FakeAudioOutputs: AudioOutputListing, @unchecked Sendable {
+    var listed: [AudioOutputDevice]
+    var defaultUID: String?
+
+    init(listed: [AudioOutputDevice], defaultUID: String?) {
+        self.listed = listed
+        self.defaultUID = defaultUID
+    }
+
+    func devices() -> [AudioOutputDevice] { listed }
+    func defaultDeviceUID() -> String? { defaultUID }
+}
+
+private func silentWAVData() throws -> Data {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+    defer { try? FileManager.default.removeItem(at: url) }
+    do {
+        let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)!
+        let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1_200)!
+        buffer.frameLength = 1_200
+        try file.write(from: buffer)
+    }
+    return try Data(contentsOf: url)
+}
+
 // MARK: - Tests
 
 @MainActor
@@ -148,6 +175,7 @@ func speechTests() async {
         expectEqual(settings.provider, .system)
         expectEqual(settings.systemVoiceID, nil)
         expectEqual(settings.elevenLabsVoiceID, nil)
+        expectEqual(settings.outputDeviceUID, nil)
         expectEqual(settings.modelID, "eleven_flash_v2_5")
         expectEqual(settings.expression, .natural)
         expectEqual(settings.speed, 1)
@@ -172,6 +200,7 @@ func speechTests() async {
         store.value.provider = .elevenLabs
         store.value.elevenLabsVoiceID = "v-me"
         store.value.systemVoiceID = "com.apple.voice.premium.en-US.Ava"
+        store.value.outputDeviceUID = "headphones"
         store.value.modelID = "eleven_v3"
         store.value.expression = .expressive
         store.value.speed = 1.1
@@ -179,6 +208,21 @@ func speechTests() async {
 
         let again = VoiceSettingsStore(defaults: defaults)
         expectEqual(again.value, store.value)
+    }
+
+    test("saved voice settings from before sound output selection load with the system default") {
+        let defaults = freshDefaults()
+        let legacy = json([
+            "provider": "system",
+            "modelID": "eleven_flash_v2_5",
+            "expression": "natural",
+            "speed": 1.0,
+            "volume": 0.8,
+        ])
+        defaults.set(legacy, forKey: "speech.voice")
+        let loaded = VoiceSettingsStore(defaults: defaults).value
+        expectEqual(loaded.outputDeviceUID, nil)
+        expectEqual(loaded.volume, 0.8)
     }
 
     test("a saved Turbo model or an unknown model loads as a model the keyboard offers") {
@@ -565,5 +609,114 @@ func speechTests() async {
         let listed = SystemVoice.listed(voices)
         expectEqual(listed.personal.map(\.id), ["me"])
         expectEqual(listed.system.map(\.id), ["ava", "zoe", "sam"])
+    }
+
+    // Sound outputs
+
+    test("the sound output catalog lists outputs, names the system default, and falls back when unplugged") {
+        let speakers = AudioOutputDevice(uid: "speakers", name: "Mac Speakers")
+        let headphones = AudioOutputDevice(uid: "headphones", name: "Headphones")
+        let source = FakeAudioOutputs(listed: [speakers, headphones], defaultUID: "speakers")
+        let catalog = AudioOutputCatalog(source: source)
+        catalog.refresh()
+
+        expectEqual(catalog.devices, [speakers, headphones])
+        expectEqual(catalog.defaultDeviceUID, "speakers")
+        expectEqual(catalog.systemDefaultTitle, "System Default (Mac Speakers)")
+        expectEqual(catalog.resolvedUID(for: nil), nil)
+        expectEqual(catalog.resolvedUID(for: "headphones"), "headphones")
+
+        source.listed = [speakers]
+        catalog.refresh()
+        expectEqual(catalog.resolvedUID(for: "headphones"), nil, "an unplugged output falls back to the system default")
+
+        source.defaultUID = nil
+        catalog.refresh()
+        expectEqual(catalog.systemDefaultTitle, "System Default")
+    }
+
+    test("this Mac lists its sound outputs and its default output is among them") {
+        let core = CoreAudioOutputs()
+        let devices = core.devices()
+        expect(!devices.isEmpty)
+        expect(devices.allSatisfy { !$0.uid.isEmpty && !$0.name.isEmpty })
+        let defaultUID = core.defaultDeviceUID()
+        expect(defaultUID != nil)
+        expect(devices.contains { $0.uid == defaultUID })
+    }
+
+    test("routing an engine to a listed sound output does not move the system default output") {
+        let core = CoreAudioOutputs()
+        let before = core.defaultDeviceUID()
+        let devices = core.devices()
+        let chosen = devices.first { $0.uid != before }?.uid ?? before!
+
+        expect(CoreAudioOutputs.route(AVAudioEngine(), toUID: chosen))
+        expectEqual(core.defaultDeviceUID(), before)
+        expect(!CoreAudioOutputs.route(AVAudioEngine(), toUID: "no-such-output-device"))
+    }
+
+    await asyncTest("ElevenLabs plays on the chosen sound output and falls back when unplugged") {
+        let wav = try silentWAVData()
+        StubURLProtocol.reset { request, _ in
+            if request.url?.path.hasPrefix("/v1/text-to-speech/") == true {
+                return .init(body: json([
+                    "audio_base64": wav.base64EncodedString(),
+                    "alignment": [
+                        "characters": ["H", "i"],
+                        "character_start_times_seconds": [0.0, 0.01],
+                        "character_end_times_seconds": [0.01, 0.02],
+                    ],
+                ]))
+            }
+            return accountRoutes(request, Data())
+        }
+        let secrets = MemorySecretStore()
+        let account = ElevenLabsAccount(keychain: ElevenLabsKeychain(store: secrets), client: stubClient())
+        await account.connect(key: "good")
+        let engine = ElevenLabsSpeech(account: account)
+
+        let core = CoreAudioOutputs()
+        let defaultUID = core.defaultDeviceUID()
+        let chosen = core.devices().first { $0.uid != defaultUID }?.uid ?? defaultUID!
+
+        var voice = VoiceSettings()
+        voice.elevenLabsVoiceID = "v-me"
+        voice.volume = 0
+        voice.outputDeviceUID = chosen
+        var words: [NSRange] = []
+        try await engine.speak("Hi", voice: voice) { words.append($0) }
+        expectEqual(words, [NSRange(location: 0, length: 2)])
+
+        voice.outputDeviceUID = "unplugged-output-device"
+        var fallbackWords: [NSRange] = []
+        try await engine.speak("Hi", voice: voice) { fallbackWords.append($0) }
+        expectEqual(fallbackWords, [NSRange(location: 0, length: 2)])
+    }
+
+    await asyncTest("the macOS voice speaks on the chosen sound output, reports words, and stops on request") {
+        let core = CoreAudioOutputs()
+        let before = core.defaultDeviceUID()
+        let chosen = core.devices().first { $0.uid != before }?.uid ?? before!
+
+        var voice = VoiceSettings()
+        voice.volume = 0
+        voice.outputDeviceUID = chosen
+
+        let speech = SystemSpeech()
+        var words: [NSRange] = []
+        try await speech.speak("Can we go", voice: voice) { words.append($0) }
+        expect(!words.isEmpty)
+        expectEqual(words.first, NSRange(location: 0, length: 3))
+        expectEqual(core.defaultDeviceUID(), before)
+
+        let stopped = SystemSpeech()
+        let started = Task { @MainActor in
+            try? await stopped.speak("This is a longer sentence that stops right away", voice: voice) { _ in
+                stopped.stop()
+            }
+        }
+        await started.value
+        expectEqual(core.defaultDeviceUID(), before)
     }
 }

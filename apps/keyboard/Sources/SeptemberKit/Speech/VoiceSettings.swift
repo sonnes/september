@@ -19,6 +19,8 @@ public struct VoiceSettings: Codable, Equatable, Sendable {
     /// An `AVSpeechSynthesisVoice` identifier. `nil` is the default voice of the Mac.
     public var systemVoiceID: String?
     public var elevenLabsVoiceID: String?
+    /// A Core Audio `kAudioDevicePropertyDeviceUID`. `nil` follows the default sound output of the Mac.
+    public var outputDeviceUID: String?
     public var modelID: String = VoiceModel.defaultID
     public var expression: Expression = .natural
 
@@ -38,7 +40,7 @@ public struct VoiceSettings: Codable, Equatable, Sendable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case provider, systemVoiceID, elevenLabsVoiceID, modelID, expression
+        case provider, systemVoiceID, elevenLabsVoiceID, outputDeviceUID, modelID, expression
         case storedSpeed = "speed"
         case storedVolume = "volume"
     }

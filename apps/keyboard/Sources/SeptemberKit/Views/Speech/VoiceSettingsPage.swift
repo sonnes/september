@@ -196,7 +196,7 @@ public struct VoiceSettingsPage: View {
                         settings.value.elevenLabsVoiceID = voice.id
                     } onPlay: {
                         guard let url = voice.previewURL else { return }
-                        preview.play(sample: url, volume: settings.value.volume)
+                        preview.play(sample: url, settings: settings.value)
                     }
                 }
             } header: {

@@ -17,7 +17,7 @@ Sources/
     Panels/         panel model, JSON loading, the grid of Mine and the Write panels, the shortcut suggestions
     Predictions/    sentence predictions and word completions
     ScreenContext/  the text near the focused field, and the rule of each app
-    Speech/         the voice: macOS voices, Personal Voice, ElevenLabs
+    Speech/         the voice and sound output: macOS voices, Personal Voice, ElevenLabs, Core Audio outputs
     Storage/        the keyboard database (keyboard.sqlite), the sentence history, and the text log
     Talk/           Talk mode, the Said list, the Phrases panel
     UserPanel/      My Panel, its use counts, private text, the Accessibility Keyboard import
@@ -364,6 +364,12 @@ also opens them. After a press through `AXPress`, macOS refuses to activate
 the keyboard. Then the window shows on top of the app in front, and it takes
 the focus when the keyboard becomes active, for example after a click on the
 window.
+
+The Speech page of Settings sets the sound output, the speed, and the volume.
+System Default follows the sound output of macOS. Another sound output routes
+only the keyboard's speech and voice previews without changing the sound output
+of macOS. If a saved sound output is unplugged, the keyboard falls back to the
+system default until that device connects again.
 
 ## The layout of the keys
 

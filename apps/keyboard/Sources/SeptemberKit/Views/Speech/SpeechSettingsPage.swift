@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The Speech page of Settings: the speed, the volume, and the Return key in
-/// Talk mode.
+/// The Speech page of Settings: the sound output, the speed, the volume, and
+/// the Return key in Talk mode.
 public struct SpeechSettingsPage: View {
     @ObservedObject private var settings: VoiceSettingsStore
+    @ObservedObject private var outputs: AudioOutputCatalog
     private let speaker: Speaker
     private let returnSpeaks: Binding<Bool>?
     private let onClearTalkHistory: (() -> Void)?
@@ -16,14 +17,31 @@ public struct SpeechSettingsPage: View {
         speech: SpeechServices, returnSpeaks: Binding<Bool>? = nil, onClearTalkHistory: (() -> Void)? = nil
     ) {
         settings = speech.settings
+        outputs = speech.outputs
         speaker = speech.speaker
         self.returnSpeaks = returnSpeaks
         self.onClearTalkHistory = onClearTalkHistory
     }
 
+    private var outputSelection: Binding<String?> {
+        Binding(
+            get: { outputs.resolvedUID(for: settings.value.outputDeviceUID) },
+            set: { settings.value.outputDeviceUID = $0 }
+        )
+    }
+
     public var body: some View {
         Form {
             Section {
+                Picker("Sound output", selection: outputSelection) {
+                    Text(outputs.systemDefaultTitle).tag(String?.none)
+                    if !outputs.devices.isEmpty {
+                        Divider()
+                        ForEach(outputs.devices) { device in
+                            Text(device.name).tag(Optional(device.uid))
+                        }
+                    }
+                }
                 LabeledContent("Speed") {
                     HStack(spacing: Metrics.SpeechSettings.rowSpacing) {
                         Slider(value: $settings.value.speed, in: VoiceSettings.speedRange) {
@@ -50,6 +68,8 @@ public struct SpeechSettingsPage: View {
                     Spacer()
                     Button("Play a Sample") { speaker.speak(VoicePreview.sampleText) }
                 }
+            } footer: {
+                Text("Changes only the keyboard, not the sound output of this Mac.")
             }
 
             if returnSpeaks != nil || onClearTalkHistory != nil {
@@ -82,5 +102,6 @@ public struct SpeechSettingsPage: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear { outputs.refresh() }
     }
 }

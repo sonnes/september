@@ -33,12 +33,19 @@ public final class ElevenLabsSpeech: SpeechEngine {
             throw ElevenLabsError.badResponse
         }
         player.volume = Float(voice.volume)
+        if let uid = voice.outputDeviceUID, CoreAudioOutputs.deviceID(forUID: uid) != nil {
+            player.currentDevice = uid
+        }
         self.player = player
         defer {
             player.stop()
             if self.player === player { self.player = nil }
         }
-        guard player.play() else { throw ElevenLabsError.badResponse }
+        if !player.play() {
+            guard player.currentDevice != nil else { throw ElevenLabsError.badResponse }
+            player.currentDevice = nil
+            guard player.play() else { throw ElevenLabsError.badResponse }
+        }
 
         var last: NSRange?
         while player.isPlaying {

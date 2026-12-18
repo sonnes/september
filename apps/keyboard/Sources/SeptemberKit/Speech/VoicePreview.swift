@@ -8,7 +8,8 @@ public final class VoicePreview {
     /// `VOICE_SAMPLE_TEXT` in `packages/core/rules/voice.ts`.
     public static let sampleText = "This is how I sound today."
 
-    private let synthesizer = AVSpeechSynthesizer()
+    private let system = SystemSpeech()
+    private var task: Task<Void, Never>?
     private var player: AVPlayer?
 
     public init() {}
@@ -17,19 +18,26 @@ public final class VoicePreview {
         stop()
         var voice = settings
         voice.systemVoiceID = id
-        synthesizer.speak(SystemSpeech.utterance(Self.sampleText, voice: voice))
+        task = Task { [weak self] in
+            try? await self?.system.speak(Self.sampleText, voice: voice) { _ in }
+        }
     }
 
-    public func play(sample url: URL, volume: Double) {
+    public func play(sample url: URL, settings: VoiceSettings) {
         stop()
         let player = AVPlayer(url: url)
-        player.volume = Float(volume)
+        player.volume = Float(settings.volume)
+        if let uid = settings.outputDeviceUID, CoreAudioOutputs.deviceID(forUID: uid) != nil {
+            player.audioOutputDeviceUniqueID = uid
+        }
         player.play()
         self.player = player
     }
 
     public func stop() {
-        if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
+        task?.cancel()
+        task = nil
+        system.stop()
         player?.pause()
         player = nil
     }

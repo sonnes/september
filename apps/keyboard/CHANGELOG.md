@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Speech
+
+- Settings, Speech chooses the sound output of the keyboard. System Default follows macOS. Another sound output moves only the keyboard's speech and voice previews, and falls back to the system default when unplugged.
+
 ## 0.8.0
 
 ### Suggestions
