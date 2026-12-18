@@ -11,6 +11,7 @@ import {
   updateSpeech,
   useSpeaking,
   useSpokenWord,
+  useSpokenWordFor,
   useVoiceFallback,
 } from '@september/app-ui/services/speech';
 import type { SpeechSettings } from '@september/core/rules/voice';
@@ -134,6 +135,43 @@ describe('speaking', () => {
     });
     expect(shown.word).toBeNull();
     expect(shown.speaking).toBeNull();
+  });
+
+  it('draws again only the row whose words the voice reads', async () => {
+    await chooseSpeech({ provider: 'system', voiceId: null });
+    const sentence = 'Thursday is the physio appointment.';
+    const reading = deferred<void>();
+    let next!: (word: string) => void;
+    speakSystem.mockImplementation(async (text, _speed, onWord) => {
+      next = word => onWord?.(text.indexOf(word));
+      await reading.promise;
+    });
+    const draws = { a: 0, b: 0 };
+    const words = { a: null as number | null, b: null as number | null };
+    function Row({ id }: { id: 'a' | 'b' }) {
+      words[id] = useSpokenWordFor(id);
+      draws[id] += 1;
+      return null;
+    }
+    await renderPart(createElement('div', null, createElement(Row, { id: 'a' }), createElement(Row, { id: 'b' })));
+
+    let spoken!: Promise<boolean>;
+    await act(async () => {
+      spoken = speak(sentence, 'a');
+    });
+    const before = draws.b;
+    await act(async () => next('is'));
+    await act(async () => next('physio'));
+
+    expect(words.a).toBe(3);
+    expect(words.b).toBeNull();
+    expect(draws.b).toBe(before);
+
+    await act(async () => {
+      reading.resolve();
+      await spoken;
+    });
+    expect(words.a).toBeNull();
   });
 
   it('settles Stop at once and ignores a late cloud result', async () => {

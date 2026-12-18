@@ -152,21 +152,30 @@ let speakingId: string | null = null;
 let spokenWord: { id: string; word: number } | null = null;
 let fallback: string | null = null;
 let active: AbortController | null = null;
+/** The screens that show what speaks and the fallback notice. */
 const listeners = new Set<() => void>();
+/**
+ * The screens that mark the word the voice reads. A word comes several times
+ * a second, so only these hear it.
+ */
+const wordListeners = new Set<() => void>();
 
 const announce = () => {
   for (const listener of listeners) listener();
+  for (const listener of wordListeners) listener();
 };
 
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+const listen = (set: Set<() => void>) => (listener: () => void) => {
+  set.add(listener);
+  return () => set.delete(listener);
 };
+const subscribe = listen(listeners);
+const subscribeWord = listen(wordListeners);
 
 function setSpokenWord(word: number): void {
   if (!speakingId) return;
   spokenWord = { id: speakingId, word };
-  announce();
+  for (const listener of wordListeners) listener();
 }
 
 function setFallback(reason: string | null): void {
@@ -228,7 +237,19 @@ export function stopSpeaking(): void {
 
 /** The word the voice reads now, with the thing that speaks it. */
 export function useSpokenWord(): { id: string; word: number } | null {
-  return useSyncExternalStore(subscribe, () => spokenWord, () => null);
+  return useSyncExternalStore(subscribeWord, () => spokenWord, () => null);
+}
+
+/**
+ * The word the voice reads in the thing named `id`, or null. A row that does
+ * not speak does not draw again on each word.
+ */
+export function useSpokenWordFor(id: string): number | null {
+  return useSyncExternalStore(
+    subscribeWord,
+    () => (spokenWord?.id === id ? spokenWord.word : null),
+    () => null,
+  );
 }
 
 /** The thing that is speaking, or nothing. */

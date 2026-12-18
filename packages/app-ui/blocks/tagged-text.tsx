@@ -1,6 +1,6 @@
 import { AudioLines } from "lucide-react";
 
-import { useSpokenWord } from "@september/app-ui/services/speech";
+import { useSpokenWordFor } from "@september/app-ui/services/speech";
 import { draftParts, tagLabel } from "@september/core/rules/audio-tags";
 import { wordsOf } from "@september/core/rules/spoken-word";
 
@@ -21,9 +21,8 @@ export function TagMark({ label }: { label: string }) {
  * tags instead, because the voice does not read them as words.
  */
 export function SpokenText({ id, text }: { id: string; text: string }) {
-  const spoken = useSpokenWord();
+  const reading = useSpokenWordFor(id);
   if (draftParts(text).some((part) => part.tag)) return <TaggedText text={text} />;
-  const reading = spoken?.id === id ? spoken.word : null;
   return (
     <>
       {wordsOf(text).map((part, index) =>

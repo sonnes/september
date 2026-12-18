@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
-import { useAutosave } from "@september/app-ui/services/autosave";
+import { memo, useEffect, useRef, useState, type RefObject } from "react";
+import { AUTOSAVE_DELAY_MS, useAutosave } from "@september/app-ui/services/autosave";
 import { useSaveTalkDraft, useTalkDraft, useTalkMood } from "@september/app-ui/services/talk";
 import { useNavigate } from "@tanstack/react-router";
 import { MessagesSquare, Square, Volume2 } from "lucide-react";
@@ -47,17 +47,38 @@ import { SpaceTitle } from "@september/app-ui/blocks/space-title";
 
 export function TalkScreen({ slug }: { slug: string }) {
   const { space, spaces } = useSpaceBySlug(slug, "talk");
-  const saved = useTalkDraft(space?.id);
 
   if (!space) return null;
-  if (saved.error) return <Problem error={saved.error} />;
-  if (saved.isPending) return <p role="status">Loading your unfinished words…</p>;
 
   // The key restarts the composer and the page when the space changes.
-  return <Talk key={space.id} space={space} spaces={spaces} initialDraft={saved.data} />;
+  return <Talk key={space.id} space={space} spaces={spaces} />;
 }
 
-function Talk({ space, spaces, initialDraft }: { space: Space; spaces: Space[]; initialDraft: string }) {
+/**
+ * The unfinished words of a space. The page does not wait for them: the
+ * field starts empty, and the saved words come in when they load, unless the
+ * user has already started to write.
+ */
+function useDraft(spaceId: string) {
+  const saved = useTalkDraft(spaceId);
+  const [stored, setStored] = useState("");
+  const touched = useRef(false);
+  const loaded = saved.isSuccess ? saved.data : undefined;
+  const hydrated = useRef(false);
+  useEffect(() => {
+    if (loaded === undefined || hydrated.current) return;
+    hydrated.current = true;
+    if (!touched.current) setStored(loaded);
+  }, [loaded]);
+  const draft = useAutosave(stored, useSaveTalkDraft(spaceId), AUTOSAVE_DELAY_MS);
+  const write = (next: string) => {
+    touched.current = true;
+    draft.write(next);
+  };
+  return { ...draft, write, error: saved.error };
+}
+
+function Talk({ space, spaces }: { space: Space; spaces: Space[] }) {
   const { data: messages, error } = useMessages(space.id);
   const { data: phrases } = usePhrases(space.id);
   const send = useSendMessage(space.id);
@@ -69,7 +90,7 @@ function Talk({ space, spaces, initialDraft }: { space: Space; spaces: Space[]; 
   useRememberMode(space, "talk");
 
   const fallback = useVoiceFallback();
-  const draft = useAutosave(initialDraft, useSaveTalkDraft(space.id));
+  const draft = useDraft(space.id);
   const { mood, choose: chooseMood, problem: moodProblem } = useTalkMood(space.id);
   const keysTyped = useRef(0);
   const [pageInput, setPageInput] = useState(0);
@@ -157,6 +178,7 @@ function Talk({ space, spaces, initialDraft }: { space: Space; spaces: Space[]; 
             inside the scroll. */}
         <div className="mx-auto flex min-h-0 w-full max-w-[calc(48rem+0.75rem)] flex-1 flex-col gap-2.5 overflow-y-auto px-1.5 pb-1">
           {error ? <Problem error={error} /> : null}
+          {draft.error ? <Problem error={draft.error} /> : null}
 
           {/* The history sits at the foot of its space. All messages
               scroll, so a long list still reaches its first message. The
@@ -228,7 +250,7 @@ function Talk({ space, spaces, initialDraft }: { space: Space; spaces: Space[]; 
                     ) : null}
                   </div>
                   {transcript || shown.length > 0 ? (
-                    <div className="bg-card divide-muted overflow-hidden rounded-2xl shadow-sm divide-y">
+                    <div className="bg-card divide-muted rounded-surface overflow-hidden shadow-sm divide-y">
                       {transcript && page < pageCount - 1 ? (
                         <PageRow onClick={() => setPageInput(page + 1)}>
                           Earlier messages
@@ -382,7 +404,13 @@ function useRecentFit(
  * then the words, so a screen reader says what the user said. The newest
  * message is larger, because it is the one a partner reads.
  */
-function MessageRow({ message, newest }: { message: Message; newest: boolean }) {
+const MessageRow = memo(function MessageRow({
+  message,
+  newest,
+}: {
+  message: Message;
+  newest: boolean;
+}) {
   const speaking = useSpeaking() === message.id;
 
   return (
@@ -414,7 +442,7 @@ function MessageRow({ message, newest }: { message: Message; newest: boolean }) 
       </span>
     </button>
   );
-}
+});
 
 /** A row at an end of a transcript page that opens the next page. */
 function PageRow({
@@ -479,7 +507,9 @@ function SpeakingCard({
         event.preventDefault();
         onWrite(event.key);
       }}
-      className="bg-primary text-primary-foreground rounded-surface shrink-0 p-3.5"
+      // Indigo in light and in dark, as the sidebar, so the white words and
+      // keys keep their contrast.
+      className="rounded-surface shrink-0 bg-indigo-600 p-3.5 text-white"
     >
       <p className="flex items-center gap-1.5 text-xs font-medium">
         <span aria-hidden className="size-2 rounded-full bg-emerald-400" />
@@ -499,7 +529,7 @@ function SpeakingCard({
         <button
           type="button"
           onClick={() => onWrite()}
-          className="focus-attention inline-flex min-h-12 items-center rounded-full bg-white/15 px-4 font-medium hover:bg-white/25"
+          className="focus-attention inline-flex min-h-12 items-center rounded-full border border-white/40 bg-indigo-800/50 px-4 font-medium hover:bg-indigo-800/70"
         >
           Write next
         </button>

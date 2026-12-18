@@ -50,6 +50,49 @@ describe('the unfinished words of Talk', () => {
     await vi.waitFor(() => expect(rows.settings.get(talkDraftKey(space.id))).toBe('hello there'));
   });
 
+  it('shows the messages while the unfinished words load, and then the words', async () => {
+    await finishSetup();
+    const space = addSpace('Family');
+    said(space.id, 'm1', 'Good morning');
+    rows.settings.set(talkDraftKey(space.id), 'hello ');
+    const read = vi.mocked(platform.store.getSetting);
+    const keep = read.getMockImplementation()!;
+    let release!: () => void;
+    const waiting = new Promise<void>(done => (release = done));
+    read.mockImplementation(async key => {
+      if (key === talkDraftKey(space.id)) await waiting;
+      return keep(key);
+    });
+
+    const { container } = await renderApp('/spaces/family/talk');
+    await vi.waitFor(() => expect(container.textContent).toContain('Good morning'));
+    expect((await field(container)).value).toBe('');
+
+    await act(async () => release());
+    await vi.waitFor(() => expect(container.querySelector('textarea')?.value).toBe('hello '));
+  });
+
+  it('keeps the words typed before the unfinished words load', async () => {
+    await finishSetup();
+    const space = addSpace('Family');
+    rows.settings.set(talkDraftKey(space.id), 'old words ');
+    const read = vi.mocked(platform.store.getSetting);
+    const keep = read.getMockImplementation()!;
+    let release!: () => void;
+    const waiting = new Promise<void>(done => (release = done));
+    read.mockImplementation(async key => {
+      if (key === talkDraftKey(space.id)) await waiting;
+      return keep(key);
+    });
+
+    const { container } = await renderApp('/spaces/family/talk');
+    await typeInto(await field(container), 'new');
+    await act(async () => release());
+
+    await vi.waitFor(() => expect(rows.settings.get(talkDraftKey(space.id))).toBe('new'));
+    expect(container.querySelector('textarea')?.value).toBe('new');
+  });
+
   it('keeps a phrase put in from the rail', async () => {
     await finishSetup();
     const space = addSpace('Family');
