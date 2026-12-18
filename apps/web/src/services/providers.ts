@@ -19,12 +19,30 @@ import { browserRepository } from './repository';
 
 type Keys = Partial<Record<Provider, string>>;
 
-async function keys(): Promise<Keys> {
-  return (await browserRepository.getSetting<Keys>(SETTINGS.providerKeys)) ?? {};
+/**
+ * The keys after the first read, so a cloud request needs no transaction.
+ * Any write of the keys or a restore drops them, and the next request reads
+ * the store again.
+ */
+let heldKeys: Promise<Keys> | null = null;
+
+browserRepository.watchSettings(key => {
+  if (key === null || key === SETTINGS.providerKeys) heldKeys = null;
+});
+
+function keys(): Promise<Keys> {
+  const reading = (heldKeys ??= browserRepository
+    .getSetting<Keys>(SETTINGS.providerKeys)
+    .then(saved => saved ?? {}));
+  reading.catch(() => {
+    if (heldKeys === reading) heldKeys = null;
+  });
+  return reading;
 }
 
 async function putKeys(next: Keys): Promise<void> {
   await browserRepository.putSetting(SETTINGS.providerKeys, next);
+  heldKeys = Promise.resolve(next);
 }
 
 /** The key of one service. It rejects when the user has not connected it. */

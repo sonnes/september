@@ -8,6 +8,8 @@
 
 import { useSyncExternalStore } from "react";
 
+import type { QueryClient } from "@tanstack/react-query";
+
 import { platform } from "@platform/adapter";
 import {
   DEFAULT_ANSWERS,
@@ -22,9 +24,13 @@ import { presentSettings, type PresentSettings } from "@september/core/rules/pre
 import { LOCAL_USER, SETTINGS } from "@september/core/rules/settings";
 import { spaceModesById, type SpaceModes } from "@september/core/rules/spaces";
 
+import { spacesQuery } from "./data";
+
 import type { SpeechSettings } from "@september/core/rules/voice";
 
 export interface Setting<T> {
+  /** The key of the setting in the store. */
+  readonly key: string;
   get(): T;
   /** Writes the value. The held value changes only after the write succeeds. */
   set(value: T): Promise<void>;
@@ -35,6 +41,8 @@ export interface Setting<T> {
   keep(value: T): void;
   subscribe(listener: () => void): () => void;
   load(): Promise<void>;
+  /** Holds a value that the store gave, as `load` would. */
+  hold(saved: unknown): void;
 }
 
 /** One setting, read once and held. */
@@ -46,6 +54,7 @@ export function setting<T>(key: string, from: (saved: unknown) => T): Setting<T>
     for (const listener of listeners) listener();
   };
   return {
+    key,
     get: () => value,
     async set(next) {
       await platform.store.putSetting(key, next);
@@ -63,6 +72,9 @@ export function setting<T>(key: string, from: (saved: unknown) => T): Setting<T>
     },
     async load() {
       value = from(await platform.store.getSetting(key));
+    },
+    hold(saved) {
+      value = from(saved);
     },
   };
 }
@@ -110,37 +122,82 @@ let identity = { name: "", userId: LOCAL_USER };
  *
  * A setup that cannot be read stops the start, because a finished user who
  * sees setup again can write over their data. Each other setting that cannot
- * be read takes its default.
+ * be read takes its default. A store that reads several keys at once reads
+ * them all in one batch. `queryClient` holds the spaces when the start lists
+ * them, so the first screen does not list them again.
  */
-export async function loadSettings(): Promise<void> {
+export async function loadSettings(queryClient?: QueryClient): Promise<void> {
   const unread = new Set<Setting<unknown>>();
-  const [found] = await Promise.all([
+  const [found, savedSetup] = await Promise.all([
     platform.device.identity(),
-    setup.load(),
-    ...withDefaults.map((held) =>
-      held.load().catch((reason: unknown) => {
-        unread.add(held);
-        console.error("September could not read a setting, so it uses the default.", reason);
+    readHeld(unread),
+  ]);
+  identity = { name: found.name, userId: found.userId ?? LOCAL_USER };
+  await keySpaceModesById(queryClient);
+  if (!unread.has(savedSpeech)) await keepOlderSetupVoice(savedSetup);
+}
+
+const unreadSetting = (reason: unknown) =>
+  console.error("September could not read a setting, so it uses the default.", reason);
+
+/**
+ * Holds the setup and every setting in `withDefaults`, and gives the raw saved
+ * setup. A failed batch falls back to one read for each setting.
+ */
+async function readHeld(unread: Set<Setting<unknown>>): Promise<unknown> {
+  const held = [setup, ...withDefaults] as Setting<unknown>[];
+  const batch = await platform.store
+    .getSettings?.(held.map((each) => each.key))
+    .catch((reason: unknown) => {
+      unreadSetting(reason);
+      return null;
+    });
+  if (batch) {
+    setup.hold(batch[setup.key] ?? null);
+    for (const each of withDefaults) {
+      try {
+        each.hold(batch[each.key] ?? null);
+      } catch (reason) {
+        unread.add(each);
+        unreadSetting(reason);
+      }
+    }
+    return batch[setup.key] ?? null;
+  }
+
+  const [savedSetup] = await Promise.all([
+    platform.store.getSetting(setup.key),
+    ...withDefaults.map((each) =>
+      each.load().catch((reason: unknown) => {
+        unread.add(each);
+        unreadSetting(reason);
       }),
     ),
   ]);
-  identity = { name: found.name, userId: found.userId ?? LOCAL_USER };
-  await keySpaceModesById();
-  if (!unread.has(savedSpeech)) await keepOlderSetupVoice();
+  setup.hold(savedSetup);
+  return savedSetup;
 }
 
 /** Moves the voice of a setup saved before setup wrote the speech settings. */
-async function keepOlderSetupVoice(): Promise<void> {
+async function keepOlderSetupVoice(savedSetup: unknown): Promise<void> {
   if (savedSpeech.get()) return;
-  const speech = speechFromOlderSetup(await platform.store.getSetting(SETTINGS.setup));
+  const speech = speechFromOlderSetup(savedSetup);
   if (speech) await savedSpeech.set(speech);
 }
 
-/** Moves a setting that keys the modes by slug, from an older app or backup, to space ids. */
-async function keySpaceModesById(): Promise<void> {
+const SPACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Moves a setting that keys the modes by slug, from an older app or backup, to
+ * space ids. Modes that every key by a space id need no list of the spaces.
+ */
+async function keySpaceModesById(queryClient?: QueryClient): Promise<void> {
   const modes = spaceModes.get();
-  if (Object.keys(modes).length === 0) return;
-  const byId = spaceModesById(modes, await platform.store.listSpaces(currentUserId()));
+  if (Object.keys(modes).every((key) => SPACE_ID.test(key))) return;
+  const query = spacesQuery();
+  const spaces = await platform.store.listSpaces(currentUserId());
+  queryClient?.setQueryData(query.queryKey, spaces);
+  const byId = spaceModesById(modes, spaces);
   if (JSON.stringify(byId) !== JSON.stringify(modes)) await spaceModes.set(byId);
 }
 

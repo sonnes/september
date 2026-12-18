@@ -1,4 +1,6 @@
 import { createElement } from 'react';
+
+import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -13,6 +15,7 @@ import {
   systemName,
   updateSetup,
 } from '@september/app-ui/services/settings';
+import { spacesQuery } from '@september/app-ui/services/data';
 import { useTalkMood } from '@september/app-ui/services/talk';
 import { DEFAULT_DRAFT } from '@september/core/rules/onboarding';
 import { LOCAL_USER, SETTINGS, talkMoodKey } from '@september/core/rules/settings';
@@ -187,5 +190,78 @@ describe('the remembered mode of a space', () => {
     await press(await findButton('Family Room'));
 
     await vi.waitFor(() => expect(router!.state.location.pathname).toBe('/spaces/family-room/notes'));
+  });
+});
+
+/** Gives the store a batch read over the held rows, and returns it. */
+function batchReads() {
+  const getSettings = vi.fn(async (keys: readonly string[]) =>
+    Object.fromEntries(keys.map(key => [key, rows.settings.get(key) ?? null]))
+  );
+  Object.assign(platform.store, { getSettings });
+  return getSettings;
+}
+
+describe('the first read of the settings', () => {
+  it('reads every held setting in one batch when the store can', async () => {
+    await saveSetup({ ...DEFAULT_DRAFT, name: 'Meera' });
+    rows.settings.set(SETTINGS.heardVoices, ['v1']);
+    const getSettings = batchReads();
+    vi.mocked(platform.store.getSetting).mockClear();
+
+    await loadSettings();
+
+    expect(getSettings).toHaveBeenCalledTimes(1);
+    expect(getSettings.mock.calls[0][0]).toEqual(
+      expect.arrayContaining([SETTINGS.setup, SETTINGS.heardVoices, SETTINGS.speech, SETTINGS.spaceModes])
+    );
+    expect(platform.store.getSetting).not.toHaveBeenCalled();
+    expect(currentSetup()).toMatchObject({ name: 'Meera' });
+    expect(heardVoices.get()).toEqual(['v1']);
+  });
+
+  it('reads each setting alone when the batch fails, and still stops on an unread setup', async () => {
+    Object.assign(platform.store, {
+      getSettings: vi.fn(async () => {
+        throw new Error('Storage unavailable');
+      }),
+    });
+    failToRead(SETTINGS.setup);
+
+    await expect(loadSettings()).rejects.toThrow('Storage unavailable');
+  });
+
+  it('moves the voice of an older setup without a second read of the setup', async () => {
+    rows.settings.set(SETTINGS.setup, { ...DEFAULT_DRAFT, id: 'person', voiceService: 'elevenlabs' });
+    vi.mocked(platform.store.getSetting).mockClear();
+
+    await loadSettings();
+
+    expect(rows.settings.get(SETTINGS.speech)).toMatchObject({ provider: 'elevenlabs' });
+    const setupReads = vi
+      .mocked(platform.store.getSetting)
+      .mock.calls.filter(([key]) => key === SETTINGS.setup);
+    expect(setupReads).toHaveLength(1);
+  });
+
+  it('does not list the spaces when every mode is kept by space id', async () => {
+    await finishSetup();
+    rows.settings.set(SETTINGS.spaceModes, { [crypto.randomUUID()]: 'notes' });
+    vi.mocked(platform.store.listSpaces).mockClear();
+
+    await loadSettings();
+
+    expect(platform.store.listSpaces).not.toHaveBeenCalled();
+  });
+
+  it('holds the listed spaces for the first screen when it moves modes kept by slug', async () => {
+    await finishSetup();
+    const space = addSpace('Family Room', { id: 'space-1' });
+    rows.settings.set(SETTINGS.spaceModes, { 'family-room': 'notes' });
+    const client = new QueryClient();
+
+    await loadSettings(client);
+
+    expect(client.getQueryData(spacesQuery().queryKey)).toEqual([space]);
   });
 });

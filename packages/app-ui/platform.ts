@@ -20,6 +20,8 @@ export type { Capabilities };
 /** The rows and settings of the app. Every write rejects when it fails. */
 export interface PlatformStore extends Omit<AgentRuntimeAdapter, "openWriter"> {
   getSetting<T>(key: string): Promise<T | null>;
+  /** Several settings in one read. A key with no value holds null. */
+  getSettings?(keys: readonly string[]): Promise<Record<string, unknown>>;
   putSetting(key: string, value: unknown): Promise<void>;
   putSpace(space: Space): Promise<Space>;
   deleteSpace(id: string): Promise<boolean>;

@@ -192,9 +192,66 @@ function oldestFirst<T extends { created_at: number; id: string }>(a: T, b: T): 
   return a.created_at - b.created_at || a.id.localeCompare(b.id);
 }
 
+/**
+ * Writes the new access time of a kept file. The caller does not wait, and a
+ * failed write only makes the file look older.
+ */
+function touchBlob(database: IDBDatabase, id: string, accessedAt: number): void {
+  try {
+    const transaction = database.transaction(STORES.blobs, 'readwrite');
+    transactionDone(transaction).catch(() => undefined);
+    const blobs = transaction.objectStore(STORES.blobs);
+    const request = blobs.get(id);
+    request.onsuccess = () => {
+      const row = request.result as BlobRow | undefined;
+      if (row) blobs.put({ ...row, accessed_at: accessedAt } satisfies BlobRow);
+    };
+  } catch {
+    // The file still plays when the store takes no write.
+  }
+}
+
+/**
+ * The ids to remove before a file of `size` bytes goes in under `id`: the id
+ * itself, and the least recently used files until the rest fit in `maxBytes`.
+ * The sizes come from one pass of the `accessed_at` index, oldest first.
+ */
+async function oldestOver(
+  blobs: IDBObjectStore,
+  id: string,
+  size: number,
+  maxBytes: number
+): Promise<string[]> {
+  const sizes = await requestResult<BlobRow[]>(blobs.index('accessed_at').getAll());
+  let heldBytes = sizes.reduce((total, row) => total + (row.id === id ? 0 : row.size), 0);
+  const removedIds = [id];
+  for (const row of sizes) {
+    if (heldBytes + size <= maxBytes) break;
+    if (row.id === id) continue;
+    heldBytes -= row.size;
+    removedIds.push(row.id);
+  }
+  return removedIds;
+}
+
 /** The rows and settings of the browser app, in one IndexedDB database. */
 export class BrowserRepository implements PlatformStore {
   constructor(private readonly database: () => Promise<IDBDatabase>) {}
+
+  private readonly settingWatchers = new Set<(key: string | null) => void>();
+
+  /**
+   * Hears each write of a setting: its key, or null when a restore replaced
+   * the settings. It returns the step that stops it.
+   */
+  watchSettings(watcher: (key: string | null) => void): () => void {
+    this.settingWatchers.add(watcher);
+    return () => this.settingWatchers.delete(watcher);
+  }
+
+  private settingChanged(key: string | null): void {
+    for (const watcher of this.settingWatchers) watcher(key);
+  }
 
   async close(): Promise<void> {
     (await this.database()).close();
@@ -215,10 +272,21 @@ export class BrowserRepository implements PlatformStore {
     return (row?.value as T | undefined) ?? null;
   }
 
+  /** Several settings in one read-only transaction. A key with no value holds null. */
+  async getSettings(keys: readonly string[]): Promise<Record<string, unknown>> {
+    const transaction = await this.transaction(STORES.settings, 'readonly');
+    const settings = transaction.objectStore(STORES.settings);
+    const rows = await Promise.all(
+      keys.map(key => requestResult<SettingRow | undefined>(settings.get(key)))
+    );
+    return Object.fromEntries(keys.map((key, index) => [key, rows[index]?.value ?? null]));
+  }
+
   async putSetting(key: string, value: unknown): Promise<void> {
     const transaction = await this.transaction(STORES.settings, 'readwrite');
     transaction.objectStore(STORES.settings).put({ key, value } satisfies SettingRow);
     await transactionDone(transaction);
+    this.settingChanged(key);
   }
 
   /** Reads one consistent copy of every portable row and setting. */
@@ -288,10 +356,17 @@ export class BrowserRepository implements PlatformStore {
     }
 
     await done;
+    this.settingChanged(null);
   }
 
+  /**
+   * A kept file, read in a read-only transaction so a cache hit never waits
+   * for a write. The new access time and the removal of a broken file go in
+   * a later write that the read does not wait for.
+   */
   async getBlob(id: string, accessedAt = Date.now()): Promise<Blob | null> {
-    const transaction = await this.transaction([STORES.blobs, STORES.blobChunks], 'readwrite');
+    const database = await this.database();
+    const transaction = database.transaction([STORES.blobs, STORES.blobChunks], 'readonly');
     const done = transactionDone(transaction);
     const blobs = transaction.objectStore(STORES.blobs);
     const chunks = transaction.objectStore(STORES.blobChunks);
@@ -313,15 +388,12 @@ export class BrowserRepository implements PlatformStore {
         )
       : null;
 
+    await done;
     if (!restored || restored.size !== row.size) {
-      blobs.delete(id);
-      for (const chunk of held) chunks.delete([chunk.blob_id, chunk.index]);
-      await done;
+      void this.deleteBlob(id).catch(() => undefined);
       return null;
     }
-
-    blobs.put({ ...row, accessed_at: accessedAt } satisfies BlobRow);
-    await done;
+    touchBlob(database, id, accessedAt);
     return restored;
   }
 
@@ -351,19 +423,8 @@ export class BrowserRepository implements PlatformStore {
     const done = transactionDone(transaction);
     const blobs = transaction.objectStore(STORES.blobs);
     const chunks = transaction.objectStore(STORES.blobChunks);
-    const held = await requestResult<BlobRow[]>(blobs.getAll());
-    const existing = held.find(row => row.id === id);
-    const victims = held
-      .filter(row => row.id !== id)
-      .sort((a, b) => a.accessed_at - b.accessed_at || a.id.localeCompare(b.id));
-    let heldBytes = held.reduce((total, row) => total + (row.id === id ? 0 : row.size), 0);
-    const removedIds = [id];
-    while (heldBytes + blob.size > maxBytes) {
-      const victim = victims.shift();
-      if (!victim) break;
-      heldBytes -= victim.size;
-      removedIds.push(victim.id);
-    }
+    const existing = await requestResult<BlobRow | undefined>(blobs.get(id));
+    const removedIds = await oldestOver(blobs, id, blob.size, maxBytes);
 
     for (const removedId of removedIds) {
       blobs.delete(removedId);

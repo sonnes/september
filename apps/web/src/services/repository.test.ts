@@ -501,6 +501,59 @@ describe('BrowserRepository', () => {
 
     await repository.close();
   });
+
+  it('reads several settings in one batch, with null for a key that holds nothing', async () => {
+    const repository = await openRepository({ migrate: false });
+    await repository.putSetting('panel-open', { open: true });
+    await repository.putSetting('heard-voices', ['v1']);
+
+    expect(await repository.getSettings(['panel-open', 'heard-voices', 'missing'])).toEqual({
+      'panel-open': { open: true },
+      'heard-voices': ['v1'],
+      missing: null,
+    });
+
+    await repository.close();
+  });
+
+  it('gives a kept file even when its access time cannot be written', async () => {
+    const repository = await openRepository({ migrate: false });
+    await repository.putBlob('speech-1', new Blob(['abcd']), { accessedAt: 1 });
+    const open = IDBDatabase.prototype.transaction;
+    vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+      this: IDBDatabase,
+      stores: string | Iterable<string>,
+      mode?: IDBTransactionMode
+    ) {
+      if (mode === 'readwrite') throw new DOMException('Write locked', 'InvalidStateError');
+      return open.call(this, stores, mode);
+    });
+
+    try {
+      const restored = await repository.getBlob('speech-1', 2);
+      expect(restored && (await blobText(restored))).toBe('abcd');
+    } finally {
+      vi.restoreAllMocks();
+      await repository.close();
+    }
+  });
+
+  it('evicts only as many of the oldest files as the new file needs', async () => {
+    const repository = await openRepository({ migrate: false });
+    const options = { maxBytes: 12, chunkBytes: 4 };
+    await repository.putBlob('first', new Blob(['aaaa']), { ...options, accessedAt: 1 });
+    await repository.putBlob('second', new Blob(['bbbb']), { ...options, accessedAt: 2 });
+    await repository.putBlob('third', new Blob(['cccc']), { ...options, accessedAt: 3 });
+
+    await repository.putBlob('fourth', new Blob(['dddd']), { ...options, accessedAt: 4 });
+
+    expect(await repository.getBlob('first', 5)).toBeNull();
+    expect(await repository.getBlob('second', 5)).not.toBeNull();
+    expect(await repository.getBlob('third', 5)).not.toBeNull();
+    expect(await repository.getBlob('fourth', 5)).not.toBeNull();
+
+    await repository.close();
+  });
 });
 
 function storedBackup(overrides: Partial<StoredBackup> = {}): StoredBackup {

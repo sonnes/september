@@ -2,7 +2,10 @@ import 'fake-indexeddb/auto';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { providers } from './providers';
+import { SETTINGS } from '@september/core/rules/settings';
+
+import { providerKey, providers } from './providers';
+import { BrowserRepository, browserRepository } from './repository';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -54,5 +57,25 @@ describe('the browser providers', () => {
     vi.stubGlobal('fetch', answer({}, 500));
 
     await expect(providers.quota()).rejects.toThrow('ElevenLabs did not answer.');
+  });
+
+  it('reads the keys from the store once for many requests', async () => {
+    vi.stubGlobal('fetch', answer({}));
+    await providers.connect('elevenlabs', 'xi-key');
+    const read = vi.spyOn(BrowserRepository.prototype, 'getSetting');
+
+    expect(await providerKey('elevenlabs')).toBe('xi-key');
+    expect(await providerKey('elevenlabs')).toBe('xi-key');
+
+    expect(read).not.toHaveBeenCalledWith(SETTINGS.providerKeys);
+    read.mockRestore();
+  });
+
+  it('uses keys that a write to the store changed', async () => {
+    vi.stubGlobal('fetch', answer({}));
+    await providers.connect('elevenlabs', 'xi-key');
+    await browserRepository.putSetting(SETTINGS.providerKeys, { elevenlabs: 'restored-key' });
+
+    expect(await providerKey('elevenlabs')).toBe('restored-key');
   });
 });
