@@ -1,11 +1,18 @@
 //! The one app window, the floating `panel`.
 
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex,
+};
+
+use serde::Serialize;
 use serde_json::Value;
 use tauri::{
     image::Image,
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Manager, RunEvent, Runtime, State, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, RunEvent, Runtime, State, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
@@ -17,6 +24,66 @@ const PANEL: &str = "panel";
 /// The setting that keeps the panel above other apps. It is on until the user
 /// turns it off.
 const PANEL_FLOAT_SETTING: &str = "panel-float";
+
+/// The global key that shows and hides the panel, as macOS writes it.
+const SHORTCUT_KEYS: &str = "⌃⌥Space";
+
+/// The size and place of the panel before Present filled the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Bounds {
+    size: PhysicalSize<u32>,
+    position: PhysicalPosition<i32>,
+}
+
+/// The bounds of the panel while Present fills the screen. The window state
+/// plugin saves the size of the panel when the app quits, so a quit during
+/// Present first gives the panel back these bounds.
+#[derive(Default)]
+pub(crate) struct Presentation(Mutex<Option<Bounds>>);
+
+impl Presentation {
+    /// Keeps `bounds` when no presentation runs. The answer says whether a
+    /// presentation began.
+    fn begin(&self, bounds: Bounds) -> bool {
+        let Ok(mut kept) = self.0.lock() else {
+            return false;
+        };
+        if kept.is_some() {
+            return false;
+        }
+        *kept = Some(bounds);
+        true
+    }
+
+    /// Ends the presentation, and gives the bounds from before it.
+    fn end(&self) -> Option<Bounds> {
+        self.0.lock().ok()?.take()
+    }
+}
+
+/// Whether September holds the global key. Another app can own it.
+#[derive(Default)]
+pub(crate) struct ShortcutStatus(AtomicBool);
+
+/// The global key, as the settings screen shows it.
+#[derive(Debug, Serialize)]
+pub(crate) struct PanelShortcut {
+    pub(crate) registered: bool,
+    pub(crate) keys: String,
+}
+
+impl ShortcutStatus {
+    fn set(&self, registered: bool) {
+        self.0.store(registered, Ordering::Relaxed);
+    }
+
+    fn get(&self) -> PanelShortcut {
+        PanelShortcut {
+            registered: self.0.load(Ordering::Relaxed),
+            keys: SHORTCUT_KEYS.to_owned(),
+        }
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Toggle {
@@ -88,9 +155,17 @@ pub(crate) fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &Win
     }
 }
 
-/// A click on the Dock icon shows the panel.
-#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+/// A click on the Dock icon shows the panel. A quit during Present gives the
+/// panel back its size before the window state plugin saves it.
 pub(crate) fn on_run_event<R: Runtime>(app: &AppHandle<R>, event: &RunEvent) {
+    if let RunEvent::ExitRequested { .. } = event {
+        if let Some(presentation) = app.try_state::<Presentation>() {
+            if let Err(error) = panel(app).and_then(|panel| end_presentation(&panel, &presentation))
+            {
+                eprintln!("[window] could not end the presentation: {error}");
+            }
+        }
+    }
     #[cfg(target_os = "macos")]
     if let RunEvent::Reopen { .. } = event {
         if let Err(error) = show_panel(app) {
@@ -228,13 +303,18 @@ pub(crate) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
             })
             .build(),
     )?;
-    // Another app can own the key. The menu bar item still shows the panel.
-    if let Err(error) = app.global_shortcut().register(Shortcut::new(
+    // Another app can own the key. The menu bar item still shows the panel,
+    // and the settings screen says that the key is taken.
+    app.manage(Presentation::default());
+    let shortcut = ShortcutStatus::default();
+    match app.global_shortcut().register(Shortcut::new(
         Some(Modifiers::CONTROL | Modifiers::ALT),
         Code::Space,
     )) {
-        eprintln!("[window] the global key is not available: {error}");
+        Ok(()) => shortcut.set(true),
+        Err(error) => eprintln!("[window] the global key is not available: {error}"),
     }
+    app.manage(shortcut);
     Ok(())
 }
 
@@ -280,16 +360,49 @@ pub(crate) fn panel_setup(
     apply_float(&app, on, float).map_err(|error| error.to_string())
 }
 
+/// Whether September holds the global key, and the key.
+#[tauri::command]
+pub(crate) fn panel_shortcut(state: State<'_, ShortcutStatus>) -> PanelShortcut {
+    state.get()
+}
+
 /// Fills the screen with the panel while Present shows, without a new macOS
 /// desktop, or gives the panel back its size.
 #[tauri::command]
 pub(crate) fn panel_present(
     app: AppHandle,
+    presentation: State<'_, Presentation>,
     request: crate::rpc::SwitchRequest,
 ) -> Result<(), String> {
-    panel(&app)
-        .and_then(|panel| panel.set_simple_fullscreen(request.on))
-        .map_err(|error| error.to_string())
+    let present = || -> tauri::Result<()> {
+        let panel = panel(&app)?;
+        if !request.on {
+            return end_presentation(&panel, &presentation);
+        }
+        let bounds = Bounds {
+            size: panel.outer_size()?,
+            position: panel.outer_position()?,
+        };
+        if presentation.begin(bounds) {
+            panel.set_simple_fullscreen(true)?;
+        }
+        Ok(())
+    };
+    present().map_err(|error| error.to_string())
+}
+
+/// Leaves the full screen, and gives the panel the bounds from before Present.
+fn end_presentation<R: Runtime>(
+    panel: &WebviewWindow<R>,
+    presentation: &Presentation,
+) -> tauri::Result<()> {
+    let bounds = presentation.end();
+    panel.set_simple_fullscreen(false)?;
+    if let Some(bounds) = bounds {
+        panel.set_size(bounds.size)?;
+        panel.set_position(bounds.position)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -310,6 +423,33 @@ mod tests {
         assert_eq!(policy(true, false), Policy::Regular);
         assert_eq!(policy(false, true), Policy::Accessory);
         assert_eq!(policy(false, false), Policy::Regular);
+    }
+
+    fn bounds(width: u32) -> Bounds {
+        Bounds {
+            size: PhysicalSize::new(width, 560),
+            position: PhysicalPosition::new(10, 20),
+        }
+    }
+
+    #[test]
+    fn a_presentation_keeps_the_bounds_from_before_it_began() {
+        let presentation = Presentation::default();
+        assert!(presentation.begin(bounds(400)));
+        assert!(!presentation.begin(bounds(1440)));
+
+        assert_eq!(presentation.end(), Some(bounds(400)));
+        assert_eq!(presentation.end(), None);
+    }
+
+    #[test]
+    fn the_shortcut_status_says_whether_the_key_is_ours() {
+        let shortcut = ShortcutStatus::default();
+        assert!(!shortcut.get().registered);
+
+        shortcut.set(true);
+        assert!(shortcut.get().registered);
+        assert_eq!(shortcut.get().keys, "⌃⌥Space");
     }
 
     #[test]

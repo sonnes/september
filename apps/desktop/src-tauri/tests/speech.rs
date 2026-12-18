@@ -8,7 +8,7 @@ use common::{
         conversational_settings, dialogue_final, dialogue_settings, dialogue_sound, eleven_labs,
         parts, serve_dialogue, serve_voice, sound, voice_settings,
     },
-    serve_once,
+    serve_once, serve_raw,
 };
 use september_desktop_lib::{
     providers::Providers,
@@ -48,32 +48,83 @@ async fn an_mp3_from_before_the_stream_is_played_again() {
     std::fs::remove_dir_all(&directory).ok();
 }
 
-#[tokio::test]
-async fn an_eleven_labs_sentence_plays_an_mp3_file_from_http() {
-    let directory = voice_folder();
-    let (base, requests) = serve_once("200 OK", json!("pretend audio"));
+/// One PCM response of the ElevenLabs speech stream. `length` can promise
+/// more bytes than `sound` holds, so the stream breaks after the sound.
+fn pcm_response(sound: &[u8], length: usize) -> String {
+    let body: String = sound.iter().map(|byte| char::from(*byte)).collect();
+    format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: audio/pcm\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}"
+    )
+}
 
-    let found = speech::stream(
+#[tokio::test]
+async fn an_eleven_labs_sentence_streams_its_samples_and_is_kept_as_a_wav_file() {
+    let directory = voice_folder();
+    let (base, requests) = serve_raw(pcm_response(&[1, 0, 2, 0, 3], 5));
+    let mut samples = Vec::new();
+
+    let first = speech::stream(
         &directory,
         &voice_settings(),
         "Hello",
         None,
         Some("xi-test"),
         &eleven_labs(&base),
-        |_| panic!("the ElevenLabs voice plays a file"),
+        |chunk| samples.extend_from_slice(chunk),
     )
     .await
     .unwrap();
 
     let head = requests.recv().unwrap();
-    assert!(head.contains("POST /v1/text-to-speech/voice-1?"), "{head}");
-    assert!(matches!(
-        found,
-        Streamed::File {
-            from_cache: false,
-            ..
-        }
-    ));
+    assert!(
+        head.contains("POST /v1/text-to-speech/voice-1/stream?output_format=pcm_24000"),
+        "{head}"
+    );
+    assert_eq!(body_of(&head)["text"], json!("Hello"));
+    assert!(matches!(first, Streamed::Spoken { .. }));
+    assert_eq!(samples, [1, 2]);
+    let kept = directory
+        .join(file_name(&voice_settings(), "Hello"))
+        .with_extension("wav");
+    assert_eq!(&std::fs::read(&kept).unwrap()[44..], [1, 0, 2, 0]);
+
+    let second = speech::stream(
+        &directory,
+        &voice_settings(),
+        "Hello",
+        None,
+        None,
+        &unreachable(),
+        |_| panic!("a kept sentence needs no request"),
+    )
+    .await
+    .unwrap();
+
+    assert!(matches!(second, Streamed::File { ref path, from_cache: true } if *path == kept));
+    std::fs::remove_dir_all(&directory).ok();
+}
+
+#[tokio::test]
+async fn an_eleven_labs_stream_that_breaks_after_the_first_sound_has_started() {
+    let directory = voice_folder();
+    let (base, _requests) = serve_raw(pcm_response(&[1, 0, 2, 0], 400));
+    let mut samples = Vec::new();
+
+    let error = speech::stream(
+        &directory,
+        &voice_settings(),
+        "Hello",
+        None,
+        Some("xi-test"),
+        &eleven_labs(&base),
+        |chunk| samples.extend_from_slice(chunk),
+    )
+    .await
+    .unwrap_err();
+
+    assert!(matches!(error, StreamError { started: true, .. }));
+    assert_eq!(samples, [1, 2]);
+    assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 0);
     std::fs::remove_dir_all(&directory).ok();
 }
 

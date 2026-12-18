@@ -4,7 +4,7 @@
  * object as `@platform/adapter`.
  */
 
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 import {
@@ -20,9 +20,17 @@ import packageMetadata from "../package.json";
 import { call, callRaw } from "./commands";
 import { fileSettings } from "./rules/voice-file";
 
-const store: PlatformStore = {
+/** The Mac store, with one read of many settings under one storage lock. */
+export const store: PlatformStore & {
+  getSettings(keys: readonly string[]): Promise<Record<string, unknown>>;
+} = {
   getSetting: async <T,>(key: string) =>
     ((await call("setting_get", { request: { key } })) as T | null) ?? null,
+  /** Each key of `keys`, with null for a key that holds no value. */
+  async getSettings(keys) {
+    const found = await call("settings_get_many", { request: { keys } });
+    return Object.fromEntries(keys.map((key) => [key, found[key] ?? null]));
+  },
   putSetting: async (key, value) => {
     await call("setting_put", { request: { key, value } });
   },
@@ -79,8 +87,12 @@ export const platform: Platform = {
   voice: {
     systemName: "macOS system voice",
     systemDescription: "Built into macOS. Free, and it works without a network.",
-    // The native voice does not report its words, so `onWord` is never called.
-    speakSystem: (text, speed) => call("speech_system", { request: { text, speed } }),
+    // The native voice reports each word as its sound begins.
+    speakSystem: (text, speed, onWord) =>
+      call("speech_system", {
+        request: { text, speed },
+        onWord: new Channel<number>((index) => onWord?.(index)),
+      }),
     // Rust plays the sound, and a stop goes through `stop`, so the signal is not sent.
     async stream(text, voice, dialogueParts, _signal, settings: SpeechSettings) {
       const heard = await call("speech_stream", {
@@ -165,6 +177,9 @@ export const platform: Platform = {
       choose: (uid) => call("audio_output_set", { request: { uid } }),
     },
     fullScreen: (on) => call("panel_present", { request: { on } }),
+    // Copies each note as a Markdown file into `~/Documents/September`, where
+    // September Keyboard shows it in Write.
+    copyNotesToKeyboard: () => call("notes_export"),
     virtualMicrophone: {
       status: () => call("virtual_microphone_status"),
       start: () => call("virtual_microphone_start"),

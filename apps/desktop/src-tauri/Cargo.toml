@@ -47,6 +47,13 @@ name = "window_state"
 harness = false
 test = false
 
+# The word test speaks out loud with the system voice, so it runs only when
+# named: `cargo test --test system_words`.
+[[test]]
+name = "system_words"
+harness = false
+test = false
+
 # The microphone test publishes a system input device, so it runs only when
 # named: `cargo test --test virtual_microphone`.
 [[test]]

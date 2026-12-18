@@ -34,6 +34,13 @@ removes it:
 cargo test --test virtual_microphone
 ```
 
+The word test speaks a short sentence out loud in the system voice and checks
+the index of each word that it reports:
+
+```sh
+cargo test --test system_words
+```
+
 Use `pnpm tauri:dev` or `pnpm tauri:build` from `apps/desktop` to run or package
 the complete application.
 
@@ -86,7 +93,8 @@ panel commands:
 | `panel_float`     | none       | Returns `false` only when the user turned the float off.                                                                     |
 | `panel_set_float` | `on: bool` | Saves the choice, then applies it to the panel and to the activation policy.                                                 |
 | `panel_setup`     | `on: bool` | On: a normal window for setup. Off: applies the saved float choice.                                                          |
-| `panel_present`   | `on: bool` | On: `set_simple_fullscreen(true)`. Off: `set_simple_fullscreen(false)`.                                                      |
+| `panel_present`   | `on: bool` | On: keeps the size and place of the panel, then `set_simple_fullscreen(true)`. Off: leaves the full screen and gives the panel its size and place back. |
+| `panel_shortcut`  | none       | `{ registered, keys }`: whether September holds Control-Option-Space, and the key as `⌃⌥Space`.                            |
 
 `window.rs` reads and writes the `panel-float` setting through
 `BackendState::setting` and `BackendState::put_setting`.
@@ -95,6 +103,11 @@ panel commands:
 `panel`. It prevents the close and hides the panel, so the draft stays and
 pending saves finish. Quit still stops speech, the microphone, and gaze on
 `RunEvent::Exit`.
+
+`tauri-plugin-window-state` saves the size and place of the panel on
+`RunEvent::Exit`. A quit during Present would save the size of the screen, so
+`on_run_event` ends the presentation on `RunEvent::ExitRequested`, before the
+plugin saves. The panel then has the size and place from before Present.
 
 On macOS, `RunEvent::Reopen` comes from a click on the Dock icon. The handler
 shows the panel.
@@ -114,7 +127,9 @@ menu holds Show Panel and Quit September. The `tauri` crate needs the
 
 The same setup registers Control-Option-Space through
 `tauri-plugin-global-shortcut`. The crate is pinned to `~2.3`, because 2.4
-needs a newer `tauri`. `panel_toggle` holds the
+needs a newer `tauri`. `ShortcutStatus` keeps whether the registration
+worked, and `panel_shortcut` gives it to Settings > Panel, which warns when
+another app owns the key. `panel_toggle` holds the
 rule of a press, and a unit test reads it. See
 [Show and hide the panel](../../../docs/concepts/desktop-floating-panel.md#show-and-hide-the-panel)
 for what a press does and for a key that another app owns.
@@ -163,6 +178,12 @@ Versions 1 to 3 held only the settings table, so the first step is 4.
 
 To change the schema, add a file with the next version and add it to
 `MIGRATIONS`. Do not change a file that a release applied.
+
+Step 9 indexes `analytics_events` by `timestamp`, so the deletion of old usage
+events reads an index. A list of one space uses its own statement,
+`WHERE space_id = ?1`, so SQLite reads the space index. A list of every space
+has no filter. `query_rows` keeps each prepared statement in the statement
+cache of the connection.
 
 ## Call the domain APIs
 
@@ -264,7 +285,11 @@ Each command accepts a `request` object.
 | Command       | Request          | Response             |
 | ------------- | ---------------- | -------------------- |
 | `setting_get` | `{ key }`        | JSON value or `null` |
+| `settings_get_many` | `{ keys }` | `{ [key]: value }` for each key that holds a value |
 | `setting_put` | `{ key, value }` | Stored JSON value    |
+
+`settings_get_many` reads every key under one lock of the storage, so the
+start of the app reads its settings in one call.
 
 ## Call the backup API
 
@@ -457,7 +482,7 @@ their sound. Voice-list previews stay in the WebView and do not enter the tap.
 | `audio_outputs`      | none                         | `{ uid, name }[]`      |
 | `audio_output`       | none                         | The UID September uses |
 | `audio_output_set`   | `{ uid }`                    | none                   |
-| `speech_system`      | `{ text, speed }`            | none                   |
+| `speech_system`      | `{ text, speed }`, and `onWord: Channel<number>` | none |
 | `speech_stream`      | `{ text, voice, dialogueParts? }` | `{ from_cache, latency_ms, interrupted }` |
 | `speech_native_stop` | none                         | none, or rejects       |
 
@@ -465,10 +490,26 @@ their sound. Voice-list previews stay in the WebView and do not enter the tap.
 macOS sound output. If the saved device is absent, `audio_output` returns the
 current macOS output until the saved device returns.
 
-`speech_system` receives buffers from `AVSpeechSynthesizer`.
-`speech_stream` gets the MP3 file of the ElevenLabs voice over HTTP with the
-stored key, and plays the file. For the Dialogue voice, it schedules each chunk
-of 16-bit samples as the chunk arrives. Both commands feed
+`BackendState` reads the saved output from SQLite once and keeps it in memory.
+`audio_output_set`, `setting_put`, and `backup_import` update the kept value.
+Each sentence asks the system for the device of the saved UID in one call,
+`audio::output_present`, and reads the macOS output only when no saved output
+is there. A sentence reads no list of devices.
+
+`speech_system` receives buffers from `AVSpeechSynthesizer`. The marker
+callback of `writeUtterance:` gives the byte offset where each word begins. A
+15 ms timer compares the frames that the player node has played with that
+offset, and sends the UTF-16 index of each word to `onWord` when its sound
+begins. The WebView marks that word. macOS 27 sends no empty buffer at the end
+of `writeUtterance:`, so the delegate call `didFinishSpeechUtterance` also ends
+the synthesis.
+
+`speech_stream` plays a kept WAV or MP3 file of the sentence when there is
+one. Otherwise it streams the ElevenLabs voice from
+`/v1/text-to-speech/{voice_id}/stream` as 16-bit samples at 24 kHz, and
+schedules each chunk as it arrives. For the Dialogue voice, it does the same
+with the Dialogue stream. `latency_ms` is the time to the first chunk.
+`speech_synthesize` still makes the MP3 file that an export saves. Both commands feed
 an `AVAudioPlayerNode` in a September-owned `AVAudioEngine`. The engine's
 output audio unit uses the selected device.
 
@@ -512,8 +553,8 @@ and Rust gives each chunk of samples to the same engine. The first sound can
 take 10 seconds. For `eleven_v3_conversational`, all parts go through the Text
 to Dialogue socket.
 
-Rust keeps a complete Dialogue sentence as a WAV file, under the same SHA-256
-name as the MP3 file. A kept file plays without a request. If Rust cannot
+Rust keeps each complete streamed sentence as a WAV file, under the same SHA-256
+name as the MP3 file, and writes it on a blocking thread after the stream ends. A kept file plays without a request. If Rust cannot
 write the WAV file, it logs the reason, and the sentence still counts as
 spoken.
 
@@ -540,6 +581,9 @@ the aggregate device and its process tap when the user stops it or quits.
 
 The bridge also removes a stale aggregate device during application startup.
 This cleanup handles an earlier process that ended before normal shutdown.
+Startup first asks `audio::virtual_microphone_published` whether the device is
+there. The check reads no stream, so a start without a stale device does not
+wait for the sound system.
 The feature requires macOS 14.2 or later and does not install a system driver.
 On macOS 26 the tap also names its own bundle and asks the system to restore it
 when September restarts. An older system cannot answer those two questions, so
@@ -569,9 +613,11 @@ preview.
 | `gaze_start` | `{ onEvent: Channel<GazeEvent> }` | none     |
 | `gaze_stop`  | none                              | none     |
 
-The channel receives status events and a 320-pixel-wide RGBA face crop at no
-more than five frames per second. Each frame includes the current smoothed
-point when both eyes are valid. The WebView takes median samples at four box
+The channel receives status events and one event for each analyzed frame,
+about 15 each second. A `frame` event carries a 320-pixel-wide RGBA face crop
+at no more than five frames per second. The other analyzed frames send a
+`point` event with no picture. Both carry the current smoothed point when both
+eyes are valid. The WebView takes median samples at four box
 corners and fits one linear mapping for each axis. It clips the mapped point to
 the camera box. It does not convert it to a window or operating-system pointer.
 Rust skips a frame that Vision cannot analyze and logs the reason. That frame

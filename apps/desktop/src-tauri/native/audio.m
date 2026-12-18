@@ -754,9 +754,82 @@ int64_t september_speech_claim(void) {
   return sentence;
 }
 
+/// Ends the synthesis of a system sentence when the synthesizer says that the
+/// utterance is done. macOS 27 sends no empty buffer at the end of
+/// `writeUtterance:`, so without this the wait for the last sound never ends.
+@interface SeptemberSynthesisWatch : NSObject <AVSpeechSynthesizerDelegate>
+@property(nonatomic, strong) SeptemberSpeechRun *run;
+@end
+
+@implementation SeptemberSynthesisWatch
+- (void)speechSynthesizer:(AVSpeechSynthesizer *)synthesizer
+    didFinishSpeechUtterance:(AVSpeechUtterance *)utterance {
+  (void)synthesizer;
+  (void)utterance;
+  [self.run finishedSynthesis];
+}
+@end
+
+/// Hears the start of each spoken word: the context that Rust passed, and the
+/// UTF-16 index of the word in the sentence.
+typedef void (*SeptemberWordCallback)(void *context, uint64_t location);
+
+/// The words of one system sentence that have not played yet. Each word keeps
+/// the byte offset in the synthesized sound where its sound begins.
+@interface SeptemberWordMarks : NSObject
+@property(nonatomic, strong) NSMutableArray<NSArray<NSNumber *> *> *pending;
+@property(nonatomic) UInt32 bytesPerFrame;
+@end
+
+@implementation SeptemberWordMarks
+- (instancetype)init {
+  self = [super init];
+  if (self != nil) {
+    _pending = [NSMutableArray array];
+  }
+  return self;
+}
+@end
+
+/// Reports each word whose sound began, or every word with `all`.
+static void ReportWords(SeptemberWordMarks *marks, AVAudioPlayerNode *node,
+                        BOOL all, SeptemberWordCallback onWord,
+                        void *context) {
+  uint64_t played = UINT64_MAX;
+  if (!all) {
+    AVAudioTime *render = node.lastRenderTime;
+    AVAudioTime *time =
+        render == nil ? nil : [node playerTimeForNodeTime:render];
+    if (time == nil || !time.sampleTimeValid || time.sampleTime < 0) {
+      return;
+    }
+    played = (uint64_t)time.sampleTime;
+  }
+  NSMutableArray<NSNumber *> *due = [NSMutableArray array];
+  @synchronized(marks) {
+    UInt32 bytesPerFrame = marks.bytesPerFrame;
+    while (marks.pending.count > 0) {
+      NSArray<NSNumber *> *mark = marks.pending.firstObject;
+      if (!all && (bytesPerFrame == 0 ||
+                   mark[0].unsignedLongLongValue / bytesPerFrame > played)) {
+        break;
+      }
+      [due addObject:mark[1]];
+      [marks.pending removeObjectAtIndex:0];
+    }
+  }
+  for (NSNumber *location in due) {
+    onWord(context, location.unsignedLongLongValue);
+  }
+}
+
+/// Speaks with the voice of the operating system. With `onWord`, each word is
+/// reported from a serial queue while its sound begins to play, and every
+/// report comes before this function returns.
 int32_t september_speech_system(const char *words, float speed,
-                                const char *outputUID, char *error,
-                                uintptr_t errorCapacity) {
+                                const char *outputUID,
+                                SeptemberWordCallback onWord, void *context,
+                                char *error, uintptr_t errorCapacity) {
   @autoreleasepool {
     if (words == NULL || strlen(words) == 0) {
       WriteError(error, errorCapacity, @"there are no words to speak");
@@ -784,41 +857,91 @@ int32_t september_speech_system(const char *words, float speed,
       SeptemberRun = run;
     }
     WatchEngine(engine, run);
+    SeptemberSynthesisWatch *watch __attribute__((objc_precise_lifetime)) =
+        [SeptemberSynthesisWatch new];
+    watch.run = run;
+    synthesizer.delegate = watch;
+
+    // A timer compares the played frames with the start of each word, so a
+    // word is reported when it is heard, not when it is synthesized.
+    SeptemberWordMarks *marks = [SeptemberWordMarks new];
+    dispatch_queue_t wordQueue = NULL;
+    dispatch_source_t wordTimer = NULL;
+    if (onWord != NULL) {
+      wordQueue = dispatch_queue_create("september.speech.words",
+                                        DISPATCH_QUEUE_SERIAL);
+      wordTimer =
+          dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, wordQueue);
+      dispatch_source_set_timer(wordTimer, DISPATCH_TIME_NOW,
+                                15 * NSEC_PER_MSEC, 5 * NSEC_PER_MSEC);
+      dispatch_source_set_event_handler(wordTimer, ^{
+        if (!run.cancelled) {
+          ReportWords(marks, node, NO, onWord, context);
+        }
+      });
+      dispatch_resume(wordTimer);
+    }
 
     __block BOOL started = NO;
-    [synthesizer
-        writeUtterance:utterance
-       toBufferCallback:^(AVAudioBuffer *buffer) {
-         if (run.cancelled) {
-           return;
-         }
-         AVAudioPCMBuffer *audio = (AVAudioPCMBuffer *)buffer;
-         if (audio.frameLength == 0) {
-           [run finishedSynthesis];
-           return;
-         }
+    [synthesizer writeUtterance:utterance
+        toBufferCallback:^(AVAudioBuffer *buffer) {
+          if (run.cancelled) {
+            return;
+          }
+          AVAudioPCMBuffer *audio = (AVAudioPCMBuffer *)buffer;
+          if (audio.frameLength == 0) {
+            [run finishedSynthesis];
+            return;
+          }
 
-         @synchronized(run) {
-           if (run.cancelled || run.finished) {
-             return;
-           }
-           if (!started) {
-             UseFormat(engine, node, audio.format);
-           }
-           [run scheduledBuffer];
-           [node scheduleBuffer:audio
-               completionCallbackType:AVAudioPlayerNodeCompletionDataPlayedBack
-                    completionHandler:^(
-                        AVAudioPlayerNodeCompletionCallbackType callbackType) {
-                      (void)callbackType;
-                      [run playedBuffer];
-                    }];
-           if (!started) {
-             started = StartSpeechEngine(engine, node, run);
-           }
-         }
-       }];
+          @synchronized(run) {
+            if (run.cancelled || run.finished) {
+              return;
+            }
+            if (!started) {
+              UseFormat(engine, node, audio.format);
+              @synchronized(marks) {
+                marks.bytesPerFrame = audio.format.streamDescription->mBytesPerFrame;
+              }
+            }
+            [run scheduledBuffer];
+            [node scheduleBuffer:audio
+                completionCallbackType:AVAudioPlayerNodeCompletionDataPlayedBack
+                     completionHandler:^(
+                         AVAudioPlayerNodeCompletionCallbackType callbackType) {
+                       (void)callbackType;
+                       [run playedBuffer];
+                     }];
+            if (!started) {
+              started = StartSpeechEngine(engine, node, run);
+            }
+          }
+        }
+        toMarkerCallback:^(NSArray<AVSpeechSynthesisMarker *> *found) {
+          if (onWord == NULL) {
+            return;
+          }
+          @synchronized(marks) {
+            for (AVSpeechSynthesisMarker *marker in found) {
+              if (marker.mark == AVSpeechSynthesisMarkerMarkWord) {
+                [marks.pending addObject:@[
+                  @(marker.byteSampleOffset), @(marker.textRange.location)
+                ]];
+              }
+            }
+          }
+        }];
     dispatch_semaphore_wait(run.done, DISPATCH_TIME_FOREVER);
+    synthesizer.delegate = nil;
+    if (wordTimer != NULL) {
+      dispatch_source_cancel(wordTimer);
+      // The last report runs before the context of Rust goes away.
+      dispatch_sync(wordQueue, ^{
+        if (!run.cancelled && run.error == nil) {
+          ReportWords(marks, node, YES, onWord, context);
+        }
+      });
+    }
     ClearSpeech(run);
     if (run.error != nil) {
       WriteError(error, errorCapacity, run.error);

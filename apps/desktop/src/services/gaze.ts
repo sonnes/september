@@ -27,6 +27,11 @@ export type GazeEvent =
       data: GazeFrame;
     }
   | {
+      /** The gaze of an analyzed frame that carries no picture. */
+      event: "point";
+      data: { point: GazePoint | null };
+    }
+  | {
       event: "status";
       data: { state: GazeState; detail: string | null };
     };

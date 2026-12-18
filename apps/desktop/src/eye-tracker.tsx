@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, CircleStop, Crosshair, Play } from "lucide-react";
+import { Camera, CircleStop, Crosshair, Play, X } from "lucide-react";
 
+import { useEscape } from "@september/app-ui/blocks/keymap";
 import { Screen } from "@september/app-ui/blocks/screen";
 import { Badge } from "@september/ui/components/badge";
 import { Button } from "@september/ui/components/button";
@@ -16,6 +17,7 @@ import {
   advanceBoxCalibration,
   calibrationPoints,
   mapCalibratedPoint,
+  type GazePoint,
   startBoxCalibration,
   type BoxCalibration,
   type BoxCalibrationSession,
@@ -43,44 +45,77 @@ const STATE_MESSAGES: Record<GazeState, string> = {
 
 const FAILED: readonly GazeState[] = ["permissionDenied", "unavailable", "error"];
 
+/**
+ * How long a lost face must stay lost before calibration says so. A blink or
+ * a turn of the head lasts less, and the dot to look at stays on the screen.
+ */
+const STATUS_SETTLE_MS = 600;
+
+const lookAt = (index: number) =>
+  `Look at dot ${index + 1} of ${calibrationPoints.length} and hold your gaze steady.`;
+
+/** The bytes of a base64 string. `Uint8Array.fromBase64` is fast where it exists. */
+function decodeBase64(text: string): Uint8Array {
+  const fromBase64 = (Uint8Array as { fromBase64?: (text: string) => Uint8Array }).fromBase64;
+  if (fromBase64) return fromBase64(text);
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
+
 /** Stops the camera when no control waits on the answer. A failed stop goes to the console. */
 const stopInBackground = () =>
   stopGaze().catch((reason: unknown) =>
     console.error("September could not stop the camera.", reason),
   );
 
-function drawFeed(canvas: HTMLCanvasElement, frame: GazeFrame) {
+/**
+ * Draws one preview. The canvas keeps its size and the picture buffer while
+ * the size of the preview stays the same, so a frame allocates no new store.
+ */
+function drawFeed(
+  canvas: HTMLCanvasElement,
+  frame: GazeFrame,
+  image: { current: ImageData | null },
+) {
   const context = canvas.getContext("2d");
   if (!context) return;
 
-  const binary = atob(frame.pixelsBase64);
-  const rgba = Uint8ClampedArray.from(binary, (byte) => byte.charCodeAt(0));
+  const rgba = decodeBase64(frame.pixelsBase64);
   if (rgba.length !== frame.width * frame.height * 4) return;
 
-  canvas.width = frame.width;
-  canvas.height = frame.height;
-  context.putImageData(new ImageData(rgba, frame.width, frame.height), 0, 0);
+  if (canvas.width !== frame.width) canvas.width = frame.width;
+  if (canvas.height !== frame.height) canvas.height = frame.height;
+  if (image.current?.width !== frame.width || image.current.height !== frame.height) {
+    image.current = new ImageData(frame.width, frame.height);
+  }
+  image.current.data.set(rgba);
+  context.putImageData(image.current, 0, 0);
 }
 
 function CameraBox({
   calibration,
   calibrationIndex,
   frame,
+  point,
 }: {
   calibration: BoxCalibration | null;
   calibrationIndex: number | null;
   frame: GazeFrame | null;
+  point: GazePoint | null;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const pointer = frame?.point && calibration
-    ? mapCalibratedPoint(frame.point, calibration)
+  const image = useRef<ImageData | null>(null);
+  const pointer = point && calibration
+    ? mapCalibratedPoint(point, calibration)
     : null;
   const target = calibrationIndex === null
     ? null
     : calibrationPoints[calibrationIndex];
 
   useEffect(() => {
-    if (canvasRef.current && frame) drawFeed(canvasRef.current, frame);
+    if (canvasRef.current && frame) drawFeed(canvasRef.current, frame, image);
   }, [frame]);
 
   return (
@@ -126,20 +161,29 @@ export function EyeTracker() {
   const [runState, setRunState] = useState<RunState>("off");
   const [status, setStatus] = useState(STATE_MESSAGES.stopped);
   const [frame, setFrame] = useState<GazeFrame | null>(null);
+  const [point, setPoint] = useState<GazePoint | null>(null);
   const [calibration, setCalibration] = useState<BoxCalibration | null>(null);
   const [calibrationIndex, setCalibrationIndex] = useState<number | null>(null);
   const calibrationSession = useRef<BoxCalibrationSession | null>(null);
+  const pendingStatus = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearPendingStatus = useCallback(() => {
+    if (pendingStatus.current !== null) clearTimeout(pendingStatus.current);
+    pendingStatus.current = null;
+  }, []);
 
   const clearCalibration = useCallback(() => {
+    clearPendingStatus();
     calibrationSession.current = null;
     setCalibration(null);
     setCalibrationIndex(null);
-  }, []);
+  }, [clearPendingStatus]);
 
   const stop = useCallback(async () => {
     setRunState("off");
     setStatus(STATE_MESSAGES.stopped);
     setFrame(null);
+    setPoint(null);
     clearCalibration();
     await stopGaze().catch((error: Error) => {
       setRunState("error");
@@ -147,48 +191,69 @@ export function EyeTracker() {
     });
   }, [clearCalibration]);
 
+  /** One gaze point, with or without a picture, moves the calibration on. */
+  const onPoint = useCallback((next: GazePoint | null) => {
+    setPoint(next);
+    const session = calibrationSession.current;
+    if (!session) return;
+
+    const update = advanceBoxCalibration(session, next, performance.now());
+    if (update.outcome === "complete" && update.calibration) {
+      clearPendingStatus();
+      calibrationSession.current = null;
+      setCalibration(update.calibration);
+      setCalibrationIndex(null);
+      setStatus("Calibration complete. Move your eyes around the box.");
+    } else {
+      calibrationSession.current = update.session;
+      setCalibrationIndex(update.session.index);
+      if (update.outcome === "retry") {
+        setStatus("Keep your face visible and hold your gaze on the dot.");
+      } else if (update.outcome === "invalid") {
+        setStatus("Your eye points were too similar. Calibration restarted.");
+      } else if (update.outcome === "advanced") {
+        setStatus(lookAt(update.session.index));
+      }
+    }
+  }, [clearPendingStatus]);
+
   const onEvent = useCallback((event: GazeEvent) => {
     if (event.event === "frame") {
       setFrame(event.data);
-      const session = calibrationSession.current;
-      if (!session) return;
-
-      const update = advanceBoxCalibration(
-        session,
-        event.data.point,
-        performance.now(),
-      );
-      if (update.outcome === "complete" && update.calibration) {
-        calibrationSession.current = null;
-        setCalibration(update.calibration);
-        setCalibrationIndex(null);
-        setStatus("Calibration complete. Move your eyes around the box.");
-      } else {
-        calibrationSession.current = update.session;
-        setCalibrationIndex(update.session.index);
-        if (update.outcome === "retry") {
-          setStatus("Keep your face visible and hold your gaze on the dot.");
-        } else if (update.outcome === "invalid") {
-          setStatus("Your eye points were too similar. Calibration restarted.");
-        }
-      }
+      onPoint(event.data.point);
+      return;
+    }
+    if (event.event === "point") {
+      onPoint(event.data.point);
       return;
     }
 
     const { state, detail } = event.data;
-    if (!(calibrationSession.current && state === "ready")) {
-      setStatus(detail ?? STATE_MESSAGES[state]);
-    }
+    const session = calibrationSession.current;
     if (FAILED.includes(state)) {
+      clearPendingStatus();
+      setStatus(detail ?? STATE_MESSAGES[state]);
       setRunState("error");
       void stopInBackground();
+    } else if (!session) {
+      setStatus(detail ?? STATE_MESSAGES[state]);
+    } else if (state === "ready") {
+      // The face is back before the lost face was said, so the dot stays.
+      clearPendingStatus();
+      setStatus(lookAt(session.index));
+    } else if (pendingStatus.current === null) {
+      pendingStatus.current = setTimeout(() => {
+        pendingStatus.current = null;
+        if (calibrationSession.current) setStatus(detail ?? STATE_MESSAGES[state]);
+      }, STATUS_SETTLE_MS);
     }
-  }, []);
+  }, [clearPendingStatus, onPoint]);
 
   const start = useCallback(async () => {
     setRunState("starting");
     setStatus(STATE_MESSAGES.starting);
     setFrame(null);
+    setPoint(null);
     clearCalibration();
     try {
       await startGaze(onEvent);
@@ -200,19 +265,29 @@ export function EyeTracker() {
     }
   }, [clearCalibration, onEvent]);
 
+  const calibrating = calibrationIndex !== null;
+
   const beginCalibration = useCallback(() => {
-    if (runState !== "running" || !frame?.point || calibrationIndex !== null) return;
+    if (runState !== "running" || !point || calibrating) return;
     calibrationSession.current = startBoxCalibration(performance.now());
     setCalibration(null);
     setCalibrationIndex(0);
-    setStatus("Look at the first dot and hold your gaze steady.");
-  }, [calibrationIndex, frame?.point, runState]);
+    setStatus(lookAt(0));
+  }, [calibrating, point, runState]);
 
+  const cancelCalibration = useCallback(() => {
+    clearCalibration();
+    setStatus("Calibration cancelled.");
+  }, [clearCalibration]);
+
+  useEscape(calibrating ? cancelCalibration : null);
+
+  useEffect(() => clearPendingStatus, [clearPendingStatus]);
   useEffect(() => () => void stopInBackground(), []);
 
   const running = runState === "starting" || runState === "running";
-  const canCalibrate = runState === "running" && !!frame?.point && calibrationIndex === null;
-  const calibrationMessage = calibrationIndex !== null
+  const canCalibrate = calibrating || (runState === "running" && !!point);
+  const calibrationMessage = calibrating
     ? `Calibrating corner ${calibrationIndex + 1} of ${calibrationPoints.length}.`
     : calibration
       ? "The pointer is calibrated to this box."
@@ -227,7 +302,6 @@ export function EyeTracker() {
       action={(
         <Button
           aria-pressed={running}
-          className="min-h-11"
           onClick={() => void (running ? stop() : start())}
           size="lg"
           type="button"
@@ -255,18 +329,18 @@ export function EyeTracker() {
             calibration={calibration}
             calibrationIndex={calibrationIndex}
             frame={frame}
+            point={point}
           />
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <Button
               aria-disabled={!canCalibrate}
-              className="min-h-11"
-              onClick={beginCalibration}
+              onClick={calibrating ? cancelCalibration : beginCalibration}
               size="lg"
               type="button"
               variant="outline"
             >
-              <Crosshair aria-hidden="true" />
-              {calibrationIndex !== null ? "Calibrating…" : calibration ? "Recalibrate" : "Calibrate"}
+              {calibrating ? <X aria-hidden="true" /> : <Crosshair aria-hidden="true" />}
+              {calibrating ? "Cancel calibration" : calibration ? "Recalibrate" : "Calibrate"}
             </Button>
             <p className="text-foreground text-sm font-medium">{calibrationMessage}</p>
           </div>

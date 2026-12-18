@@ -1,9 +1,9 @@
-use std::{fs, path::PathBuf, sync::Mutex, time::Instant};
+use std::{collections::HashMap, fs, path::PathBuf, sync::Mutex, time::Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{
-    ipc::{InvokeBody, Request as IpcRequest},
+    ipc::{Channel, InvokeBody, Request as IpcRequest},
     AppHandle, Manager, State,
 };
 
@@ -39,9 +39,20 @@ pub(crate) struct BackendState {
     repository: Mutex<Repository>,
     /// A stop or a new sentence cancels the sentence that streams.
     speech_stream: Mutex<Option<tokio::task::AbortHandle>>,
+    /// The saved output, read from storage once. Each sentence reads it, and
+    /// a sentence must not wait for the storage lock.
+    saved_output: Mutex<Option<Option<String>>>,
 }
 
 impl BackendState {
+    pub(crate) fn new(repository: Repository) -> Self {
+        Self {
+            repository: Mutex::new(repository),
+            speech_stream: Mutex::new(None),
+            saved_output: Mutex::new(None),
+        }
+    }
+
     /// Runs one repository call under the lock, with one error for a lock
     /// that a panic left behind.
     fn with_repo<T>(
@@ -58,8 +69,51 @@ impl BackendState {
         self.with_repo(|repository| repository.get_setting(key))
     }
 
+    pub(crate) fn settings(&self, keys: &[String]) -> RpcResult<HashMap<String, Value>> {
+        self.with_repo(|repository| repository.get_settings(keys))
+    }
+
     pub(crate) fn put_setting(&self, key: &str, value: &Value) -> RpcResult<()> {
-        self.with_repo(|repository| repository.put_setting(key, value))
+        self.with_repo(|repository| repository.put_setting(key, value))?;
+        if key == AUDIO_OUTPUT_SETTING {
+            self.forget_saved_output()?;
+        }
+        Ok(())
+    }
+
+    fn kept_output(&self) -> RpcResult<std::sync::MutexGuard<'_, Option<Option<String>>>> {
+        self.saved_output
+            .lock()
+            .map_err(|_| "September could not read its sound output.".to_owned())
+    }
+
+    /// The UID of the saved output, from storage the first time only.
+    fn saved_output(&self) -> RpcResult<Option<String>> {
+        if let Some(saved) = self.kept_output()?.clone() {
+            return Ok(saved);
+        }
+        let saved = self
+            .setting(AUDIO_OUTPUT_SETTING)?
+            .as_ref()
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        *self.kept_output()? = Some(saved.clone());
+        Ok(saved)
+    }
+
+    /// Saves the output, and keeps it for the next sentence.
+    fn save_output(&self, uid: &str) -> RpcResult<()> {
+        self.with_repo(|repository| {
+            repository.put_setting(AUDIO_OUTPUT_SETTING, &Value::from(uid))
+        })?;
+        *self.kept_output()? = Some(Some(uid.to_owned()));
+        Ok(())
+    }
+
+    /// Makes the next sentence read the saved output from storage again.
+    fn forget_saved_output(&self) -> RpcResult<()> {
+        *self.kept_output()? = None;
+        Ok(())
     }
 }
 
@@ -67,6 +121,12 @@ impl BackendState {
 #[serde(deny_unknown_fields)]
 pub(crate) struct KeyRequest {
     key: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct KeysRequest {
+    keys: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -155,8 +215,7 @@ pub(crate) struct AudioOutputRequest {
 }
 
 /// One sentence in one cloud voice. `dialogue_parts` holds the parts of the
-/// sentence for the Dialogue voice, and is absent for a voice that makes a
-/// file.
+/// sentence for the Dialogue voice, and is absent for the ElevenLabs voice.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(crate) struct SpeakRequest {
@@ -212,18 +271,18 @@ pub(crate) struct SignInRequest {
 
 pub(crate) fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Error>> {
     // A public aggregate device can outlive a process that crashed. Each new
-    // start removes that stale device, so the microphone begins off.
-    if let Err(error) = audio::virtual_microphone_stop() {
-        eprintln!("[audio] could not remove a stale microphone: {error}");
+    // start removes that stale device, so the microphone begins off. The
+    // check reads no stream, so a start without a stale device does not wait.
+    if audio::virtual_microphone_published() {
+        if let Err(error) = audio::virtual_microphone_stop() {
+            eprintln!("[audio] could not remove a stale microphone: {error}");
+        }
     }
 
     let data_directory = app.path().app_local_data_dir()?;
     fs::create_dir_all(&data_directory)?;
     let repository = Repository::open(data_directory.join("september.sqlite3"))?;
-    app.manage(BackendState {
-        repository: Mutex::new(repository),
-        speech_stream: Mutex::new(None),
-    });
+    app.manage(BackendState::new(repository));
     app.manage(ProviderKeys::load());
     app.manage(Providers::default());
     app.manage(ApfelState::default());
@@ -239,6 +298,16 @@ pub(crate) fn setting_get(
     request: KeyRequest,
 ) -> RpcResult<Option<Value>> {
     state.setting(&request.key)
+}
+
+/// The settings of `keys` that hold a value, read under one lock. A key
+/// without a value is absent from the answer.
+#[tauri::command(async)]
+pub(crate) fn settings_get_many(
+    state: State<'_, BackendState>,
+    request: KeysRequest,
+) -> RpcResult<HashMap<String, Value>> {
+    state.settings(&request.keys)
 }
 
 #[tauri::command(async)]
@@ -267,7 +336,15 @@ pub(crate) fn backup_import(
 ) -> RpcResult<()> {
     state.with_repo(|repository| {
         repository.replace_backup_contents(&request.contents, &request.setting_keys)
-    })
+    })?;
+    if request
+        .setting_keys
+        .iter()
+        .any(|key| key == AUDIO_OUTPUT_SETTING)
+    {
+        state.forget_saved_output()?;
+    }
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -724,15 +801,23 @@ async fn stream_sentence(
 }
 
 /// Speaks with the voice of the operating system from the native process.
+/// `on_word` hears the UTF-16 index of each word as its sound begins, so the
+/// screen marks the word that the user hears.
 #[tauri::command]
 pub(crate) async fn speech_system(
     state: State<'_, BackendState>,
     request: SystemSpeechRequest,
+    on_word: Channel<usize>,
 ) -> RpcResult<()> {
     let output = september_output(&state)?;
-    tokio::task::spawn_blocking(move || audio::speak_system(&request.text, request.speed, &output))
-        .await
-        .map_err(|error| error.to_string())?
+    tokio::task::spawn_blocking(move || {
+        audio::speak_system(&request.text, request.speed, &output, |index| {
+            // A closed screen hears no word. The sound goes on.
+            on_word.send(index).ok();
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Stops every native voice now, and the cloud stream that feeds one.
@@ -866,19 +951,19 @@ pub(crate) fn audio_output_set(
 ) -> RpcResult<()> {
     audio::validate_output(&request.uid)?;
     audio::prepare_output(&request.uid)?;
-    state.put_setting(AUDIO_OUTPUT_SETTING, &Value::String(request.uid))
+    state.save_output(&request.uid)
 }
 
 /// The saved September output when it is present, otherwise the system output.
+/// The saved UID comes from memory, and the system finds the device by its
+/// UID, so a sentence reads no list of devices.
 fn september_output(state: &BackendState) -> RpcResult<String> {
-    let saved = state.setting(AUDIO_OUTPUT_SETTING)?;
-    let devices = audio::outputs()?;
-    let system_default = audio::default_output()?;
-    Ok(audio::application_output(
-        saved.as_ref().and_then(Value::as_str),
-        &devices,
-        &system_default,
-    ))
+    let saved = state.saved_output()?;
+    audio::application_output(
+        saved.as_deref(),
+        audio::output_present,
+        audio::default_output,
+    )
 }
 
 #[tauri::command(async)]
@@ -901,7 +986,72 @@ mod contract;
 
 #[cfg(test)]
 mod tests {
-    use super::{clean_name, login_name, AUDIO_DIRECTORY, MAX_VOICE_CLONE_BYTES};
+    use serde_json::Value;
+
+    use super::{
+        clean_name, login_name, BackendState, Repository, AUDIO_DIRECTORY, AUDIO_OUTPUT_SETTING,
+        MAX_VOICE_CLONE_BYTES,
+    };
+
+    fn state() -> BackendState {
+        BackendState::new(Repository::open_in_memory().unwrap())
+    }
+
+    #[test]
+    fn the_saved_output_is_read_from_storage_once() {
+        let state = state();
+        state
+            .put_setting(AUDIO_OUTPUT_SETTING, &Value::from("headphones"))
+            .unwrap();
+        assert_eq!(state.saved_output().unwrap().as_deref(), Some("headphones"));
+
+        // A write that skips the state does not reach the kept value.
+        state
+            .with_repo(|repository| {
+                repository.put_setting(AUDIO_OUTPUT_SETTING, &Value::from("speakers"))
+            })
+            .unwrap();
+        assert_eq!(state.saved_output().unwrap().as_deref(), Some("headphones"));
+    }
+
+    #[test]
+    fn a_new_output_reaches_storage_and_the_kept_value() {
+        let state = state();
+        assert_eq!(state.saved_output().unwrap(), None);
+
+        state.save_output("headphones").unwrap();
+
+        assert_eq!(state.saved_output().unwrap().as_deref(), Some("headphones"));
+        assert_eq!(
+            state.setting(AUDIO_OUTPUT_SETTING).unwrap(),
+            Some(Value::from("headphones"))
+        );
+    }
+
+    #[test]
+    fn a_written_output_setting_is_read_again() {
+        let state = state();
+        assert_eq!(state.saved_output().unwrap(), None);
+
+        state
+            .put_setting(AUDIO_OUTPUT_SETTING, &Value::from("speakers"))
+            .unwrap();
+
+        assert_eq!(state.saved_output().unwrap().as_deref(), Some("speakers"));
+    }
+
+    #[test]
+    fn many_settings_come_back_by_key() {
+        let state = state();
+        state.put_setting("speech", &Value::from(1)).unwrap();
+
+        let found = state
+            .settings(&["speech".to_owned(), "absent".to_owned()])
+            .unwrap();
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found["speech"], Value::from(1));
+    }
 
     #[test]
     fn the_webview_may_read_the_voice_files() {

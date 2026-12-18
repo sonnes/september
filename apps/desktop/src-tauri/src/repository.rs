@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 
 use rusqlite::{params, params_from_iter, types::ToSql, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -8,7 +8,7 @@ use crate::error::{BackendError, Result};
 
 /// Each step brings the database to its version. Versions 1 to 3 held only
 /// the settings table, and step 4 creates it when it is absent.
-const MIGRATIONS: [(i64, &str); 5] = [
+const MIGRATIONS: [(i64, &str); 6] = [
     (4, include_str!("../migrations/0004_domain_tables.sql")),
     (5, include_str!("../migrations/0005_saved_phrases.sql")),
     (6, include_str!("../migrations/0006_analytics_events.sql")),
@@ -16,6 +16,10 @@ const MIGRATIONS: [(i64, &str); 5] = [
     (
         8,
         include_str!("../migrations/0008_drop_message_audio_path.sql"),
+    ),
+    (
+        9,
+        include_str!("../migrations/0009_analytics_timestamp_index.sql"),
     ),
 ];
 
@@ -185,9 +189,32 @@ fn query_rows<R: Record>(
     rest: &str,
     params: impl rusqlite::Params,
 ) -> Result<Vec<R>> {
-    let mut statement = connection.prepare(&select_sql::<R>(rest))?;
+    let mut statement = connection.prepare_cached(&select_sql::<R>(rest))?;
     let rows = statement.query_map(params, R::from_row)?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// The filter and order of a list of one space, or of every space. Each case
+/// has its own statement, so SQLite reads the space index for one space.
+fn by_space(one_space: bool, order: &str) -> String {
+    if one_space {
+        format!("WHERE space_id = ?1 {order}")
+    } else {
+        order.to_owned()
+    }
+}
+
+/// The rows of one space, or of every space, in `order`.
+fn list_by_space<R: Record>(
+    connection: &Connection,
+    space_id: Option<&str>,
+    order: &str,
+) -> Result<Vec<R>> {
+    validate_space_filter(space_id)?;
+    match space_id {
+        Some(space_id) => query_rows(connection, &by_space(true, order), [space_id]),
+        None => query_rows(connection, &by_space(false, order), []),
+    }
 }
 
 fn find_row<R: Record>(connection: &Connection, id: &str) -> Result<Option<R>> {
@@ -561,12 +588,7 @@ impl Repository {
     }
 
     pub fn list_messages(&self, space_id: Option<&str>) -> Result<Vec<Message>> {
-        validate_space_filter(space_id)?;
-        query_rows(
-            &self.connection,
-            "WHERE (?1 IS NULL OR space_id = ?1) ORDER BY created_at, id",
-            [space_id],
-        )
+        list_by_space(&self.connection, space_id, "ORDER BY created_at, id")
     }
 
     pub fn get_message(&self, id: &str) -> Result<Option<Message>> {
@@ -622,12 +644,7 @@ impl Repository {
     }
 
     pub fn list_notes(&self, space_id: Option<&str>) -> Result<Vec<Note>> {
-        validate_space_filter(space_id)?;
-        query_rows(
-            &self.connection,
-            "WHERE (?1 IS NULL OR space_id = ?1) ORDER BY updated_at DESC, id",
-            [space_id],
-        )
+        list_by_space(&self.connection, space_id, "ORDER BY updated_at DESC, id")
     }
 
     pub fn get_note(&self, id: &str) -> Result<Option<Note>> {
@@ -644,11 +661,10 @@ impl Repository {
 
     /// The phrases of one space, or of every space. Pinned rows come first.
     pub fn list_phrases(&self, space_id: Option<&str>) -> Result<Vec<SavedPhrase>> {
-        validate_space_filter(space_id)?;
-        query_rows(
+        list_by_space(
             &self.connection,
-            "WHERE (?1 IS NULL OR space_id = ?1) ORDER BY pinned DESC, created_at, id",
-            [space_id],
+            space_id,
+            "ORDER BY pinned DESC, created_at, id",
         )
     }
 
@@ -729,6 +745,23 @@ impl Repository {
         encoded
             .map(|value| serde_json::from_str(&value).map_err(Into::into))
             .transpose()
+    }
+
+    /// The settings of `keys` that hold a value, read in one call.
+    pub fn get_settings(&self, keys: &[String]) -> Result<HashMap<String, Value>> {
+        let mut found = HashMap::with_capacity(keys.len());
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT value FROM settings WHERE key = ?1")?;
+        for key in keys {
+            validate_key(key)?;
+            let encoded: Option<String> =
+                statement.query_row([key], |row| row.get(0)).optional()?;
+            if let Some(encoded) = encoded {
+                found.insert(key.clone(), serde_json::from_str(&encoded)?);
+            }
+        }
+        Ok(found)
     }
 
     pub fn put_setting(&self, key: &str, value: &Value) -> Result<()> {
@@ -1601,5 +1634,93 @@ mod tests {
 
             assert!(repository.list_phrases(None).unwrap().is_empty());
         }
+    }
+
+    /// The plan SQLite makes for one statement, as one line per step.
+    fn plan(repository: &Repository, sql: &str) -> String {
+        let mut statement = repository
+            .connection
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap();
+        let steps = statement
+            .query_map([], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        steps.join("\n")
+    }
+
+    #[test]
+    fn many_settings_are_read_in_one_call_and_a_missing_key_is_left_out() {
+        let repository = Repository::open_in_memory().unwrap();
+        repository
+            .put_setting("speech", &json!({ "speed": 1 }))
+            .unwrap();
+        repository.put_setting("theme", &json!("light")).unwrap();
+
+        let found = repository
+            .get_settings(&["speech".into(), "theme".into(), "absent".into()])
+            .unwrap();
+
+        assert_eq!(found.len(), 2);
+        assert_eq!(found["speech"], json!({ "speed": 1 }));
+        assert_eq!(found["theme"], json!("light"));
+        assert!(repository.get_settings(&["".into()]).is_err());
+    }
+
+    #[test]
+    fn a_list_of_one_space_reads_the_index_of_its_space() {
+        let repository = Repository::open_in_memory().unwrap();
+        for (table, order) in [
+            ("messages", "ORDER BY created_at, id"),
+            ("notes", "ORDER BY updated_at DESC, id"),
+            ("saved_phrases", "ORDER BY pinned DESC, created_at, id"),
+        ] {
+            let sql = format!("SELECT id FROM {table} {}", by_space(true, order))
+                .replace("?1", "'space-1'");
+            let plan = plan(&repository, &sql);
+            assert!(plan.contains("USING INDEX"), "{table}: {plan}");
+        }
+    }
+
+    #[test]
+    fn the_list_of_one_space_and_of_every_space_hold_their_rows() {
+        let repository = Repository::open_in_memory().unwrap();
+        repository.put_space(&space("space-1")).unwrap();
+        repository.put_space(&space("space-2")).unwrap();
+        for (id, space_id) in [("a", "space-1"), ("b", "space-2")] {
+            repository
+                .put_note(&Note {
+                    id: id.into(),
+                    space_id: Some(space_id.into()),
+                    name: None,
+                    content: "Body".into(),
+                    created_at: NOW,
+                    updated_at: NOW,
+                })
+                .unwrap();
+        }
+
+        let one: Vec<_> = repository
+            .list_notes(Some("space-1"))
+            .unwrap()
+            .into_iter()
+            .map(|note| note.id)
+            .collect();
+        let every = repository.list_notes(None).unwrap();
+
+        assert_eq!(one, ["a"]);
+        assert_eq!(every.len(), 2);
+    }
+
+    #[test]
+    fn old_usage_is_deleted_through_the_time_index() {
+        let repository = Repository::open_in_memory().unwrap();
+        let plan = plan(
+            &repository,
+            "DELETE FROM analytics_events WHERE timestamp < 5",
+        );
+
+        assert!(plan.contains("idx_analytics_events_timestamp"), "{plan}");
     }
 }

@@ -168,6 +168,11 @@ export interface PlatformDevice {
   };
   /** Fills the screen with the window while Present shows. */
   fullScreen?(on: boolean): Promise<void>;
+  /**
+   * Copies each note as a Markdown file into the folder that September
+   * Keyboard reads, and answers the count and the folder.
+   */
+  copyNotesToKeyboard?(): Promise<{ count: number; folder: string }>;
   /** A system input that calling apps can choose, which carries the voice. */
   virtualMicrophone?: {
     status(): Promise<VirtualMicrophoneStatus>;

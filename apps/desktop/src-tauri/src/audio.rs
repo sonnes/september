@@ -21,6 +21,8 @@ use serde::Serialize;
 type OsStatus = i32;
 type AudioObjectId = u32;
 type CfStringRef = *const c_void;
+/// The native report of one spoken word: the context and the UTF-16 index.
+type WordCallback = extern "C" fn(*mut c_void, u64);
 
 /// The object that answers for the whole sound system.
 const SYSTEM_OBJECT: AudioObjectId = 1;
@@ -34,6 +36,7 @@ const fn code(name: &[u8; 4]) -> u32 {
 
 const DEVICES: u32 = code(b"dev#");
 const DEFAULT_OUTPUT: u32 = code(b"dOut");
+const TRANSLATE_UID: u32 = code(b"uidd");
 const DEVICE_UID: u32 = code(b"uid ");
 const OBJECT_NAME: u32 = code(b"lnam");
 const STREAMS: u32 = code(b"stm#");
@@ -116,6 +119,8 @@ extern "C" {
         words: *const c_char,
         speed: f32,
         output_uid: *const c_char,
+        on_word: Option<WordCallback>,
+        context: *mut c_void,
         error: *mut c_char,
         capacity: usize,
     ) -> i32;
@@ -150,6 +155,11 @@ extern "C" {
     fn CFStringGetCString(text: CfStringRef, buffer: *mut c_char, size: isize, encoding: u32)
         -> u8;
     fn CFRelease(object: *const c_void);
+    fn CFStringCreateWithCString(
+        allocator: *const c_void,
+        text: *const c_char,
+        encoding: u32,
+    ) -> CfStringRef;
 }
 
 /// One sound output, as a screen shows it.
@@ -395,16 +405,43 @@ pub fn default_output() -> Result<String, String> {
     uid_of(device)
 }
 
-/// The output September uses, or the system output when its saved device left.
+/// Whether this Mac has a sound output with this UID now. The system finds
+/// the device by its UID in one call, without a list of every device.
+pub fn output_present(uid: &str) -> bool {
+    let Ok(native) = native_text(uid, "the sound output identifier") else {
+        return false;
+    };
+    let text = unsafe { CFStringCreateWithCString(ptr::null(), native.as_ptr(), UTF8) };
+    if text.is_null() {
+        return false;
+    }
+    let mut device: AudioObjectId = 0;
+    let mut size = size_of::<AudioObjectId>() as u32;
+    let status = unsafe {
+        AudioObjectGetPropertyData(
+            SYSTEM_OBJECT,
+            &PropertyAddress::global(TRANSLATE_UID),
+            size_of::<CfStringRef>() as u32,
+            &text as *const CfStringRef as *const c_void,
+            &mut size,
+            &mut device as *mut AudioObjectId as *mut c_void,
+        )
+    };
+    unsafe { CFRelease(text) };
+    status == 0 && device != 0 && plays_sound(device)
+}
+
+/// The output September uses, or the system output when no device is saved or
+/// the saved device left. The system output is read only when it is needed.
 pub fn application_output(
     saved: Option<&str>,
-    devices: &[AudioDevice],
-    system_default: &str,
-) -> String {
-    saved
-        .filter(|saved| devices.iter().any(|device| device.uid == *saved))
-        .unwrap_or(system_default)
-        .to_owned()
+    present: impl FnOnce(&str) -> bool,
+    system_default: impl FnOnce() -> Result<String, String>,
+) -> Result<String, String> {
+    match saved {
+        Some(saved) if present(saved) => Ok(saved.to_owned()),
+        _ => system_default(),
+    }
 }
 
 /// Refuses a UID that is not one of this Mac's current sound outputs.
@@ -426,6 +463,12 @@ pub fn prepare_output(uid: &str) -> Result<(), String> {
     native_result(status, &error)
 }
 
+/// Whether the sound system holds a September Microphone device. The check
+/// reads no stream, so it is fast when no microphone is there.
+pub fn virtual_microphone_published() -> bool {
+    unsafe { september_virtual_microphone_status() }
+}
+
 /// Whether calling apps can select the September input now.
 pub fn virtual_microphone_status() -> VirtualMicrophoneStatus {
     // SAFETY: both functions return pointers to static C strings.
@@ -436,7 +479,7 @@ pub fn virtual_microphone_status() -> VirtualMicrophoneStatus {
         )
     };
     let uid = uid.to_string_lossy().into_owned();
-    let published = unsafe { september_virtual_microphone_status() };
+    let published = virtual_microphone_published();
     let selectable =
         published && inputs().is_ok_and(|devices| devices.iter().any(|device| device.uid == uid));
     VirtualMicrophoneStatus {
@@ -481,7 +524,24 @@ fn wait_for_microphone(active: bool) -> Result<VirtualMicrophoneStatus, String> 
 }
 
 /// Speaks with the operating-system voice from the native process.
-pub fn speak_system(text: &str, speed: f32, output_uid: &str) -> Result<(), String> {
+///
+/// `on_word` gets the UTF-16 index of each word in `text` when its sound
+/// begins to play. The index counts as a JavaScript string does. Every call
+/// comes before this function returns.
+pub fn speak_system<F: FnMut(usize) + Send>(
+    text: &str,
+    speed: f32,
+    output_uid: &str,
+    mut on_word: F,
+) -> Result<(), String> {
+    extern "C" fn word<F: FnMut(usize)>(context: *mut c_void, location: u64) {
+        // SAFETY: `context` is the `on_word` of the call below, which lives
+        // until the native function returns. One serial queue makes every
+        // call, so no two calls overlap.
+        let on_word = unsafe { &mut *(context as *mut F) };
+        on_word(location as usize);
+    }
+
     let words = native_text(text, "the words")?;
     let output = native_text(output_uid, "the sound output identifier")?;
     let mut error = [0 as c_char; NATIVE_ERROR_CAPACITY];
@@ -490,6 +550,8 @@ pub fn speak_system(text: &str, speed: f32, output_uid: &str) -> Result<(), Stri
             words.as_ptr(),
             speed,
             output.as_ptr(),
+            Some(word::<F>),
+            &mut on_word as *mut F as *mut c_void,
             error.as_mut_ptr(),
             NATIVE_ERROR_CAPACITY,
         )
@@ -629,35 +691,42 @@ mod tests {
     }
 
     #[test]
-    fn september_uses_its_saved_output_instead_of_the_system_default() {
-        let devices = vec![
-            AudioDevice {
-                uid: "mac-speakers".into(),
-                name: "Mac speakers".into(),
-            },
-            AudioDevice {
-                uid: "headphones".into(),
-                name: "Headphones".into(),
-            },
-        ];
-
-        assert_eq!(
-            application_output(Some("headphones"), &devices, "mac-speakers"),
-            "headphones"
+    fn september_uses_its_saved_output_without_asking_for_the_system_default() {
+        let output = application_output(
+            Some("headphones"),
+            |uid| uid == "headphones",
+            || panic!("a present saved output needs no system default"),
         );
+
+        assert_eq!(output.unwrap(), "headphones");
     }
 
     #[test]
     fn september_follows_the_system_when_its_saved_output_is_gone() {
-        let devices = vec![AudioDevice {
-            uid: "mac-speakers".into(),
-            name: "Mac speakers".into(),
-        }];
-
-        assert_eq!(
-            application_output(Some("unplugged"), &devices, "mac-speakers"),
-            "mac-speakers"
+        let output = application_output(
+            Some("unplugged"),
+            |uid| uid == "mac-speakers",
+            || Ok("mac-speakers".into()),
         );
+
+        assert_eq!(output.unwrap(), "mac-speakers");
+    }
+
+    #[test]
+    fn september_follows_the_system_without_a_saved_output() {
+        let output = application_output(
+            None,
+            |_| panic!("no saved output needs no lookup"),
+            || Ok("mac-speakers".into()),
+        );
+
+        assert_eq!(output.unwrap(), "mac-speakers");
+    }
+
+    #[test]
+    fn the_output_in_use_is_found_by_its_identifier() {
+        assert!(output_present(&default_output().unwrap()));
+        assert!(!output_present("no-such-device"));
     }
 
     #[test]

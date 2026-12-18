@@ -41,6 +41,8 @@ type Request<Args, Result> = Command<{ request: Args }, Result>;
 
 export interface Commands {
   setting_get: Request<{ key: string }, unknown>;
+  /** The settings of `keys` that hold a value. A key without one is absent. */
+  settings_get_many: Request<{ keys: readonly string[] }, Record<string, unknown>>;
   setting_put: Request<{ key: string; value: unknown }, unknown>;
   backup_export: Request<{ settingKeys: readonly string[]; usageSince: number }, StoredBackup>;
   backup_import: Request<{ contents: StoredBackup; settingKeys: readonly string[] }, void>;
@@ -86,7 +88,11 @@ export interface Commands {
   /** The login name, or null when the system gives none. */
   user_id: Command<undefined, string | null>;
 
-  speech_system: Request<{ text: string; speed: number }, void>;
+  /** `onWord` hears the UTF-16 index of each word as its sound begins. */
+  speech_system: Command<
+    { request: { text: string; speed: number }; onWord: Channel<number> },
+    void
+  >;
   speech_stream: Request<
     { text: string; voice: NamedVoice; dialogueParts?: string[] },
     { from_cache: boolean; latency_ms: number; interrupted: string | null }
@@ -120,6 +126,8 @@ export interface Commands {
   panel_float: Command<undefined, boolean>;
   panel_set_float: Request<{ on: boolean }, void>;
   panel_present: Request<{ on: boolean }, void>;
+  /** Whether September holds the global key, and the key as macOS writes it. */
+  panel_shortcut: Command<undefined, { registered: boolean; keys: string }>;
 
   gaze_start: Command<{ onEvent: Channel<GazeEvent> }, void>;
   gaze_stop: Command<undefined, void>;

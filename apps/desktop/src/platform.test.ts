@@ -4,11 +4,19 @@ import { PORTABLE_SETTING_KEYS } from "@september/core/rules/settings";
 import { USAGE_RETENTION_MS } from "@september/core/rules/usage-summary";
 
 const invoke = vi.hoisted(() => vi.fn<(name: string, args?: unknown) => Promise<unknown>>());
-vi.mock("@tauri-apps/api/core", () => ({ invoke, convertFileSrc: (path: string) => path }));
+/** Holds the handler that Rust calls through, as the Tauri channel does. */
+class Channel<T> {
+  constructor(readonly onmessage: (message: T) => void) {}
+}
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke,
+  Channel,
+  convertFileSrc: (path: string) => path,
+}));
 const openUrl = vi.hoisted(() => vi.fn<(url: string) => Promise<void>>());
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
 
-const { platform } = await import("./platform");
+const { platform, store } = await import("./platform");
 
 const stored = {
   settings: {},
@@ -50,6 +58,16 @@ describe("the Mac store", () => {
     expect(argsOf("backup_import")).toEqual({
       request: { contents: stored, settingKeys: PORTABLE_SETTING_KEYS },
     });
+  });
+
+  it("reads many settings in one call and gives null for a missing key", async () => {
+    invoke.mockResolvedValue({ speech: { speed: 1 } });
+
+    const found = await store.getSettings(["speech", "theme"]);
+
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(argsOf("settings_get_many")).toEqual({ request: { keys: ["speech", "theme"] } });
+    expect(found).toEqual({ speech: { speed: 1 }, theme: null });
   });
 
   it("asks for usage with the retention boundary", async () => {
@@ -122,6 +140,33 @@ describe("the Mac voice", () => {
       },
     });
     vi.unstubAllGlobals();
+  });
+});
+
+describe("the Mac system voice", () => {
+  it("marks each word that the Mac says", async () => {
+    invoke.mockImplementation(async (_name, args) => {
+      const { onWord } = args as { onWord: Channel<number> };
+      onWord.onmessage(0);
+      onWord.onmessage(6);
+    });
+    const words: number[] = [];
+
+    await platform.voice.speakSystem("Hello there", 1, (index) => words.push(index));
+
+    expect(argsOf("speech_system")).toMatchObject({ request: { text: "Hello there", speed: 1 } });
+    expect(words).toEqual([0, 6]);
+  });
+});
+
+describe("the Mac notes for September Keyboard", () => {
+  it("copies the notes and answers the count and the folder", async () => {
+    invoke.mockResolvedValue({ count: 2, folder: "/Users/ravi/Documents/September" });
+
+    const copied = await platform.device.copyNotesToKeyboard?.();
+
+    expect(invoke).toHaveBeenCalledWith("notes_export", undefined);
+    expect(copied).toEqual({ count: 2, folder: "/Users/ravi/Documents/September" });
   });
 });
 

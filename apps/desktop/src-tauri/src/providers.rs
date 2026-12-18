@@ -16,7 +16,7 @@ use crate::speech::{VoiceSettings, STREAM_SAMPLE_RATE};
 const OPEN_ROUTER: &str = "https://openrouter.ai";
 const ELEVEN_LABS: &str = "https://api.elevenlabs.io";
 
-/// An ElevenLabs file that does not arrive in this time does not answer. The
+/// An ElevenLabs voice that sends no sound in this time does not answer. The
 /// system voice then speaks, so the user never waits long in silence.
 const FIRST_FILE_AUDIO: Duration = Duration::from_secs(15);
 /// A Dialogue voice that sends no sound in this time does not answer. The
@@ -265,7 +265,7 @@ impl Providers {
         &self.client
     }
 
-    /// The longest wait for the file of the ElevenLabs voice.
+    /// The longest wait for the first sound of the ElevenLabs voice.
     pub fn first_file_audio(&self) -> Duration {
         self.first_file_audio
     }
@@ -343,6 +343,59 @@ impl Providers {
             .await?;
 
         Ok(accepted(response).await?.bytes().await?.to_vec())
+    }
+
+    /// Speaks one sentence through the ElevenLabs speech stream. Each chunk
+    /// of sound goes to `on_samples` as it arrives: 16-bit mono samples at
+    /// `STREAM_SAMPLE_RATE`. The call returns when the stream ends.
+    pub async fn speak_stream(
+        &self,
+        key: &str,
+        voice: &VoiceSettings,
+        text: &str,
+        mut on_samples: impl FnMut(&[i16]),
+    ) -> Result<()> {
+        let deadline = tokio::time::Instant::now() + self.first_file_audio;
+        let late = || ProviderError::Unexpected("ElevenLabs sent no sound in time".into());
+        let request = self
+            .client
+            .post(format!(
+                "{}/v1/text-to-speech/{}/stream?output_format=pcm_{STREAM_SAMPLE_RATE}",
+                self.eleven_labs, voice.voice_id
+            ))
+            .header("xi-api-key", key)
+            .json(&serde_json::json!({
+                "text": text,
+                "model_id": voice.model_id,
+                "voice_settings": {
+                    "stability": voice.stability,
+                    "similarity_boost": voice.similarity,
+                    "speed": voice.speed,
+                },
+            }))
+            .send();
+        let response = tokio::time::timeout_at(deadline, request)
+            .await
+            .map_err(|_| late())??;
+
+        let mut body = accepted(response).await?.bytes_stream();
+        let mut carry: Option<u8> = None;
+        let mut heard = false;
+        loop {
+            let next = if heard {
+                body.next().await
+            } else {
+                tokio::time::timeout_at(deadline, body.next())
+                    .await
+                    .map_err(|_| late())?
+            };
+            let Some(bytes) = next else { return Ok(()) };
+            let samples = pcm_samples(bytes?.to_vec(), &mut carry);
+            if !samples.is_empty() {
+                heard = true;
+                on_samples(&samples);
+            }
+        }
     }
 
     /// Speaks the parts of one sentence in the Dialogue voice. Each chunk of
@@ -759,22 +812,33 @@ fn complete_objects(bytes: &[u8]) -> (Vec<(usize, usize)>, usize) {
 /// The 16-bit samples of one base64 chunk. A chunk can end inside a sample,
 /// so the odd byte waits in `carry` for the next chunk.
 fn samples_from(audio: &str, carry: &mut Option<u8>) -> Result<Vec<i16>> {
-    let mut bytes = Vec::with_capacity(audio.len());
-    bytes.extend(carry.take());
-    bytes.extend(
-        base64::engine::general_purpose::STANDARD
-            .decode(audio)
-            .map_err(unexpected)?,
-    );
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(audio)
+        .map_err(unexpected)?;
+    Ok(pcm_samples(bytes, carry))
+}
+
+/// The 16-bit little-endian samples of one chunk of raw sound. A chunk can
+/// end inside a sample, so the odd byte waits in `carry` for the next chunk.
+fn pcm_samples(chunk: Vec<u8>, carry: &mut Option<u8>) -> Vec<i16> {
+    let mut bytes = match carry.take() {
+        Some(byte) => {
+            let mut joined = Vec::with_capacity(chunk.len() + 1);
+            joined.push(byte);
+            joined.extend_from_slice(&chunk);
+            joined
+        }
+        None => chunk,
+    };
     if bytes.len() % 2 == 1 {
         *carry = bytes.pop();
     }
-    Ok(bytes
+    bytes
         .as_chunks::<2>()
         .0
         .iter()
         .map(|pair| i16::from_le_bytes(*pair))
-        .collect())
+        .collect()
 }
 
 /// One message from the ElevenLabs dialogue socket.

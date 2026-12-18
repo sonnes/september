@@ -9,6 +9,21 @@
       "speed": 1
     }
   },
+  "settings_get_many": {
+    "args": {
+      "request": {
+        "keys": [
+          "speech",
+          "theme"
+        ]
+      }
+    },
+    "result": {
+      "speech": {
+        "speed": 1
+      }
+    }
+  },
   "setting_put": {
     "args": {
       "request": {
@@ -838,6 +853,13 @@
       }
     },
     "result": null
+  },
+  "panel_shortcut": {
+    "args": null,
+    "result": {
+      "registered": true,
+      "keys": "⌃⌥Space"
+    }
   },
   "gaze_stop": {
     "args": null,

@@ -73,3 +73,63 @@ it("shows the reason that the camera gives", async () => {
   expect(status()).toBe("No camera.");
   expect(gaze.stopGaze).toHaveBeenCalled();
 });
+
+const point = { x: 0.5, y: 0.5 };
+const calibrate = () => button("Calibrate");
+const startWithAFace = async () => {
+  await act(async () => root.render(<EyeTracker />));
+  await act(async () => button("Start camera").click());
+  await act(async () =>
+    send({ event: "frame", data: { width: 1, height: 1, pixelsBase64: "AAAAAA==", point } }),
+  );
+};
+
+it("counts a gaze point that comes without a picture", async () => {
+  await act(async () => root.render(<EyeTracker />));
+  await act(async () => button("Start camera").click());
+  await act(async () =>
+    send({ event: "frame", data: { width: 1, height: 1, pixelsBase64: "AAAAAA==", point: null } }),
+  );
+  expect(calibrate().getAttribute("aria-disabled")).toBe("true");
+
+  await act(async () => send({ event: "point", data: { point } }));
+
+  expect(calibrate().getAttribute("aria-disabled")).toBe("false");
+});
+
+it("cancels a calibration with its own button", async () => {
+  await startWithAFace();
+  await act(async () => calibrate().click());
+  expect(status()).toContain("1 of 4");
+
+  const cancel = button("Cancel calibration");
+  expect(cancel.getAttribute("aria-disabled")).toBe("false");
+  await act(async () => cancel.click());
+
+  expect(container.querySelector('[data-testid="calibration-target"]')).toBeNull();
+  expect(button("Cancel calibration")).toBeUndefined();
+  expect(calibrate().getAttribute("aria-disabled")).toBe("false");
+});
+
+it("cancels a calibration with Escape", async () => {
+  await startWithAFace();
+  await act(async () => calibrate().click());
+
+  await act(async () =>
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+  );
+
+  expect(container.querySelector('[data-testid="calibration-target"]')).toBeNull();
+  expect(gaze.stopGaze).not.toHaveBeenCalled();
+});
+
+it("keeps the dot to look at when a face is lost for a moment during calibration", async () => {
+  await startWithAFace();
+  await act(async () => calibrate().click());
+  const instruction = status();
+
+  await tracker({ event: "status", data: { state: "noFace", detail: null } });
+  await tracker({ event: "status", data: { state: "ready", detail: null } });
+
+  expect(status()).toBe(instruction);
+});

@@ -42,7 +42,7 @@ pub struct FileSettings {
     pub speed: f64,
 }
 
-/// The ElevenLabs sound format of a Dialogue stream: 16-bit mono samples at 24 kHz.
+/// The ElevenLabs sound format of a stream: 16-bit mono samples at 24 kHz.
 pub const STREAM_SAMPLE_RATE: u32 = 24_000;
 
 /// The words without the spaces that a voice does not read.
@@ -54,7 +54,7 @@ pub fn normalize(text: &str) -> String {
 }
 
 /// The name of the MP3 file that holds this sentence in this voice. The WAV
-/// file of a Dialogue sentence has the same stem.
+/// file of a streamed sentence has the same stem.
 pub fn file_name(voice: &VoiceSettings, text: &str) -> String {
     // Three decimal places, so 0.5 and 0.50 give one name.
     let file = &voice.file_settings;
@@ -101,9 +101,10 @@ pub async fn synthesize(
 /// How a sentence was heard.
 #[derive(Debug)]
 pub enum Streamed {
-    /// A file plays the sentence: a kept file, or the MP3 file of the ElevenLabs voice.
+    /// A kept file plays the sentence: the WAV file of a streamed sentence, or
+    /// an MP3 file from before the stream.
     File { path: PathBuf, from_cache: bool },
-    /// The Dialogue voice sent the sound, and the first sound came after this time.
+    /// The voice sent the sound, and the first sound came after this time.
     Spoken { first_audio: Duration },
 }
 
@@ -115,12 +116,13 @@ pub struct StreamError {
     pub message: String,
 }
 
-/// Finds a kept file, or makes the MP3 file of the voice, or speaks the
-/// sentence through the Dialogue voice when `dialogue_parts` holds its parts.
+/// Finds a kept file, or streams the sentence: through the Dialogue voice when
+/// `dialogue_parts` holds its parts, and through the ElevenLabs speech stream
+/// otherwise.
 ///
-/// Each Dialogue chunk of samples goes to `on_samples` as it arrives. The
-/// samples of a complete sentence are kept as a WAV file beside the MP3 files.
-/// A stopped sentence keeps nothing.
+/// Each chunk of samples goes to `on_samples` as it arrives. The samples of a
+/// complete sentence are kept as a WAV file beside the MP3 files. A stopped
+/// sentence keeps nothing.
 pub async fn stream(
     directory: &Path,
     voice: &VoiceSettings,
@@ -133,17 +135,6 @@ pub async fn stream(
     let not_started = |message: String| StreamError {
         started: false,
         message,
-    };
-
-    let Some(parts) = dialogue_parts else {
-        let (path, from_cache) = tokio::time::timeout(
-            providers.first_file_audio(),
-            synthesize(directory, voice, text, key, providers),
-        )
-        .await
-        .map_err(|_| not_started("ElevenLabs sent no sound in time.".into()))?
-        .map_err(not_started)?;
-        return Ok(Streamed::File { path, from_cache });
     };
 
     let mp3 = directory.join(file_name(voice, text));
@@ -161,13 +152,19 @@ pub async fn stream(
     let began = Instant::now();
     let mut first_audio = None;
     let mut samples = Vec::new();
-    let spoken = providers
-        .speak_dialogue(key, voice, parts, |chunk: &[i16]| {
-            first_audio.get_or_insert_with(|| began.elapsed());
-            samples.extend_from_slice(chunk);
-            on_samples(chunk);
-        })
-        .await;
+    let on_chunk = |chunk: &[i16]| {
+        first_audio.get_or_insert_with(|| began.elapsed());
+        samples.extend_from_slice(chunk);
+        on_samples(chunk);
+    };
+    let spoken = match dialogue_parts {
+        Some(parts) => providers.speak_dialogue(key, voice, parts, on_chunk).await,
+        None => {
+            providers
+                .speak_stream(key, voice, &normalize(text), on_chunk)
+                .await
+        }
+    };
     if let Err(error) = spoken {
         return Err(StreamError {
             started: !samples.is_empty(),
@@ -179,8 +176,12 @@ pub async fn stream(
     };
 
     // The sentence was heard, so a file that cannot be written costs only a
-    // second request later.
-    if let Err(error) = keep_wav(&wav, &samples) {
+    // second request later. The write runs off the async workers.
+    let kept = tokio::task::spawn_blocking(move || keep_wav(&wav, &samples)).await;
+    if let Err(error) = kept
+        .map_err(|error| error.to_string())
+        .and_then(|written| written.map_err(|error| error.to_string()))
+    {
         eprintln!("[speech] could not keep the voice file: {error}");
     }
     Ok(Streamed::Spoken { first_audio })

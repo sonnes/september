@@ -31,6 +31,7 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
         .on_window_event(window::on_window_event)
         .invoke_handler(tauri::generate_handler![
             rpc::setting_get,
+            rpc::settings_get_many,
             rpc::setting_put,
             rpc::backup_export,
             rpc::backup_import,
@@ -87,6 +88,7 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
             window::panel_set_float,
             window::panel_setup,
             window::panel_present,
+            window::panel_shortcut,
         ])
 }
 

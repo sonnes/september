@@ -225,10 +225,28 @@ pub(crate) enum GazeEvent {
         pixels_base64: String,
         point: Option<Point>,
     },
+    /// The gaze of an analyzed frame that carries no picture. The camera is
+    /// analyzed more often than the preview is drawn, and every point counts.
+    Point { point: Option<Point> },
     Status {
         state: TrackerState,
         detail: Option<String>,
     },
+}
+
+/// The event of one analyzed frame: the picture with the point when a preview
+/// is due, and the point alone otherwise.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn gaze_event(point: Option<Point>, preview: Option<(usize, usize, String)>) -> GazeEvent {
+    match preview {
+        Some((width, height, pixels_base64)) => GazeEvent::Frame {
+            width,
+            height,
+            pixels_base64,
+            point,
+        },
+        None => GazeEvent::Point { point },
+    }
 }
 
 impl GazeState {
@@ -323,7 +341,7 @@ mod native {
     use cidre::{arc, av, blocks, cm, cv, define_obj_type, dispatch, ns, objc, vn};
 
     use super::{
-        downsample_bgra_crop, emit, eye_position, face_crop, frame_state, CropSmoother,
+        downsample_bgra_crop, emit, eye_position, face_crop, frame_state, gaze_event, CropSmoother,
         FailedFrames, FrameAnalysis, GazeEvent, NormalizedRect, Point, Smoother, TrackerState,
     };
     use std::sync::{
@@ -429,6 +447,8 @@ mod native {
             self.send_frame(sample_buf, point, crop, now);
         }
 
+        /// Sends the point of each analyzed frame, with a preview picture
+        /// at most once in each `PREVIEW_INTERVAL`.
         fn send_frame(
             &mut self,
             sample_buf: &cm::SampleBuf,
@@ -436,27 +456,16 @@ mod native {
             crop: NormalizedRect,
             now: Instant,
         ) {
-            if self
+            let preview_due = self
                 .last_preview
-                .is_some_and(|last| now.duration_since(last) < PREVIEW_INTERVAL)
-            {
-                return;
+                .is_none_or(|last| now.duration_since(last) >= PREVIEW_INTERVAL);
+            let preview = preview_due
+                .then(|| preview_frame(sample_buf, crop))
+                .flatten();
+            if preview.is_some() {
+                self.last_preview = Some(now);
             }
-            let Some((width, height, pixels_base64)) = preview_frame(sample_buf, crop) else {
-                return;
-            };
-
-            self.last_preview = Some(now);
-            emit(
-                &self.channel,
-                &self.stop,
-                GazeEvent::Frame {
-                    width,
-                    height,
-                    pixels_base64,
-                    point,
-                },
-            );
+            emit(&self.channel, &self.stop, gaze_event(point, preview));
         }
 
         fn status(&mut self, state: TrackerState) {
@@ -866,6 +875,31 @@ mod tests {
         let preview = downsample_bgra_crop(&bgra, 2, 2, 8, bottom_right, 1, 1).unwrap();
 
         assert_eq!(preview, vec![120, 110, 100, 255]);
+    }
+
+    #[test]
+    fn an_analysis_without_a_preview_still_sends_its_point() {
+        let point = Some(Point { x: 0.2, y: 0.4 });
+
+        let json = serde_json::to_value(gaze_event(point, None)).unwrap();
+
+        assert_eq!(
+            json,
+            serde_json::json!({ "event": "point", "data": { "point": { "x": 0.2, "y": 0.4 } } })
+        );
+    }
+
+    #[test]
+    fn an_analysis_with_a_preview_sends_the_picture_and_the_point() {
+        let point = Some(Point { x: 0.2, y: 0.4 });
+
+        let event = gaze_event(point, Some((2, 1, "pixels".into())));
+
+        assert!(matches!(
+            event,
+            GazeEvent::Frame { width: 2, height: 1, ref pixels_base64, point: Some(_) }
+                if pixels_base64 == "pixels"
+        ));
     }
 
     #[test]

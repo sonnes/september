@@ -107,6 +107,10 @@ fn the_rows_cross_unchanged() {
 #[test]
 fn the_requests_name_every_field() {
     assert_eq!(request::<KeyRequest>("setting_get").key, "speech");
+    assert_eq!(
+        request::<KeysRequest>("settings_get_many").keys,
+        vec!["speech".to_string(), "theme".to_string()]
+    );
     let put: SettingPutRequest = request("setting_put");
     assert_eq!(
         (put.key.as_str(), &put.value),
@@ -226,6 +230,20 @@ fn the_answers_carry_the_names_the_webview_reads() {
         crate::note_export::NoteExport {
             count: 2,
             folder: "/Users/ravi/Documents/September".into(),
+        },
+    );
+    answers(
+        "settings_get_many",
+        std::collections::HashMap::from([(
+            "speech".to_string(),
+            serde_json::json!({ "speed": 1 }),
+        )]),
+    );
+    answers(
+        "panel_shortcut",
+        crate::window::PanelShortcut {
+            registered: true,
+            keys: "⌃⌥Space".into(),
         },
     );
     answers(

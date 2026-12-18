@@ -7,7 +7,7 @@ import { PanelSettings } from "./panel-settings";
 const window = vi.hoisted(() => ({
   panelFloat: vi.fn<() => Promise<boolean>>(),
   setPanelFloat: vi.fn<(on: boolean) => Promise<void>>(),
-  exportNotes: vi.fn<() => Promise<{ count: number; folder: string }>>(),
+  panelShortcut: vi.fn<() => Promise<{ registered: boolean; keys: string }>>(),
 }));
 vi.mock("@/window", () => window);
 
@@ -16,6 +16,7 @@ let root: Root;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.panelShortcut.mockResolvedValue({ registered: true, keys: "⌃⌥Space" });
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   container = document.createElement("div");
   document.body.append(container);
@@ -30,12 +31,6 @@ afterEach(() => {
 
 const toggle = () =>
   container.querySelector<HTMLButtonElement>('[role="switch"]')!;
-const copy = () =>
-  [...container.querySelectorAll("button")].find((button) =>
-    /notes/i.test(button.textContent ?? "")
-  )!;
-const status = () =>
-  container.querySelector('[role="status"]')?.textContent ?? "";
 const alert = () =>
   container.querySelector('[role="alert"]')?.textContent ?? null;
 
@@ -71,45 +66,39 @@ it("says so and offers no switch value when the choice cannot be read", async ()
   await render();
 
   expect(alert()).not.toBeNull();
-  expect(toggle().disabled).toBe(true);
+  expect(toggle().getAttribute("aria-disabled")).toBe("true");
+  expect(toggle().disabled).toBe(false);
   expect(toggle().getAttribute("aria-checked")).toBe("false");
 });
 
-it("copies the notes in one press and says how many and where", async () => {
-  window.panelFloat.mockResolvedValue(true);
-  window.exportNotes.mockResolvedValue({
-    count: 12,
-    folder: "/Users/ravi/Documents/September",
-  });
+it("keeps the switch in focus and ignores a press while it saves", async () => {
+  window.panelFloat.mockResolvedValue(false);
+  window.setPanelFloat.mockReturnValue(new Promise(() => undefined));
   await render();
 
-  await act(async () => copy().click());
+  await act(async () => toggle().click());
+  await act(async () => toggle().click());
 
-  expect(window.exportNotes).toHaveBeenCalledTimes(1);
-  expect(status()).toContain("12 notes");
-  expect(status()).toContain("/Users/ravi/Documents/September");
+  expect(window.setPanelFloat).toHaveBeenCalledTimes(1);
+  expect(toggle().getAttribute("aria-disabled")).toBe("true");
+  expect(toggle().disabled).toBe(false);
 });
 
-it("says so when the notes cannot be copied", async () => {
+it("names the global key that shows and hides the panel", async () => {
   window.panelFloat.mockResolvedValue(true);
-  window.exportNotes.mockRejectedValue(new Error("no access"));
   await render();
 
-  await act(async () => copy().click());
-
-  expect(alert()).not.toBeNull();
-  expect(copy().getAttribute("aria-disabled")).not.toBe("true");
+  expect(container.textContent).toContain("⌃⌥Space");
+  expect(container.querySelector('[data-slot="callout"]')).toBeNull();
 });
 
-it("keeps the copy key in focus and ignores a second press while it copies", async () => {
+it("warns when another app holds the global key", async () => {
   window.panelFloat.mockResolvedValue(true);
-  window.exportNotes.mockReturnValue(new Promise(() => undefined));
+  window.panelShortcut.mockResolvedValue({ registered: false, keys: "⌃⌥Space" });
   await render();
 
-  await act(async () => copy().click());
-  await act(async () => copy().click());
-
-  expect(window.exportNotes).toHaveBeenCalledTimes(1);
-  expect(copy().getAttribute("aria-disabled")).toBe("true");
-  expect(copy().disabled).toBe(false);
+  const warning = container.querySelector('[data-slot="callout"]');
+  expect(warning?.textContent).toContain("⌃⌥Space");
 });
+
+

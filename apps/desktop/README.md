@@ -49,7 +49,8 @@ The panel starts hidden. At boot, `src/main.tsx` shows it with `panel_show`.
 root route holds an outlet only. Below it are two layouts, so a setup step
 never wears the panel chrome, and an app screen never wears the setup sidebar.
 `src/main.tsx` gives the tree the panel shell, the `/` redirect, `/eyetracker`,
-and `/settings/panel`.
+and `/settings/panel`. The two Mac pages load through `lazyRouteComponent`
+when they open, so the first chunk of Talk does not hold them.
 
 | Layout | Component                                                    | Routes                                                                                                                                                                                                                                                                                                         |
 | ------ | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -148,6 +149,8 @@ The layout of a screen follows the width of the panel. See
 | Control-1 to Control-5, Control-0 | Panel, compact tier | Sets the mood. Control-0 clears it.                                                              |
 
 `PanelShell` binds the panel keys. Rust registers Control-Option-Space.
+Another app can own the key. Settings > Panel then shows a warning, and the
+menu bar item still shows the panel.
 
 ### The Dock and the menu bar
 
@@ -371,7 +374,8 @@ More menu with Export and Delete note.
 Present opens `PresentOverlay` from `packages/app-ui/blocks/present.tsx` over
 the panel. When the overlay opens, it calls `fullScreen(true)`, and the panel
 fills the screen. When the overlay closes, it calls `fullScreen(false)`, and
-the panel goes back to its size and place. `fullScreen` calls `panel_present`,
+the panel goes back to its size and place. A quit during Present also gives
+the panel back its size and place before the app saves them. `fullScreen` calls `panel_present`,
 which uses `set_simple_fullscreen`, so Present makes no new macOS desktop. The
 note fills the screen one chunk at a time, in one of seven tones, spoken in the
 chosen voice. When the sound stops the next chunk rises, which is the whole of
@@ -399,7 +403,9 @@ and the caption timing. See `docs/concepts/note-present-export.md`.
 
 ### Copy the notes to September Keyboard
 
-Settings > Panel has the key Copy notes to September Keyboard. One press
+Settings > Data has the key Copy notes to September Keyboard. The section
+shows when the platform has `platform.device.copyNotesToKeyboard`, which only
+the Mac has. One press
 copies each note as a Markdown file into `~/Documents/September`. September
 Keyboard shows the files of this folder in Write. The notes stay in the
 desktop app.
@@ -622,8 +628,8 @@ and does not know which service answers.
 
 | Voice        | How it speaks                                                    |
 | ------------ | ---------------------------------------------------------------- |
-| `system`     | The native process uses the macOS system voice. No file, no key. |
-| `elevenlabs` | Rust gets an MP3 file over HTTP. The native process plays the file. |
+| `system`     | The native process uses the macOS system voice. No file, no key. It reports each word as the word sounds, so the screen marks it. |
+| `elevenlabs` | Rust streams 16-bit samples from the ElevenLabs speech stream. The native process plays each chunk. |
 | `dialogue`   | Rust streams Eleven v3 from the Text to Dialogue stream, or Eleven v3 Conversational from the Text to Dialogue socket. The native process plays each chunk. |
 
 Spoken messages now leave the native process. This path lets the Core Audio
@@ -643,8 +649,10 @@ audio/<sha256 of the settings and the words>.mp3
 audio/<sha256 of the settings and the words>.wav
 ```
 
-The MP3 file comes from the text-to-speech endpoint, which Speak and exports
-use. The WAV file holds the samples of a complete Dialogue sentence.
+The MP3 file comes from the text-to-speech endpoint, which exports use. The
+WAV file holds the samples of a complete streamed sentence, from the
+ElevenLabs voice or the Dialogue voice. Speak plays a kept WAV or MP3 file
+without a request.
 
 The settings in the name are the file settings that `fileSettings` in
 `src/rules/voice-file.ts` gives: the service, the model, the stability, the
@@ -885,8 +893,8 @@ section list beside the open section, ported from the web app.
 | Access        | `/settings/access`  | How you choose things, the text size, and the theme     |
 | AI Assistance | `/settings/writing` | Who writes, and what the model knows about you          |
 | Usage         | `/settings/usage`   | Service use, quota, recent calls, and CSV               |
-| Panel         | `/settings/panel`   | Float on top, and Copy notes to September Keyboard      |
-| Data          | `/settings/data`    | A portable backup download and restore                  |
+| Panel         | `/settings/panel`   | Float on top, and the state of the global key           |
+| Data          | `/settings/data`    | A portable backup download and restore, and Copy notes to September Keyboard |
 
 Listening still needs a transcription backend, and Account needs an account.
 The service and the voices keep their own screen, `/voice`, in both apps. The
@@ -1046,6 +1054,7 @@ command reports that the local provider is unsupported.
 Select **Eye tracker** in the More menu of the panel header. Press **Start camera** to see one camera
 box zoomed around your face. When September finds both eyes, press
 **Calibrate**. Look at each of the four dots until it moves to the next corner.
+Press **Cancel calibration**, or Escape, to stop the calibration.
 The indigo pointer appears after calibration. It is clipped to the box, cannot
 press controls, and does not appear on any other page.
 

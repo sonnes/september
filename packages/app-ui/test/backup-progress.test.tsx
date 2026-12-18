@@ -1,5 +1,5 @@
 import { act } from 'react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { StoredBackup } from '@september/core/rules/backup';
 
@@ -15,11 +15,19 @@ vi.mock('../services/browser', async original => ({
 
 let container: HTMLElement;
 
+const copyNotesToKeyboard = vi.fn<() => Promise<{ count: number; folder: string }>>();
+
 beforeEach(async () => {
   vi.mocked(downloadBlob).mockClear();
+  copyNotesToKeyboard.mockReset();
+  platform.device.copyNotesToKeyboard = copyNotesToKeyboard;
   await finishSetup();
   ({ container } = await renderApp('/settings/data'));
   await findButton('Download backup', container);
+});
+
+afterEach(() => {
+  delete platform.device.copyNotesToKeyboard;
 });
 
 const button = (name: string) => findButton(name);
@@ -122,4 +130,33 @@ it('logs the check and a failed restore without the private backup text', async 
   expect(log().textContent).not.toBe(checked);
   await act(async () => restore.reject(new Error('Database unavailable')));
   expect(log().querySelector('[role="alert"]')?.textContent).toContain('Database unavailable');
+});
+
+it('copies the notes for September Keyboard in one press and says how many and where', async () => {
+  copyNotesToKeyboard.mockResolvedValue({ count: 12, folder: '/Users/ravi/Documents/September' });
+
+  await press(await button('Copy notes to September Keyboard'));
+
+  expect(copyNotesToKeyboard).toHaveBeenCalledOnce();
+  const said = container.textContent!;
+  expect(said).toContain('12 notes');
+  expect(said).toContain('/Users/ravi/Documents/September');
+});
+
+it('says so when the notes cannot be copied, and keeps the key in focus', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const pending = Promise.withResolvers<{ count: number; folder: string }>();
+  copyNotesToKeyboard.mockReturnValue(pending.promise);
+  const copy = await button('Copy notes to September Keyboard');
+  copy.focus();
+
+  await press(copy);
+  await press(copy);
+  expect(copyNotesToKeyboard).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(copy);
+  expect(copy.getAttribute('aria-disabled')).toBe('true');
+
+  await act(async () => pending.reject(new Error('no access')));
+  expect(container.querySelector('[role="alert"]')).not.toBeNull();
+  expect(copy.getAttribute('aria-disabled')).not.toBe('true');
 });

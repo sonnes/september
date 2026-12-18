@@ -1,7 +1,9 @@
 import { type ChangeEvent, useRef, useState } from "react";
-import { Download, Upload } from "lucide-react";
+import { Download, FolderInput, Upload } from "lucide-react";
+import { platform } from "@platform/adapter";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@september/ui/components/alert-dialog";
 import { Button } from "@september/ui/components/button";
+import { Callout } from "@september/ui/components/callout";
 import { downloadBackup, importBackup } from "@september/app-ui/services/backup";
 import { BACKUP_SOURCE_LABELS, backupProblem, type BackupSummary, backupSummary, parseBackup, type SeptemberBackup } from "@september/core/rules/backup";
 import { Section, SettingsTitle } from "@september/app-ui/blocks/setup-fields";
@@ -151,13 +153,10 @@ export function DataSettings() {
         ) : null}
       </div>
 
-      <div className="border-primary/20 bg-primary/5 rounded-surface border p-5">
-        <p className="text-sm font-semibold">Keep the file private</p>
-        <p className="text-muted-foreground mt-1 text-sm leading-relaxed">
-          Backups contain your Talk and Agent conversations and notes in plain
-          text. Store them securely. API keys are not included.
-        </p>
-      </div>
+      <Callout tone="info" title="Keep the file private">
+        Backups contain your Talk and Agent conversations and notes in plain
+        text. Store them securely. API keys are not included.
+      </Callout>
 
       <Section
         title="Download a backup"
@@ -165,7 +164,7 @@ export function DataSettings() {
       >
         <Button
           type="button"
-          className="h-11 self-start px-4"
+          className="self-start px-4"
           aria-disabled={busy}
           onClick={() => void exportData()}
         >
@@ -190,7 +189,7 @@ export function DataSettings() {
         <Button
           type="button"
           variant="outline"
-          className="h-11 self-start px-4"
+          className="self-start px-4"
           aria-disabled={busy}
           onClick={() => {
             if (!busy) fileInput.current?.click();
@@ -216,7 +215,7 @@ export function DataSettings() {
                 <Button
                   type="button"
                   variant="destructive"
-                  className="h-11 self-start px-4"
+                  className="self-start px-4"
                   aria-disabled={busy}
                   onClick={(event) => {
                     if (busy) event.preventDefault();
@@ -250,6 +249,66 @@ export function DataSettings() {
           </>
         ) : null}
       </Section>
+
+      {platform.device.copyNotesToKeyboard ? (
+        <CopyNotes copy={platform.device.copyNotesToKeyboard} />
+      ) : null}
     </div>
+  );
+}
+
+/**
+ * One key that copies every note into the folder of the Write documents of
+ * September Keyboard. The notes stay in this app too.
+ */
+function CopyNotes({ copy }: { copy: () => Promise<{ count: number; folder: string }> }) {
+  const [pending, setPending] = useState(false);
+  const [result, setResult] = useState("");
+  const [error, setError] = useState("");
+
+  const copyNotes = async () => {
+    if (pending) return;
+    setPending(true);
+    setResult("");
+    setError("");
+    try {
+      const { count, folder } = await copy();
+      setResult(
+        count === 0
+          ? "You have no notes to copy."
+          : `Copied ${count} ${count === 1 ? "note" : "notes"} to ${folder}. Open Write in September Keyboard to see them.`,
+      );
+    } catch (reason) {
+      console.error("September could not copy the notes.", reason);
+      setError("September could not copy the notes. Try again.");
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <Section
+      title="Notes for September Keyboard"
+      description="Copies each note into the September folder of Documents as a Markdown file, with the name of its space at the start of the file name. September Keyboard shows the files in Write. A file that is already there does not change, and your notes stay here."
+    >
+      <Button
+        type="button"
+        variant="outline"
+        className="self-start px-4"
+        aria-disabled={pending}
+        onClick={() => void copyNotes()}
+      >
+        <FolderInput aria-hidden />
+        {pending ? "Copying notes…" : "Copy notes to September Keyboard"}
+      </Button>
+      <p role="status" className="text-sm empty:hidden">
+        {result}
+      </p>
+      {error ? (
+        <p role="alert" className="text-destructive text-sm">
+          {error}
+        </p>
+      ) : null}
+    </Section>
   );
 }

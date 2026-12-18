@@ -1,6 +1,11 @@
 import { createRoot } from "react-dom/client";
 
-import { createHashHistory, createRouter, redirect } from "@tanstack/react-router";
+import {
+  createHashHistory,
+  createRouter,
+  lazyRouteComponent,
+  redirect,
+} from "@tanstack/react-router";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { App, createQueryClient } from "@september/app-ui/app";
@@ -15,8 +20,6 @@ import {
 import { openingPath } from "@september/core/rules/navigation";
 import { isSetupDone } from "@september/core/rules/onboarding";
 
-import { EyeTracker } from "./eye-tracker";
-import { PanelSettings } from "./panel-settings";
 import { platform } from "./platform";
 import {
   hidePanel,
@@ -52,8 +55,11 @@ const routeTree = createAppRoutes({
       throw redirect({ to: openingPath(lastPath, spaces, platform.capabilities) });
     },
   },
-  pages: { "/eyetracker": EyeTracker },
-  sections: { "/settings/panel": PanelSettings },
+  // The Mac-only pages load when they open, so Talk starts without them.
+  pages: { "/eyetracker": lazyRouteComponent(() => import("./eye-tracker"), "EyeTracker") },
+  sections: {
+    "/settings/panel": lazyRouteComponent(() => import("./panel-settings"), "PanelSettings"),
+  },
 });
 
 // Hash history keeps deep routes working from the Tauri asset protocol.

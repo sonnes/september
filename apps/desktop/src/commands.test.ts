@@ -16,11 +16,17 @@ import { join } from "node:path";
 
 import { expect, it } from "vitest";
 
+import type { Channel } from "@tauri-apps/api/core";
+
 import type { Commands, RawCommands } from "./commands";
 
 type Name = Exclude<keyof Commands, "gaze_start">;
+/** The JSON arguments of a command. A channel is no JSON, so it is left out. */
+type Sent<Args> = {
+  [K in keyof Args as Args[K] extends Channel<never> ? never : K]: Args[K];
+};
 type Example<N extends Name> = {
-  args: Commands[N]["args"] extends undefined ? null : Commands[N]["args"];
+  args: Commands[N]["args"] extends undefined ? null : Sent<Commands[N]["args"]>;
   result: Commands[N]["result"] extends void ? null : Commands[N]["result"];
 };
 
@@ -99,6 +105,10 @@ const microphone = { active: true, name: "September", uid: "mic", detail: null }
 
 const EXAMPLES: { [N in Name]: Example<N> } = {
   setting_get: { args: { request: { key: "speech" } }, result: { speed: 1 } },
+  settings_get_many: {
+    args: { request: { keys: ["speech", "theme"] } },
+    result: { speech: { speed: 1 } },
+  },
   setting_put: { args: { request: { key: "speech", value: { speed: 1 } } }, result: { speed: 1 } },
   backup_export: {
     args: { request: { settingKeys: ["speech"], usageSince: 4 } },
@@ -192,6 +202,7 @@ const EXAMPLES: { [N in Name]: Example<N> } = {
   panel_float: { args: null, result: true },
   panel_set_float: { args: { request: { on: true } }, result: null },
   panel_present: { args: { request: { on: true } }, result: null },
+  panel_shortcut: { args: null, result: { registered: true, keys: "⌃⌥Space" } },
   gaze_stop: { args: null, result: null },
 };
 
