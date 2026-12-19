@@ -1,16 +1,13 @@
 import Foundation
 
-/// The panels shipped with the app: the Text, System, and Window keypads,
-/// and the two panels of Write.
+/// The panels shipped with the app: the Text and System keypads, and the two
+/// panels of Write.
 ///
-/// File names are the identity: `text.json`, `system.json`, `rectangle.json`,
-/// `write.json`, and `write-documents.json`.
+/// File names are the identity: `text.json`, `system.json`, `write.json`, and
+/// `write-documents.json`.
 public struct PanelStore: Sendable {
     public let text: PanelDefinition
     public let system: PanelDefinition
-    /// The Window keypad, which places the focused window. Its file is
-    /// `rectangle.json`.
-    public let rectangle: PanelDefinition
     /// The keys of the Write paper.
     public let write: PanelDefinition
     /// The keys of the Write desk.
@@ -19,22 +16,20 @@ public struct PanelStore: Sendable {
     public init(
         text: PanelDefinition,
         system: PanelDefinition,
-        rectangle: PanelDefinition,
         write: PanelDefinition,
         writeDocuments: PanelDefinition
     ) {
         self.text = text
         self.system = system
-        self.rectangle = rectangle
         self.write = write
         self.writeDocuments = writeDocuments
     }
 
-    /// The key combinations of the Text, System, and Window keypads.
+    /// The key combinations of the Text and System keypads.
     public var keypadShortcuts: Set<Shortcut> {
         Set(
-            [text, system, rectangle]
-                .flatMap { $0.buttons + ($0.arrows?.buttons ?? []) }
+            [text, system]
+                .flatMap { $0.buttons + ($0.footer?.buttons ?? []) }
                 .compactMap { button -> Shortcut? in
                     if case .shortcut(let shortcut) = button.action { return shortcut }
                     return nil
@@ -68,7 +63,6 @@ public struct PanelStore: Sendable {
         return PanelStore(
             text: try load("text"),
             system: try load("system"),
-            rectangle: try load("rectangle"),
             write: try load("write"),
             writeDocuments: try load("write-documents")
         )

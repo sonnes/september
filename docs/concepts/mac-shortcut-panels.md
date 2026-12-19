@@ -7,7 +7,7 @@ package: keyboard
 # Shortcut panels (macOS)
 
 Panels are on each side of the macOS keyboard. SYSTEM, My Panel, and PHRASES
-are on the left, with SYSTEM nearest the keys and PHRASES at the far left. TEXT and WINDOW are on the
+are on the left, with SYSTEM nearest the keys and PHRASES at the far left. TEXT is on the
 right.
 The panels show only in Type mode (`DetachedPanel.isShown(in:)`).
 The PHRASES panel of Type mode holds the buttons of the Phrases panel of
@@ -32,7 +32,7 @@ buttons with actions. September has no absolute layout and no modal editor.
 ## The model
 
 ```
-PanelDefinition   title, columns, buttons, arrows
+PanelDefinition   title, columns, buttons, footer
   PanelButton     id, label, symbol (SF Symbol), region, action
     WindowRegion  x, y, width, height, in fractions of the screen
     PanelAction   .shortcut(Shortcut) | .sequence([Shortcut]) | .text(String)
@@ -50,9 +50,10 @@ of its own shortcut. `PanelLayout` places the buttons of a Write panel and of
 Mine. A text button takes a whole row, and a key button fills the gap that an
 earlier key button left.
 
-`arrows` is an optional `PanelBlock` below the grid, with columns of its own.
-No bundled keypad uses it. A keypad with three columns, in its grid or in its
-arrows, is three buttons wide. System has three columns.
+`footer` is an optional `PanelBlock` below the grid, with columns of its own.
+Its columns share the width of the keypad. Text puts its window buttons in a
+footer of three columns. A keypad with three columns in its grid is three
+buttons wide. System has three columns.
 
 No keypad and no Write panel repeats a key of the keyboard, a button of
 another keypad, or a clipboard button. System holds the shortcuts that are
@@ -67,7 +68,7 @@ A shortcut button shows its keys. In a keypad, a button with a `region` or a
 `symbol` shows an icon in place of its keys. A `region` draws a small screen
 with the part of the window filled. A Write panel always shows the keys.
 
-The Window keypad (`rectangle.json`) has only Left Half, Center, and Right Half. Its
+The footer of the Text keypad has Left Half, Center, and Right Half. Its
 buttons are `{"type": "window", "place": "left-half" | "right-half" | "center"}`.
 The keyboard places the focused window itself, through Accessibility, as
 Rectangle does, so it needs no window manager. A second press of a half on a
@@ -94,7 +95,6 @@ Z"), so a button never has to repeat itself in JSON.
 Sources/SeptemberKit/Resources/Panels/
 ├── text.json              # right of the keys
 ├── system.json            # left of the keys, after PHRASES
-├── rectangle.json         # WINDOW, right of TEXT, places the focused window
 ├── phrases.json           # the Phrases panel of Talk mode, and PHRASES in Type
 ├── write.json             # the Write tab on the paper
 └── write-documents.json   # the Write tab on the desk
@@ -106,7 +106,7 @@ panel.
 
 `PanelStore.bundled()` throws if a panel is missing, if a file does not
 decode, or if two buttons in a panel have the same id. The app then shows the
-error and quits. The buttons of `arrows` count as buttons of the panel for this
+error and quits. The buttons of `footer` count as buttons of the panel for this
 check.
 
 ## Changing a panel

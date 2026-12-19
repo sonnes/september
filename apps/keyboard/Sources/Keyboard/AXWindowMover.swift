@@ -3,7 +3,7 @@ import ApplicationServices
 import SeptemberKit
 
 /// Reads and moves the focused window of the app in front through
-/// Accessibility, for the Window keypad. When the Write paper or desk is in
+/// Accessibility, for the window buttons of the Text keypad. When the Write paper or desk is in
 /// front, it moves that window of the keyboard itself.
 @MainActor
 final class AXWindowMover: WindowMoving {

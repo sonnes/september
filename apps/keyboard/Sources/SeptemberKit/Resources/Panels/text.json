@@ -18,5 +18,19 @@
       "action": {"type": "shortcut", "modifiers": ["shift", "command"], "key": "left"} },
     { "id": "select-line-end", "label": "Select to Line End",
       "action": {"type": "shortcut", "modifiers": ["shift", "command"], "key": "right"} }
-  ]
+  ],
+  "footer": {
+    "columns": 3,
+    "buttons": [
+      { "id": "left-half", "label": "Left Half",
+        "region": {"x": 0, "y": 0, "width": 0.5, "height": 1},
+        "action": {"type": "window", "place": "left-half"} },
+      { "id": "center", "label": "Center",
+        "region": {"x": 0.2, "y": 0.2, "width": 0.6, "height": 0.6},
+        "action": {"type": "window", "place": "center"} },
+      { "id": "right-half", "label": "Right Half",
+        "region": {"x": 0.5, "y": 0, "width": 0.5, "height": 1},
+        "action": {"type": "window", "place": "right-half"} }
+    ]
+  }
 }

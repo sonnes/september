@@ -71,8 +71,8 @@ public struct PanelGridView: View {
                 .frame(height: Metrics.Panel.titleHeight)
             VStack(spacing: Metrics.Keypad.gap) {
                 grid(panel.buttons, columns: panel.columns)
-                if let arrows = panel.arrows {
-                    grid(arrows.buttons, columns: arrows.columns)
+                if let footer = panel.footer {
+                    grid(footer.buttons, columns: footer.columns)
                 }
             }
         }

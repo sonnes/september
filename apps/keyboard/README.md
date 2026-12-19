@@ -189,7 +189,7 @@ and clears it. When the history is off, it keeps no sentences. If the database
 does not open, the keyboard moves it to `keyboard.broken.sqlite` and starts an
 empty database.
 
-The Phrases panel, the Text, System, and Window keypads, and My Panel
+The Phrases panel, the Text and System keypads, and My Panel
 float in windows of their own. A press on a phrase in Type mode speaks the
 phrase, and the text of the field does not change. The panel never takes the
 focus. By default they sit beside the keys. To move the keyboard window or a
@@ -202,11 +202,12 @@ mode. `DetachedPanel.isShown(in:)` holds the rule.
 Arrange moves the panels back beside the keys, at the place where the keyboard
 is now. The menu bar item has the same command, Arrange Panels. System,
 My Panel, and Phrases go to the left of the keys, with System nearest the keys
-and Phrases at the far left. Text and Window go to the right, with Text nearest the keys. If a panel does not fit on
+and Phrases at the far left. Text goes to the right. If a panel does not fit on
 its side, it goes to the other side. Each panel stays on the screen.
 `PanelPlacement.arrangedFrames` holds the rule.
 
-The Text keypad holds the word, line, and selection moves, in two columns.
+The Text keypad holds the word, line, and selection moves, in two columns,
+and a last row of three window buttons.
 The arrow keys, Page Up, and Page Down are keys of the keyboard, so the Text
 keypad does not have them.
 
@@ -231,9 +232,9 @@ beeps. In panel JSON, a scroll button is
 `{"type": "scroll", "direction": "down"}`. The directions are `up`, `down`,
 `left`, and `right`.
 
-The Window keypad places the focused window of the app in front through
-Accessibility, as [Rectangle](https://rectangleapp.com) does. It needs no
-window manager. It has one row: Left Half, Center, and Right Half. A half
+The last row of the Text keypad places the focused window of the app in front
+through Accessibility, as [Rectangle](https://rectangleapp.com) does. It needs
+no window manager. The row has Left Half, Center, and Right Half. A half
 puts the window on that side at 1/2 of the work area and its full height.
 When the user presses the same half again and the window still has the frame
 of the last press, the width cycles through 1/2, 2/3, and 1/3. A window that
@@ -242,7 +243,7 @@ window and centres it. A window that keeps its own size goes to the edge of
 its side. The work area is the visible frame of the screen that holds most of
 the window, above the top of the keyboard window and the shortcut panels on
 that screen, so a placed window never goes under the keyboard. When the Write
-paper or desk is in front, the keypad moves that window. With no focused
+paper or desk is in front, the row moves that window. With no focused
 window, the keyboard beeps. A window button works in Talk mode too, and a
 latched modifier stays for the next key. `WindowPlacement` holds the rules,
 and `AXWindowMover` reads and moves the window. Each button shows an icon in

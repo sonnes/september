@@ -270,8 +270,8 @@ private func windowPlacerTests() {
         expectEqual(action.accessibilityLabel(name: "Center"), "Center")
     }
 
-    test("the Window keypad places the window on its three buttons") {
-        let panel = try PanelStore.bundled().rectangle
-        expectEqual(panel.buttons.map(\.action), [.window(.leftHalf), .window(.center), .window(.rightHalf)])
+    test("the Text keypad places the window on the three buttons of its footer") {
+        let footer = try expectValue(PanelStore.bundled().text.footer)
+        expectEqual(footer.buttons.map(\.action), [.window(.leftHalf), .window(.center), .window(.rightHalf)])
     }
 }

@@ -6,9 +6,6 @@ public enum DetachedPanel: String, Sendable, CaseIterable, Identifiable {
     case system
     /// My Panel, with the keys of Write while Write is in front.
     case mine
-    /// The Window keypad, which places the focused window. The raw value
-    /// stays `rectangle`, because the saved frame of the panel uses it.
-    case rectangle
     /// The Phrases panel of Talk mode. In Type mode a press speaks the
     /// phrase, and the text of the field does not change.
     case phrases
@@ -26,14 +23,14 @@ public enum DetachedPanel: String, Sendable, CaseIterable, Identifiable {
 }
 
 /// Where the panels sit until the user drags them: System, My Panel, and
-/// Phrases at the left of the keys, with Phrases at the far left, and Text and Window at the right, with their tops
+/// Phrases at the left of the keys, with Phrases at the far left, and Text at the right, with their tops
 /// in line with the top of the keys. Frames use the coordinates of AppKit, with
 /// the origin at the bottom left.
 public enum PanelPlacement {
     /// The panels at the left of the keys, from the keys out.
     static let left: [DetachedPanel] = [.system, .mine, .phrases]
     /// The panels at the right of the keys, from the keys out.
-    static let right: [DetachedPanel] = [.text, .rectangle]
+    static let right: [DetachedPanel] = [.text]
 
     public static func defaultFrames(
         keys: CGRect, sizes: [DetachedPanel: CGSize]

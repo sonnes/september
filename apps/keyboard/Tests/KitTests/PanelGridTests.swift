@@ -74,8 +74,8 @@ private func sequenceTests() {
 
 @MainActor
 private func panelFileTests() {
-    test("each button of the Rectangle panel has an icon") {
-        for button in try PanelStore.bundled().rectangle.buttons {
+    test("each window button of the Text keypad has an icon") {
+        for button in try expectValue(PanelStore.bundled().text.footer).buttons {
             expect(button.region != nil || button.symbol != nil, "\(button.id) has no icon")
         }
     }
@@ -89,23 +89,23 @@ private func panelFileTests() {
         expect(clear.action.hint == nil)
     }
 
-    test("an arrow block decodes its columns and its buttons") {
+    test("a footer block decodes its columns and its buttons") {
         let json = Data(#"""
             {"title": "T", "columns": 2,
              "buttons": [{"id": "a", "label": "A", "action": {"type": "shortcut", "key": "a"}}],
-             "arrows": {"columns": 3,
+             "footer": {"columns": 3,
                         "buttons": [{"id": "up", "label": "Up", "action": {"type": "shortcut", "key": "up"}}]}}
             """#.utf8)
-        let arrows = try expectValue(try JSONDecoder().decode(PanelDefinition.self, from: json).arrows)
-        expectEqual(arrows.columns, 3)
-        expectEqual(arrows.buttons.map(\.action), [.shortcut(Shortcut(modifiers: [], key: .virtual(.up)))])
+        let footer = try expectValue(try JSONDecoder().decode(PanelDefinition.self, from: json).footer)
+        expectEqual(footer.columns, 3)
+        expectEqual(footer.buttons.map(\.action), [.shortcut(Shortcut(modifiers: [], key: .virtual(.up)))])
     }
 
-    test("an arrow block may not reuse the ID of a button") {
+    test("a footer block may not reuse the ID of a button") {
         let json = Data(#"""
             {"title": "T", "columns": 2,
              "buttons": [{"id": "up", "label": "Up", "action": {"type": "shortcut", "key": "up"}}],
-             "arrows": {"columns": 3,
+             "footer": {"columns": 3,
                         "buttons": [{"id": "up", "label": "Up", "action": {"type": "shortcut", "key": "up"}}]}}
             """#.utf8)
         expect((try? JSONDecoder().decode(PanelDefinition.self, from: json)) == nil)
@@ -115,16 +115,16 @@ private func panelFileTests() {
         let store = try PanelStore.bundled()
         for keypad in [store.text, store.system] {
             func rows(_ count: Int, _ columns: Int) -> Int { (count + columns - 1) / columns }
-            let arrowRows = keypad.arrows.map { rows($0.buttons.count, $0.columns) } ?? 0
+            let footerRows = keypad.footer.map { rows($0.buttons.count, $0.columns) } ?? 0
             expect(
-                rows(keypad.buttons.count, keypad.columns) + arrowRows <= PanelLayout.slotCount / 2,
+                rows(keypad.buttons.count, keypad.columns) + footerRows <= PanelLayout.slotCount / 2,
                 "\(keypad.title) has too many rows")
         }
     }
 
     test("no keypad repeats a clipboard button") {
         let store = try PanelStore.bundled()
-        let chords = (store.text.buttons + (store.text.arrows?.buttons ?? []) + store.system.buttons)
+        let chords = (store.text.buttons + (store.text.footer?.buttons ?? []) + store.system.buttons)
             .compactMap { button -> Shortcut? in
                 if case .shortcut(let shortcut) = button.action { return shortcut }
                 return nil
@@ -135,7 +135,7 @@ private func panelFileTests() {
     test("no keypad and no Write panel repeats a key of the keyboard or a button of another panel") {
         let store = try PanelStore.bundled()
         func chords(_ panel: PanelDefinition) -> [Shortcut] {
-            (panel.buttons + (panel.arrows?.buttons ?? [])).compactMap { button -> Shortcut? in
+            (panel.buttons + (panel.footer?.buttons ?? [])).compactMap { button -> Shortcut? in
                 if case .shortcut(let shortcut) = button.action { return shortcut }
                 return nil
             }
@@ -147,7 +147,7 @@ private func panelFileTests() {
             }
         ).union([Shortcut(modifiers: [.shift, .command], key: .character("4"))])
         var seen = keys.union(ClipboardShortcut.all)
-        for panel in [store.system, store.text, store.rectangle, store.write, store.writeDocuments] {
+        for panel in [store.system, store.text, store.write, store.writeDocuments] {
             for chord in chords(panel) {
                 expect(!seen.contains(chord), "\(panel.title) repeats \(chord.spokenName)")
             }

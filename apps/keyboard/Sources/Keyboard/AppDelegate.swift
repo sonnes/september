@@ -319,7 +319,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// The frames of the keyboard window and the shortcut panels that show.
-    /// The Window keypad places no window under them. The Debug panel does
+    /// The window buttons place no window under them. The Debug panel does
     /// not count.
     private var keyboardFrames: [CGRect] {
         ([keyboardPanel].compactMap { $0 } + Array(panels.values)).filter(\.isVisible).map(\.frame)

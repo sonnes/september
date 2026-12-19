@@ -107,8 +107,7 @@ public struct KeypadCard: View {
         PanelCard {
             PanelGridView(
                 panel: panel,
-                width: max(panel.columns, panel.arrows?.columns ?? 0) > 2
-                    ? Metrics.Keypad.arrowsWidth : Metrics.Keypad.width
+                width: panel.columns > 2 ? Metrics.Keypad.wideWidth : Metrics.Keypad.width
             ) { controller.perform($0) }
         }
     }

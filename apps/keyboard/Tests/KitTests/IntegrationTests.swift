@@ -239,16 +239,8 @@ private func placementTests() {
         for frame in [text, system, mine] { expectEqual(frame.maxY, keys.maxY, "the tops line up with the keys") }
     }
 
-    test("the Window panel sits at the right of Text") {
-        let frames = PanelPlacement.defaultFrames(
-            keys: keys, sizes: [.text: panel, .rectangle: panel])
-        let rectangle = try expectValue(frames[.rectangle])
-        expect(rectangle.minX > (try expectValue(frames[.text])).maxX)
-        expectEqual(rectangle.maxY, keys.maxY)
-    }
-
-    test("Type mode shows each shortcut panel, the Window panel and Phrases among them") {
-        expectEqual(Set(DetachedPanel.allCases), [.text, .system, .mine, .rectangle, .phrases])
+    test("Type mode shows each shortcut panel, Phrases among them") {
+        expectEqual(Set(DetachedPanel.allCases), [.text, .system, .mine, .phrases])
         expect(DetachedPanel.isShown(in: .type))
     }
 

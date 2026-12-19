@@ -139,7 +139,7 @@ public struct WindowRegion: Sendable, Hashable, Decodable {
 }
 
 /// A block of buttons below the grid of a keypad, with columns of its own.
-/// The Text keypad puts its arrows in one, as an inverted T.
+/// The Text keypad puts its window buttons in one, as a row of three.
 public struct PanelBlock: Sendable, Hashable {
     public let columns: Int
     public let buttons: [PanelButton]
@@ -156,14 +156,14 @@ public struct PanelDefinition: Sendable, Hashable {
     public let title: String
     public let columns: Int
     public let buttons: [PanelButton]
-    /// The arrow keys below the grid, if the keypad has them.
-    public let arrows: PanelBlock?
+    /// The buttons below the grid, if the keypad has them.
+    public let footer: PanelBlock?
 
-    public init(title: String, columns: Int, buttons: [PanelButton], arrows: PanelBlock? = nil) {
+    public init(title: String, columns: Int, buttons: [PanelButton], footer: PanelBlock? = nil) {
         self.title = title
         self.columns = columns
         self.buttons = buttons
-        self.arrows = arrows
+        self.footer = footer
     }
 }
 
@@ -173,22 +173,22 @@ extension PanelBlock: Decodable {}
 
 extension PanelDefinition: Decodable {
     enum CodingKeys: String, CodingKey {
-        case title, columns, buttons, arrows
+        case title, columns, buttons, footer
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let buttons = try container.decode([PanelButton].self, forKey: .buttons)
-        let arrows = try container.decodeIfPresent(PanelBlock.self, forKey: .arrows)
+        let footer = try container.decodeIfPresent(PanelBlock.self, forKey: .footer)
         var seen: Set<String> = []
-        for button in buttons + (arrows?.buttons ?? []) where !seen.insert(button.id).inserted {
+        for button in buttons + (footer?.buttons ?? []) where !seen.insert(button.id).inserted {
             throw PanelDecodingError.duplicateButton(button.id)
         }
         self.init(
             title: try container.decode(String.self, forKey: .title),
             columns: try container.decode(Int.self, forKey: .columns),
             buttons: buttons,
-            arrows: arrows
+            footer: footer
         )
     }
 }

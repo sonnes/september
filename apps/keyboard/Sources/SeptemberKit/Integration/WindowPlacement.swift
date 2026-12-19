@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where a button of the Window keypad puts the focused window.
+/// Where a window button of the Text keypad puts the focused window.
 public enum WindowPlace: String, Sendable, Hashable, CaseIterable {
     case leftHalf = "left-half"
     case rightHalf = "right-half"
@@ -20,7 +20,7 @@ public struct ScreenArea: Sendable, Hashable {
     }
 }
 
-/// The frames of the Window keypad, as Rectangle places windows. A half
+/// The frames of the window buttons, as Rectangle places windows. A half
 /// press puts the window on that side at 1/2 of the work area. A repeated
 /// press on a window that kept the frame of the last press cycles the width
 /// 1/2, 2/3, 1/3. Center keeps the size and centres the window. Frames use
@@ -144,7 +144,7 @@ public protocol WindowMoving: AnyObject {
     func keyboardFrames() -> [CGRect]
 }
 
-/// Places the focused window for the Window keypad, and keeps the last press
+/// Places the focused window for the window buttons, and keeps the last press
 /// for the cycle of the halves.
 @MainActor
 public final class WindowPlacer {

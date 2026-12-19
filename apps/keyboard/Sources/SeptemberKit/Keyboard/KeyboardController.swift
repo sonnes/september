@@ -315,7 +315,7 @@ public final class KeyboardController: ObservableObject {
         }
     }
 
-    /// Places the focused window for the Window keypad. Without it, a
+    /// Places the focused window for the window buttons. Without it, a
     /// window button beeps.
     public var windows: WindowPlacer?
 

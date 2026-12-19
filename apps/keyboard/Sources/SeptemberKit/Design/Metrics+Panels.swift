@@ -2,14 +2,15 @@ import CoreGraphics
 
 extension Metrics {
     /// The keypads, Mine, and the Write panels: buttons that show only their
-    /// keys, in two columns, or in three for System and the arrows of Text.
+    /// keys, in two columns, or in three for System. A footer block fits its
+    /// columns in the width of its keypad.
     public enum Keypad {
         public static let width: CGFloat = 150
         public static let gap: CGFloat = 6
         public static let buttonHeight: CGFloat = 44
         public static let buttonWidth: CGFloat = (width - gap) / 2
         /// A keypad with three columns.
-        public static let arrowsWidth: CGFloat = buttonWidth * 3 + gap * 2
+        public static let wideWidth: CGFloat = buttonWidth * 3 + gap * 2
         public static let cornerRadius: CGFloat = 8
         /// The icon of a button that places a window: a small screen with
         /// the part of the window filled.
