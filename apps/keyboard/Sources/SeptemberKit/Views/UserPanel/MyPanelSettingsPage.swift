@@ -126,6 +126,7 @@ public struct MyPanelSettingsPage: View {
         case .text: return "Text. \(uses)"
         case .privateText: return "Text, in the Keychain. \(uses)"
         case .scroll: return "Scroll. \(uses)"
+        case .window: return "Window. \(uses)"
         }
     }
 
@@ -133,7 +134,7 @@ public struct MyPanelSettingsPage: View {
     private func isTextButton(_ button: UserButton) -> Bool {
         switch button.action {
         case .text, .privateText: true
-        case .shortcut, .sequence, .scroll: false
+        case .shortcut, .sequence, .scroll, .window: false
         }
     }
 

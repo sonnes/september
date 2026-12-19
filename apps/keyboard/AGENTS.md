@@ -34,7 +34,7 @@ Run them from `apps/keyboard/`, or `make mac-test` / `mac-run` / `mac-dev` /
 | `Sources/SeptemberKit/Design` | tokens, metrics, typography, rainbow/mono styles |
 | `Sources/SeptemberKit/Keyboard` | key definitions, QWERTY layout, `KeyboardController` |
 | `Sources/SeptemberKit/Input` | modifiers, keystrokes, layout-aware key code map, the key settings of macOS (`KeyTiming`) and the timing of a held key (`KeyPresser`) |
-| `Sources/SeptemberKit/Integration` | `KeyboardSession` (joins the parts), `KeyboardAssembly` (builds the controller and the session for the app and the snapshots), `SpeakText`, `FrontAppTracker`, `PanelPlacement`, `KeyboardPosition`, `InputBarVisibility`, and `LegacyImport` (the JSON files of older versions) |
+| `Sources/SeptemberKit/Integration` | `KeyboardSession` (joins the parts), `KeyboardAssembly` (builds the controller and the session for the app and the snapshots), `SpeakText`, `FrontAppTracker`, `PanelPlacement`, `KeyboardPosition`, `InputBarVisibility`, `WindowPlacement` (the frames of the Window keypad), and `LegacyImport` (the JSON files of older versions) |
 | `Sources/SeptemberKit/Panels` | panel model, JSON loading, the grid of Mine and the Write panels (`PanelLayout`), the shortcut suggestions |
 | `Sources/SeptemberKit/Predictions` | sentence predictions (Apple Intelligence), word completions, and `PredictionTrace` (the last request, for the Debug panel) |
 | `Sources/SeptemberKit/ScreenContext` | `ScreenContext`, the rule of each app (`ContextRule`), and `ScreenContextExtractor` |
@@ -50,7 +50,7 @@ Run them from `apps/keyboard/`, or `make mac-test` / `mac-run` / `mac-dev` /
 | `Sources/SeptemberKit/Resources/Accents` | the accents of a held letter, by language (`en.json`) |
 | `Sources/SeptemberKit/Resources/Context` | the rule of each app for the text on screen (`<bundle id>.json`) |
 | `Sources/SeptemberKit/Resources/Editor` | `editor.html`, the editor page of Piper with the editor of Hubble.md, and its licenses (`make editor`) |
-| `Sources/Keyboard` | app shell, `FloatingPanel`, `CGEventSink`, `FocusWatcher`, `OtherInputMonitor`, `SystemPasteboard`, `MenuBarReader`, `AXFrontAppReader` (the menu and the text on screen for the session), `AXTreeReader`, `AXFocus` (the focus path, the password check, `AXManualAccessibility`, and the walk of the menu bar), the Settings window, snapshots |
+| `Sources/Keyboard` | app shell, `FloatingPanel`, `CGEventSink`, `FocusWatcher`, `OtherInputMonitor`, `SystemPasteboard`, `MenuBarReader`, `AXFrontAppReader` (the menu and the text on screen for the session), `AXTreeReader`, `AXFocus` (the focus path, the password check, `AXManualAccessibility`, and the walk of the menu bar), `AXWindowMover` (moves the focused window for the Window keypad), the Settings window, snapshots |
 | `Sources/WriteLab` | Write Lab: the Write paper on its own, with a stand-in for the keyboard bar (`make lab`) |
 | `Tests/KitTests` | tests + the harness |
 
@@ -137,7 +137,7 @@ only what needs a running app — the panel, the event sink, the menu bar.
   `AXSecureTextField`. See `docs/concepts/input-mirroring.md`.
 - **Panels are data.** New shortcuts are JSON in `Resources/Panels`, not Swift.
   A button presses a `shortcut`, presses a `sequence` of shortcuts, types
-  `text`, or does a `scroll`. The file name is the panel's identity. `PanelStore` throws on a
+  `text`, does a `scroll`, or places the focused `window`. The file name is the panel's identity. `PanelStore` throws on a
   missing or broken file, and the app shows the error and quits.
 - **Context rules are data.** The rule that reads the text near the field in
   an app is `Resources/Context/<bundle id>.json`, not Swift. Add one app at a

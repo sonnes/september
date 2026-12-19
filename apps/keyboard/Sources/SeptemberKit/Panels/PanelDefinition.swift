@@ -1,7 +1,7 @@
 import Foundation
 
-/// What a button does: press a key combination, press several in order, or
-/// type a phrase. The panels and My Panel use it.
+/// What a button does: press a key combination, press several in order,
+/// type a phrase, scroll, or place the focused window. The panels and My Panel use it.
 public enum PanelAction: Sendable, Hashable {
     case shortcut(Shortcut)
     /// Key combinations pressed one after the other, such as esc esc.
@@ -12,6 +12,8 @@ public enum PanelAction: Sendable, Hashable {
     case privateText(String)
     /// Scrolls the place where the pointer last rested outside the keyboard.
     case scroll(ScrollDirection)
+    /// Places the focused window of the app in front, as Rectangle does.
+    case window(WindowPlace)
 }
 
 // MARK: - Presentation
@@ -23,7 +25,7 @@ extension PanelAction {
         switch self {
         case .shortcut(let shortcut): shortcut.display
         case .sequence(let steps): steps.map(\.display).joined(separator: " ")
-        case .text, .privateText, .scroll: nil
+        case .text, .privateText, .scroll, .window: nil
         }
     }
 
@@ -41,7 +43,7 @@ extension PanelAction {
         case .shortcut(let shortcut): "\(name), \(shortcut.spokenName)"
         case .sequence(let steps): "\(name), \(steps.map(\.spokenName).joined(separator: ", then "))"
         case .privateText: "\(name), private text"
-        case .text, .scroll: name
+        case .text, .scroll, .window: name
         }
     }
 
@@ -52,7 +54,7 @@ extension PanelAction {
         switch self {
         case .text(let text): Self.marks(text) == nil
         case .privateText: true
-        case .shortcut, .sequence, .scroll: false
+        case .shortcut, .sequence, .scroll, .window: false
         }
     }
 
@@ -65,7 +67,7 @@ extension PanelAction {
             .repeats
         case .shortcut(let shortcut):
             if case .virtual(let key) = shortcut.key { .forKey(key, modifiers: shortcut.modifiers) } else { .once }
-        case .sequence, .text, .privateText:
+        case .sequence, .text, .privateText, .window:
             .once
         }
     }
@@ -90,6 +92,7 @@ extension PanelAction: CustomStringConvertible, CustomDebugStringConvertible {
         case .text: "text(hidden)"
         case .privateText: "privateText"
         case .scroll(let direction): "scroll(\(direction.rawValue))"
+        case .window(let place): "window(\(place.rawValue))"
         }
     }
 
@@ -209,7 +212,7 @@ extension PanelButton: Decodable {
                     forKey: .action, in: container, debugDescription: "a sequence has no keys")
             }
             keys = steps
-        case .text, .privateText, .scroll: keys = []
+        case .text, .privateText, .scroll, .window: keys = []
         }
         // A shifted key names "shift" among the modifiers.
         for case .character(let character) in keys.map(\.key) where character != character.lowercased() {
@@ -225,12 +228,12 @@ extension PanelButton: Decodable {
 }
 
 /// The JSON of an action: `{"type": "shortcut", "modifiers": ["command"],
-/// "key": "s"}`. The panel files and the rows of My Panel use it. A private
+/// "key": "s"}`, or `{"type": "window", "place": "left-half"}`. The panel files and the rows of My Panel use it. A private
 /// text action has no text and no ID in its JSON, so it decodes only with the
 /// ID of its button.
 extension PanelAction: Codable {
     enum CodingKeys: String, CodingKey {
-        case type, keys, text, direction
+        case type, keys, text, direction, place
     }
 
     /// The key of `Decoder.userInfo` that holds the ID of the button.
@@ -263,6 +266,13 @@ extension PanelAction: Codable {
                     forKey: .direction, in: container, debugDescription: "unknown scroll direction '\(name)'")
             }
             self = .scroll(direction)
+        case "window":
+            let name = try container.decode(String.self, forKey: .place)
+            guard let place = WindowPlace(rawValue: name) else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .place, in: container, debugDescription: "unknown window place '\(name)'")
+            }
+            self = .window(place)
         default:
             throw DecodingError.dataCorruptedError(
                 forKey: .type,
@@ -289,6 +299,9 @@ extension PanelAction: Codable {
         case .scroll(let direction):
             try container.encode("scroll", forKey: .type)
             try container.encode(direction.rawValue, forKey: .direction)
+        case .window(let place):
+            try container.encode("window", forKey: .type)
+            try container.encode(place.rawValue, forKey: .place)
         }
     }
 }

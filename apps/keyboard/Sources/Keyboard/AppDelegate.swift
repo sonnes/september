@@ -72,6 +72,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         watchClipboard()
+        controller.windows = WindowPlacer(
+            mover: AXWindowMover(
+                writeWindow: { [weak self] in self?.frontWriteWindow },
+                keyboardFrames: { [weak self] in self?.keyboardFrames ?? [] }))
 
         settingsWindow = SettingsWindowController(pages: makeSettingsPages())
         content = WindowContent(
@@ -269,9 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let keyboard = FloatingPanel(root: root, contentSize: size, placement: .free)
         keyboardPanel = keyboard
 
-        let rectangleInstalled =
-            NSWorkspace.shared.urlForApplication(withBundleIdentifier: DetachedPanel.rectangleBundleID) != nil
-        let shown = DetachedPanel.shown(rectangleInstalled: rectangleInstalled)
+        let shown = DetachedPanel.allCases
         let sizes = Dictionary(uniqueKeysWithValues: shown.map { ($0, panelSize($0)) })
         let keysSize = keysCardSize()
         let visible = FloatingPanel.activeScreen?.visibleFrame ?? .zero
@@ -314,6 +316,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         showDebugPanel(height: size.height)
+    }
+
+    /// The frames of the keyboard window and the shortcut panels that show.
+    /// The Window keypad places no window under them. The Debug panel does
+    /// not count.
+    private var keyboardFrames: [CGRect] {
+        ([keyboardPanel].compactMap { $0 } + Array(panels.values)).filter(\.isVisible).map(\.frame)
+    }
+
+    /// The paper or the desk of Write, if one of them is in front.
+    private var frontWriteWindow: NSWindow? {
+        let windows: [NSWindow] = [write.paper.window, write.desk.window].filter(\.isVisible)
+        if let key = NSApp.keyWindow, windows.contains(key) { return key }
+        return windows.first
     }
 
     /// Moves the shortcut panels around the keys, where the keyboard is now.

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The panels shipped with the app: the Text, System, and Rectangle keypads,
+/// The panels shipped with the app: the Text, System, and Window keypads,
 /// and the two panels of Write.
 ///
 /// File names are the identity: `text.json`, `system.json`, `rectangle.json`,
@@ -8,7 +8,8 @@ import Foundation
 public struct PanelStore: Sendable {
     public let text: PanelDefinition
     public let system: PanelDefinition
-    /// The recommended shortcuts of Rectangle, the window manager.
+    /// The Window keypad, which places the focused window. Its file is
+    /// `rectangle.json`.
     public let rectangle: PanelDefinition
     /// The keys of the Write paper.
     public let write: PanelDefinition
@@ -29,7 +30,7 @@ public struct PanelStore: Sendable {
         self.writeDocuments = writeDocuments
     }
 
-    /// The key combinations of the Text, System, and Rectangle keypads.
+    /// The key combinations of the Text, System, and Window keypads.
     public var keypadShortcuts: Set<Shortcut> {
         Set(
             [text, system, rectangle]

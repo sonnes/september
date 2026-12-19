@@ -285,6 +285,7 @@ public final class KeyboardController: ObservableObject {
         case media(MediaKey)
         case system(SystemKey)
         case scroll(ScrollDirection)
+        case window(WindowPlace)
     }
 
     private func control(for action: KeyAction, modifiers: ModifierState) -> MacControl? {
@@ -309,8 +310,14 @@ public final class KeyboardController: ObservableObject {
         case .scroll(let direction):
             guard let scrollPoint else { return sink.beep() }
             sink.scroll(direction, at: scrollPoint)
+        case .window(let place):
+            guard windows?.place(place) == true else { return sink.beep() }
         }
     }
+
+    /// Places the focused window for the Window keypad. Without it, a
+    /// window button beeps.
+    public var windows: WindowPlacer?
 
     /// The place where the pointer last rested outside the keyboard. A
     /// scroll button scrolls it.
@@ -333,6 +340,8 @@ public final class KeyboardController: ObservableObject {
         switch action {
         case .scroll(let direction):
             return run(.scroll(direction))
+        case .window(let place):
+            return run(.window(place))
         case _ where mode == .talk:
             return talk.perform(action, modifiers: &modifiers)
         case .shortcut(let shortcut):
