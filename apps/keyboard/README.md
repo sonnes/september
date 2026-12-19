@@ -682,7 +682,8 @@ tables in the same way, only while it shows.
 For a password field or private text, the Context tab shows no text of the
 field, and the Tree tab shows no value on the focused element.
 
-To show or hide the panel, use **Debug Panel** in the menu bar item. The
+The panel is off at launch. To show or hide it, use **Debug Panel** in the
+menu bar item. The
 keyboard centres in the space that is left, so the two windows do not overlap.
 
 ## Input method

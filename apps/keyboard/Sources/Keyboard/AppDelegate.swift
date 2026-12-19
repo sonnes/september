@@ -37,9 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var signalSources: [DispatchSourceSignal] = []
     private var clipboardTimer: Timer?
 
-    /// The Debug panel is on by default. It shows why an app does or does
+    /// The Debug panel is off by default. It shows why an app does or does
     /// not mirror, and what the predictions get.
-    private var isDebugVisible = true
+    private var isDebugVisible = false
     private var treeRefreshScheduled = false
     private var debugTimer: Timer?
 

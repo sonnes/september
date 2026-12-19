@@ -35,7 +35,7 @@ public struct ModeButtons: View {
             ModeButton(title: "Talk", symbol: "bubble.left", isOn: mode == .talk, label: "Talk mode") {
                 setMode(.talk)
             }
-            ModeButton(title: "Write", symbol: "pencil", isOn: false, label: "Open Write", action: write)
+            ModeButton(title: "Write", symbol: "doc.text", isOn: false, label: "Open Write", action: write)
             if DetachedPanel.isShown(in: mode, keySize: keySize) {
                 ModeButton(
                     title: "Arrange", symbol: "rectangle.3.group", isOn: false,
