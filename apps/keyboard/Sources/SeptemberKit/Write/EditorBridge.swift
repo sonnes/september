@@ -8,7 +8,7 @@ import Foundation
 // The page reports its text only 120 ms after the last edit, and it does not
 // report the caret. `EditorCall.pageScript` adds `window.septemberWrite`: after
 // each edit, caret move, and change of size, it sends a `state` message with
-// the text, the paragraph at the caret, the selection, and the height.
+// the text, the paragraph at the caret, and the height.
 
 /// A link that the user opened in the editor.
 public enum WriteLink: Hashable, Sendable {
@@ -139,13 +139,6 @@ public enum EditorCall: Equatable, Sendable {
             return { text: block.textContent, caret: start, length: end - start };
           };
 
-          const selectedText = (editor) => {
-            const selection = document.getSelection();
-            const inside = selection && !selection.isCollapsed
-              && editor.contains(selection.anchorNode) && editor.contains(selection.focusNode);
-            return inside ? selection.toString() : "";
-          };
-
           const heightOf = (editor) => {
             const box = scroller(editor);
             const last = editor.lastElementChild ?? editor;
@@ -159,7 +152,7 @@ public enum EditorCall: Equatable, Sendable {
             if (!editor || !window.piper) return;
             post({
               action: "state", open, text: window.piper.flush() ?? "",
-              caret: caretOf(editor), selection: selectedText(editor),
+              caret: caretOf(editor),
               empty: editor.textContent.trim() === "", height: heightOf(editor),
             });
           };
@@ -204,16 +197,13 @@ public struct EditorPageState: Equatable, Sendable {
     public let text: String
     /// The paragraph at the caret, or nil when the caret is not in the editor.
     public let caret: EditorCaret?
-    /// The selected text of the page, with no Markdown marks, or empty.
-    public let selection: String
     /// The height of the text with the margins of the paper.
     public let height: Double
 
-    public init(open: Int, text: String, caret: EditorCaret?, selection: String, height: Double) {
+    public init(open: Int, text: String, caret: EditorCaret?, height: Double) {
         self.open = open
         self.text = text
         self.caret = caret
-        self.selection = selection
         self.height = height
     }
 }
@@ -244,7 +234,6 @@ public enum EditorMessage: Equatable, Sendable {
         case "state":
             // WebKit gives each number as an NSNumber.
             guard let open = (body["open"] as? NSNumber)?.intValue, let text = body["text"] as? String,
-                let selection = body["selection"] as? String,
                 let height = (body["height"] as? NSNumber)?.doubleValue
             else {
                 self = .unused
@@ -256,11 +245,11 @@ public enum EditorMessage: Equatable, Sendable {
                 let offset = (place["caret"] as? NSNumber)?.intValue,
                 let length = (place["length"] as? NSNumber)?.intValue
             {
-                caret = EditorCaret(text: paragraph, caret: offset, length: length, documentIsEmpty: empty)
+                caret = EditorCaret(text: paragraph, caret: offset, length: length)
             } else if empty {
-                caret = EditorCaret(text: "", caret: 0, length: 0, documentIsEmpty: true)
+                caret = EditorCaret(text: "", caret: 0, length: 0)
             }
-            self = .state(EditorPageState(open: open, text: text, caret: caret, selection: selection, height: height))
+            self = .state(EditorPageState(open: open, text: text, caret: caret, height: height))
         case "link":
             guard let target = body["target"] as? String else {
                 self = .unused

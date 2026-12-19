@@ -22,7 +22,7 @@ extension Metrics {
         public static let tabCornerRadius: CGFloat = 7
     }
 
-    /// The input bar row: the bar, Speak, and the mode buttons.
+    /// The input bar row: the bar, Speak in Talk mode, and the mode buttons.
     public enum TopRow {
         public static let spacing: CGFloat = 16
         /// The gap between the prediction stack and the bar.

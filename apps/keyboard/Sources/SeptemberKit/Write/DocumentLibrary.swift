@@ -142,7 +142,7 @@ public struct DocumentLibrary: Sendable {
         {
             body.remove(at: first)
         }
-        return MarkdownSpeech.plainText(body.joined(separator: "\n"))
+        return MarkdownText.plainText(body.joined(separator: "\n"))
             .components(separatedBy: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }

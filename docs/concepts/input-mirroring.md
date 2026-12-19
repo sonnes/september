@@ -42,8 +42,7 @@ Two rules follow, and both are tested:
 The bar draws one line: the line of the field that holds the caret.
 `InputMirror.caretLine` cuts it at the line breaks around the caret. A
 selection that crosses lines ends at the end of its first line.
-`InputMirror` keeps the whole text, because the predictions and Speak read
-it.
+`InputMirror` keeps the whole text, because the predictions read it.
 
 ## Where the text comes from
 

@@ -65,7 +65,9 @@ public struct KeyboardScreen: View {
                     ShortcutBar(shortcuts: session.shortcuts, onPress: session.pressShortcut)
                         .shown(!session.shortcuts.isEmpty)
                 }
-                SpeakButton(mode: session.speakMode, action: session.speakPressed)
+                if controller.mode == .talk {
+                    SpeakButton(mode: session.speakMode, action: session.speakPressed)
+                }
                 ModeButtons(
                     mode: controller.mode,
                     keySize: controller.keySize,
@@ -101,7 +103,7 @@ public struct KeyboardScreen: View {
     @ViewBuilder
     private var bar: some View {
         switch controller.mode {
-        case .type: InputBar(spokenWord: session.spokenWord)
+        case .type: InputBar()
         case .talk: TalkBar(talk: controller.talk, speakingWord: session.spokenWord)
         }
     }

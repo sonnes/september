@@ -9,13 +9,8 @@ import SwiftUI
 /// edit.
 public struct InputBar: View {
     @EnvironmentObject private var controller: KeyboardController
-    private let spokenWord: NSRange?
 
-    /// - Parameter spokenWord: during speech, the UTF-16 range of the current
-    ///   word in the text of the bar.
-    public init(spokenWord: NSRange? = nil) {
-        self.spokenWord = spokenWord
-    }
+    public init() {}
 
     public var body: some View {
         HStack(spacing: Metrics.Input.spacing) {
@@ -59,12 +54,7 @@ public struct InputBar: View {
                 .font(Typography.inputIcon)
                 .foregroundStyle(Color(Tokens.labelSecondary))
 
-            if let spokenWord, !controller.input.isEmpty {
-                SpokenText(controller.input.text, word: spokenWord)
-                Spacer(minLength: 0)
-            } else {
-                mirror
-            }
+            mirror
         }
     }
 

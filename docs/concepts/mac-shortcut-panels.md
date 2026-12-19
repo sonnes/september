@@ -12,7 +12,7 @@ right.
 The panels show only in Type mode (`DetachedPanel.isShown(in:)`).
 The PHRASES panel of Type mode holds the buttons of the Phrases panel of
 Talk mode. A press in Type speaks the phrase through
-`KeyboardSession.speakPhrase(_:)` and `SpeakText`, and the text of the field
+`KeyboardSession.speakPhrase(_:)`, and the text of the field
 does not change. A phrase button acts when it goes up, so the user can slide
 off to cancel. In Talk mode, the same buttons put the phrase in the bar.
 Cut, Copy, and Paste are buttons at the left of the input bar, so no keypad

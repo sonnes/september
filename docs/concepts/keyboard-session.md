@@ -19,7 +19,7 @@ It runs on the main actor. The checks are in
 |---|---|---|
 | The keys and the field | `KeyboardController` | Reads the input, the mode, and the private state. Types the text of a prediction. |
 | The predictions | `PredictionEngine` | Feeds it with the field, or with the Talk bar and the Said list. |
-| The voice | `Speaker` | Speaks the text of Speak, and stops it. Gives Talk mode its voice. |
+| The voice | `Speaker` | Speaks the Talk bar and the phrases, and stops them. Gives Talk mode its voice. |
 | The Write panel | `PanelStore` | Takes the paper keys or the desk keys while Write is in front. |
 | My Panel | `UserPanelStore`, `UsageStore` | Counts the presses and ranks the buttons of Mine. |
 | The input bar | `InputBarVisibility` | Shows the bar and the suggestions only when there is text input. |
@@ -31,16 +31,16 @@ screen of the app in front, for a process ID. The app passes
 context rules. See [Shortcut Suggestions](#shortcut-suggestions) and
 [The Text on Screen](#the-text-on-screen).
 
-`init` also takes a `WriteReading`. It gives the paragraph at the caret and
-the text for Speak of the Write paper, or the Find query of the desk. The app
+`init` also takes a `WriteReading`. It gives the paragraph at the caret of
+the Write paper, or the Find query of the desk. The app
 passes its `WriteController`. The keyboard cannot read its own window through
 the accessibility API.
 
 The views read these values of the session:
 
-- `speakMode`: Speak, Stop, or off.
+- `speakMode`: Speak, Stop, or off. Speak shows only in Talk mode.
 - `spokenWord`: the word that the voice speaks now, as a range in the text of
-  the bar. It is `nil` when the bar does not hold the spoken text.
+  the Talk bar. It is `nil` when the Talk bar does not hold the spoken text.
 - `writePanel`: the keys of the Write paper or the Write desk while Write is
   in front. It is `nil` for another app.
 - `panelTab`: the Write tab or the Mine tab of My Panel. Without Write in
@@ -90,9 +90,9 @@ An update does these steps in this order:
    field. `focusMoved()` and an app switch start a new field.
 2. If the speech ended after the last update, it tells Talk mode. Talk mode
    then empties the bar.
-3. It sets `speakMode`. In Type mode, Speak is on when the field has text to
-   read. On the Write paper, Speak is on when the document has text.
-4. It sets `spokenWord`.
+3. It sets `speakMode`. In Talk mode, Speak is on when the bar has text. In
+   Type mode, Speak is off.
+4. It sets `spokenWord` in Talk mode.
 5. It sets `canCutOrCopy`.
 6. It sets `shortcuts`. See [Shortcut Suggestions](#shortcut-suggestions).
 
@@ -265,16 +265,12 @@ shows. Talk mode and the Write window have no shortcuts.
 
 ## Speak
 
-`speakPressed()` does one of these:
+Speak shows only in Talk mode. `speakPressed()` does one of these:
 
-- During speech, it stops the voice. In Talk mode, the text stays in the bar.
-- In Talk mode, it speaks the bar, and the text goes to the Said list.
-- In Type mode with the Write paper in front, it reads the speech of its
-  `WriteReading`. It speaks the selection, or the whole document without its
-  Markdown marks (`MarkdownSpeech`).
-- In Type mode in another app, it speaks the selection of the field, or the
-  whole field (`SpeakText`). A password field and private text have nothing to
-  read.
+- During speech, it stops the voice, and the text stays in the bar.
+- Otherwise, it speaks the bar, and the text goes to the Said list.
+
+In Type mode, `speakPressed()` does nothing.
 
 ## The Clipboard
 

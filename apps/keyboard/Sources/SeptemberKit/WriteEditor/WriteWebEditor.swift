@@ -5,8 +5,8 @@ import Foundation
 /// editor page of Piper.
 ///
 /// The page sends a state after each edit, caret move, and change of size.
-/// The editor keeps the last state, so the model, the input bar, and Speak
-/// read the text and the caret with no wait. A state of an earlier document
+/// The editor keeps the last state, so the model and the input bar read the
+/// text and the caret with no wait. A state of an earlier document
 /// changes nothing. A load of a document is not an edit.
 @MainActor
 public final class WriteWebEditor: WriteEditing {
@@ -22,10 +22,9 @@ public final class WriteWebEditor: WriteEditing {
     public var onLayoutChange: (() -> Void)?
 
     public private(set) var text = ""
-    public private(set) var caret = EditorCaret(text: "", caret: 0, length: 0, documentIsEmpty: true)
+    public private(set) var caret = EditorCaret(text: "", caret: 0, length: 0)
     /// The height of the text with the margins of the paper.
     public private(set) var contentHeight: CGFloat = 2 * Metrics.WriteEditor.paperMargin
-    private var selection = ""
     private var opens = 0
     private var mode = "rich"
     /// The text that the page opened with. A new document opens as an empty heading.
@@ -42,8 +41,7 @@ public final class WriteWebEditor: WriteEditing {
     /// which starts with an empty heading.
     public func show(_ text: String) {
         self.text = text
-        selection = ""
-        caret = EditorCaret(text: "", caret: 0, length: 0, documentIsEmpty: text.isEmpty)
+        caret = EditorCaret(text: "", caret: 0, length: 0)
         mode = "rich"
         opened = text.isEmpty ? "# " : text
         open()
@@ -52,10 +50,6 @@ public final class WriteWebEditor: WriteEditing {
     /// Selects the text of the title, for Rename.
     public func selectTitle() {
         page.send(.selectTitle)
-    }
-
-    public var speech: EditorSpeech {
-        EditorSpeech(selection: selection, markdown: text)
     }
 
     private func open() {
@@ -86,7 +80,6 @@ public final class WriteWebEditor: WriteEditing {
     }
 
     private func apply(_ state: EditorPageState) {
-        selection = state.selection
         let height = CGFloat(state.height)
         if height != contentHeight {
             contentHeight = height

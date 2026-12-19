@@ -287,7 +287,6 @@ final class FakeEditorPage: EditorPage {
     /// The text on the page, and the number of the last open.
     private(set) var text = ""
     private(set) var open = 0
-    private var selection = ""
     let height: CGFloat = 240
 
     func send(_ call: EditorCall) {
@@ -295,7 +294,6 @@ final class FakeEditorPage: EditorPage {
         if case .open(let request, let number) = call {
             open = number
             text = request.text
-            selection = ""
         }
     }
 
@@ -311,12 +309,7 @@ final class FakeEditorPage: EditorPage {
         deliver(state: text, open: open, caret: caret)
     }
 
-    func select(_ selected: String) {
-        selection = selected
-        deliver(state: text, open: open, caret: nil)
-    }
-
     func deliver(state text: String, open: Int, caret: EditorCaret? = nil) {
-        onMessage?(.state(EditorPageState(open: open, text: text, caret: caret, selection: selection, height: height)))
+        onMessage?(.state(EditorPageState(open: open, text: text, caret: caret, height: height)))
     }
 }

@@ -22,14 +22,11 @@ public protocol WriteHost: AnyObject {
     func writeCaretMoved(_ caret: EditorCaret)
 }
 
-/// What the session reads from Write: the caret for the input bar, and the
-/// text for Speak.
+/// What the session reads from Write: the caret for the input bar.
 @MainActor
 public protocol WriteReading: AnyObject {
     /// The paragraph at the caret, or the Find query on the desk.
     var caret: EditorCaret { get }
-    /// The selection and the document for Speak, or the Find query on the desk.
-    var speech: EditorSpeech { get }
 }
 
 /// Write: the paper with the Markdown editor of Hubble.md, and the desk with the documents
@@ -159,10 +156,6 @@ public final class WriteController: WriteReading {
         guard desk.isOpen else { return paper.editor.caret }
         let query = desk.desk.query
         return EditorCaret(text: query, caret: (query as NSString).length, length: 0)
-    }
-
-    public var speech: EditorSpeech {
-        desk.isOpen ? EditorSpeech(selection: desk.desk.query, markdown: "") : paper.editor.speech
     }
 
     /// Starts a new document on the paper. The open document saves first.

@@ -570,29 +570,13 @@ func speechTests() async {
         expect(!engine.canSpeak(settings), "no voice")
     }
 
-    // The Speak button and the highlight of the current word
+    // The Speak button
 
     test("the Speak button is Stop during speech, and off with nothing to speak") {
         expectEqual(SpeakButton.Mode(isSpeaking: false, canSpeak: true), .speak)
         expectEqual(SpeakButton.Mode(isSpeaking: true, canSpeak: true), .stop)
         expectEqual(SpeakButton.Mode(isSpeaking: true, canSpeak: false), .stop)
         expectEqual(SpeakButton.Mode(isSpeaking: false, canSpeak: false), .off)
-    }
-
-    test("the spoken text splits at the current word") {
-        let text = "Can we go to the garden?"
-        let parts = SpokenText.parts(of: text, word: NSRange(location: 7, length: 2))
-        expectEqual(parts.spoken, "Can we ")
-        expectEqual(parts.now, "go")
-        expectEqual(parts.later, " to the garden?")
-
-        let start = SpokenText.parts(of: text, word: nil)
-        expectEqual(start.spoken, "")
-        expectEqual(start.now, "")
-        expectEqual(start.later, text)
-
-        let outside = SpokenText.parts(of: "Hi", word: NSRange(location: 5, length: 2))
-        expectEqual(outside.later, "Hi")
     }
 
     // The macOS voices

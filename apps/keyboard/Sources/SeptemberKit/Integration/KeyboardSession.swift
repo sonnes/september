@@ -31,7 +31,7 @@ public final class KeyboardSession: ObservableObject {
 
     @Published public private(set) var speakMode: SpeakButton.Mode = .off
     /// The word that the voice speaks now, as a UTF-16 range in the text of the
-    /// bar. `nil` when the bar does not hold the spoken text.
+    /// Talk bar. `nil` when the Talk bar does not hold the spoken text.
     @Published public private(set) var spokenWord: NSRange?
     @Published public var panelTab: PanelTab = .write
     /// The keys of Write while it is in front: the paper keys or the desk
@@ -68,9 +68,8 @@ public final class KeyboardSession: ObservableObject {
     private var isWriteInFront: Bool { front?.isWrite == true }
     /// The text near the field of the app in front, from the last read.
     private var screen: ScreenContext?
-    private var writeHasText = false
-    /// The caret and the text for Speak of the Write window. The keyboard
-    /// cannot read its own window through the accessibility API.
+    /// The caret of the Write window. The keyboard cannot read its own window
+    /// through the accessibility API.
     private let write: any WriteReading
 
     private let reader: any FrontAppReading
@@ -90,8 +89,6 @@ public final class KeyboardSession: ObservableObject {
     private var pendingHold: (any ScheduledWork)?
     private let scheduler: any DelayScheduler
 
-    /// What Speak read in Type mode.
-    private var speaking: SpeakText?
     private var wasSpeaking = false
     private var subscriptions: Set<AnyCancellable> = []
     private var pending: Task<Void, Never>?
@@ -318,29 +315,15 @@ public final class KeyboardSession: ObservableObject {
 
     // MARK: - Speak
 
-    /// Speak, or Stop during speech. In Type mode Speak reads the selection
-    /// of the field, or the whole field. In the Write window it reads the
-    /// selection, or the whole document without its Markdown marks. In Talk
-    /// mode it speaks the bar.
+    /// Speak, or Stop during speech, in Talk mode. Speak speaks the Talk bar.
+    /// The button shows only in Talk mode, so a press in Type mode does
+    /// nothing.
     public func speakPressed() {
+        guard controller.mode == .talk else { return }
         if speaker.isSpeaking {
-            if controller.mode == .talk { controller.talk.stop() } else { speaker.stop() }
+            controller.talk.stop()
         } else {
-            switch controller.mode {
-            case .talk:
-                controller.talk.speak()
-            case .type where isWriteInFront:
-                guard let text = write.speech.text else { return }
-                // The bar shows only the paragraph at the caret, so no word
-                // of the bar lights up.
-                speaking = nil
-                speaker.speak(text)
-            case .type:
-                guard let text = SpeakText(input: controller.input, isPrivate: controller.hidesFieldText)
-                else { return }
-                speaking = text
-                speaker.speak(text.text)
-            }
+            controller.talk.speak()
         }
         update()
     }
@@ -350,11 +333,9 @@ public final class KeyboardSession: ObservableObject {
     /// button with no text does nothing.
     public func speakPhrase(_ action: PanelAction) {
         guard case .text(let phrase) = action,
-            let text = SpeakText(input: .local(text: phrase), isPrivate: false)
+            !phrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return }
-        // The bar does not hold the phrase, so no word of the bar lights up.
-        speaking = nil
-        speaker.speak(text.text)
+        speaker.speak(phrase)
         update()
     }
 
@@ -427,11 +408,10 @@ public final class KeyboardSession: ObservableObject {
     }
 
     /// The editor of the Write window reported the paragraph at the caret.
-    /// The paragraph goes to the input bar. An empty document turns Speak
-    /// off. Nothing changes while another app is in front.
+    /// The paragraph goes to the input bar. Nothing changes while another
+    /// app is in front.
     public func writeCaretMoved(_ caret: EditorCaret) {
         guard isWriteInFront else { return }
-        writeHasText = !caret.documentIsEmpty
         controller.focusChanged(
             to: FocusedField(
                 appName: FrontTarget.writeName, role: "AXTextArea", isEditable: true, isSecure: false,
@@ -582,22 +562,10 @@ public final class KeyboardSession: ObservableObject {
         let isSpeaking = speaker.isSpeaking
         if wasSpeaking, !isSpeaking {
             talk.speechEnded()
-            speaking = nil
         }
         wasSpeaking = isSpeaking
 
-        let canSpeak: Bool
-        switch mode {
-        case .talk:
-            canSpeak = !talk.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        case .type:
-            // The Write window reads the whole document, so the paragraph at
-            // the caret can be empty.
-            canSpeak =
-                isWriteInFront
-                ? writeHasText
-                : SpeakText(input: controller.input, isPrivate: controller.hidesFieldText) != nil
-        }
+        let canSpeak = mode == .talk && !talk.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let speakMode = SpeakButton.Mode(isSpeaking: isSpeaking, canSpeak: canSpeak)
         if speakMode != self.speakMode { self.speakMode = speakMode }
 
@@ -643,13 +611,7 @@ public final class KeyboardSession: ObservableObject {
     }
 
     private func spokenWord(mode: KeyboardMode) -> NSRange? {
-        guard case .speaking(let text, let word) = speaker.state else { return nil }
-        switch mode {
-        case .talk:
-            return text == controller.talk.text ? word : nil
-        case .type:
-            guard let speaking, speaking.text == text else { return nil }
-            return speaking.word(word, in: controller.input.text)
-        }
+        guard mode == .talk, case .speaking(let text, let word) = speaker.state else { return nil }
+        return text == controller.talk.text ? word : nil
     }
 }

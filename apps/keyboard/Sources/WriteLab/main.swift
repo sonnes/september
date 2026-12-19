@@ -181,7 +181,7 @@ final class LabPanel: NSPanel {
 
 @MainActor
 final class LabState: ObservableObject {
-    @Published var caret = EditorCaret(text: "", caret: 0, length: 0, documentIsEmpty: true)
+    @Published var caret = EditorCaret(text: "", caret: 0, length: 0)
     @Published var status = ""
 }
 

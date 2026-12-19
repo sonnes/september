@@ -121,34 +121,22 @@ func writeWebEditorTests() {
         expectEqual(opened(page).last?.text, "# New Plans")
     }
 
-    test("Speak reads the selection of the page, or the whole document without marks") {
-        let page = FakeEditorPage()
-        let editor = WriteWebEditor(page: page)
-        editor.show("# Plan\n\nSee **the roses**.")
-        expectEqual(editor.speech.text, MarkdownSpeech.plainText("# Plan\n\nSee **the roses**."))
-
-        page.select("the roses")
-        expectEqual(editor.speech.text, "the roses")
-    }
-
     test("the page messages decode, and an unknown or broken message is unused") {
         expectEqual(EditorMessage(body: ["action": "ready"]), .ready)
         expectEqual(
             EditorMessage(body: [
-                "action": "state", "open": 2, "text": "# Hi", "selection": "",
+                "action": "state", "open": 2, "text": "# Hi",
                 "caret": ["text": "Hi", "caret": 2, "length": 0], "empty": false, "height": 180,
             ]),
             .state(EditorPageState(
-                open: 2, text: "# Hi", caret: EditorCaret(text: "Hi", caret: 2, length: 0), selection: "",
-                height: 180)))
+                open: 2, text: "# Hi", caret: EditorCaret(text: "Hi", caret: 2, length: 0), height: 180)))
         expectEqual(
             EditorMessage(body: [
-                "action": "state", "open": 1, "text": "", "selection": "", "caret": NSNull(), "empty": true,
+                "action": "state", "open": 1, "text": "", "caret": NSNull(), "empty": true,
                 "height": 96,
             ]),
             .state(EditorPageState(
-                open: 1, text: "", caret: EditorCaret(text: "", caret: 0, length: 0, documentIsEmpty: true),
-                selection: "", height: 96)))
+                open: 1, text: "", caret: EditorCaret(text: "", caret: 0, length: 0), height: 96)))
         expectEqual(
             EditorMessage(body: ["action": "link", "kind": "wiki", "target": "Plans"]), .link(.wiki(target: "Plans")))
         expectEqual(

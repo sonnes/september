@@ -444,8 +444,7 @@ private struct NoDelayScheduler: DelayScheduler {
 /// A new Write document with no text.
 @MainActor
 private final class SampleWrite: WriteReading {
-    let caret = EditorCaret(text: "", caret: 0, length: 0, documentIsEmpty: true)
-    let speech = EditorSpeech(selection: "", markdown: "")
+    let caret = EditorCaret(text: "", caret: 0, length: 0)
 }
 
 private struct NoPrivateTexts: PrivateTextStore {

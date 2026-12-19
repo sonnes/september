@@ -8,7 +8,6 @@ import SeptemberKit
 /// that the app shell uses.
 @MainActor
 func integrationTests() async {
-    speakTextTests()
     wiringTests()
     placementTests()
     inputBarTests()
@@ -94,44 +93,6 @@ private func inputBarTests() {
         bar.update(true)
         clock.advance(to: 1)
         expect(bar.isVisible)
-    }
-}
-
-// MARK: - Speak text
-
-@MainActor
-private func speakTextTests() {
-    test("Speak reads the whole field when nothing is selected") {
-        let speak = SpeakText(input: .mirrored(text: "Hello there", caret: 5, selectionLength: 0), isPrivate: false)
-        expectEqual(speak?.text, "Hello there")
-        expectEqual(speak?.offset, 0)
-    }
-
-    test("Speak reads only the selection") {
-        let speak = SpeakText(input: .mirrored(text: "Hello there", caret: 6, selectionLength: 5), isPrivate: false)
-        expectEqual(speak?.text, "there")
-        expectEqual(speak?.offset, 6)
-    }
-
-    test("Speak reads the echo of an app that shows no text") {
-        expectEqual(SpeakText(input: .local(text: "typed"), isPrivate: false)?.text, "typed")
-    }
-
-    test("Speak has nothing to read in a password field, a private field, or an empty bar") {
-        expect(SpeakText(input: .secure, isPrivate: false) == nil)
-        expect(SpeakText(input: .mirrored(text: "x", caret: 0, selectionLength: 0), isPrivate: true) == nil)
-        expect(SpeakText(input: .local(text: "  "), isPrivate: false) == nil)
-    }
-
-    test("the spoken word of a selection moves to its place in the bar") {
-        let speak = SpeakText(input: .mirrored(text: "Hello there now", caret: 6, selectionLength: 9), isPrivate: false)!
-        let word = speak.word(NSRange(location: 0, length: 5), in: "Hello there now")
-        expectEqual(word, NSRange(location: 6, length: 5))
-    }
-
-    test("the spoken word shows no highlight after the field changes") {
-        let speak = SpeakText(input: .mirrored(text: "Hello", caret: 5, selectionLength: 0), isPrivate: false)!
-        expect(speak.word(NSRange(location: 0, length: 5), in: "Hello you") == nil)
     }
 }
 
@@ -442,7 +403,6 @@ private final class FakeFrontAppReader: FrontAppReading {
 @MainActor
 private final class FakeWrite: WriteReading {
     var caret = EditorCaret(text: "", caret: 0, length: 0)
-    var speech = EditorSpeech(selection: "", markdown: "")
 }
 
 @MainActor
@@ -961,16 +921,14 @@ private func sessionTests() async {
         expectEqual(parts.session.predictions.words.map(\.word), ["cup"])
     }
 
-    await asyncTest("private text turns off the predictions and Speak") {
+    await asyncTest("private text turns off the predictions") {
         let parts = try makeSession()
         parts.controller.focusChanged(to: field("Hello", caret: 5))
         await parts.session.settle()
-        expectEqual(parts.session.speakMode, .speak)
         parts.privateTexts.texts["home"] = "1 Main Street"
         parts.controller.perform(.privateText("home"))
         await parts.session.settle()
         expectEqual(parts.session.predictions.notice, .privateText)
-        expectEqual(parts.session.speakMode, .off)
     }
 
     await asyncTest("a prediction types into the app in Type mode") {
@@ -987,77 +945,13 @@ private func sessionTests() async {
         expect(parts.sink.typed.isEmpty)
     }
 
-    await asyncTest("Speak in Type mode reads the selection and highlights it in the bar") {
-        let parts = try makeSession(voiceHolds: true)
-        parts.voice.words = [NSRange(location: 0, length: 5)]
-        parts.controller.focusChanged(to: field("Hello there", caret: 6, selection: 5))
-        await parts.session.settle()
-        parts.session.speakPressed()
-        await parts.session.settle()
-        expectEqual(parts.voice.spoken, ["there"])
-        expectEqual(parts.session.speakMode, .stop)
-        expectEqual(parts.session.spokenWord, NSRange(location: 6, length: 5))
-        parts.session.speakPressed()
-        await parts.session.settle()
-        expectEqual(parts.session.speakMode, .speak)
-        expectEqual(parts.session.spokenWord, nil)
-    }
-
     await asyncTest("a focus update from another app is ignored while Write is in front") {
         let parts = try makeSession()
-        parts.write.caret = EditorCaret(text: "Draft", caret: 5, length: 0, documentIsEmpty: false)
+        parts.write.caret = EditorCaret(text: "Draft", caret: 5, length: 0)
         parts.session.writeKeyChanged(true, panel: .paper, front: nil)
         await parts.session.settle()
         parts.session.focusChanged(to: nil)
         expectEqual(parts.controller.input, .mirrored(text: "Draft", caret: 5, selectionLength: 0))
-    }
-
-    await asyncTest("Speak in the Write window reads the document without its marks") {
-        let parts = try makeSession(voiceHolds: true)
-        parts.write.speech = EditorSpeech(selection: "", markdown: "# Plan\n\nSee **the roses**.")
-        parts.write.caret = EditorCaret(text: "", caret: 0, length: 0, documentIsEmpty: false)
-        parts.session.writeKeyChanged(true, panel: .paper, front: nil)
-        await parts.session.settle()
-        expectEqual(parts.session.speakMode, .speak, "an empty paragraph at the caret leaves Speak on")
-        expectEqual(parts.controller.input, .mirrored(text: "", caret: 0, selectionLength: 0))
-        parts.session.speakPressed()
-        await parts.session.settle()
-        expectEqual(parts.voice.spoken, ["Plan.\n\nSee the roses."])
-        expectEqual(parts.session.speakMode, .stop)
-        expectEqual(parts.session.spokenWord, nil, "the bar does not hold the document")
-    }
-
-    await asyncTest("Speak in the Write window is off while the document has no text") {
-        let parts = try makeSession()
-        parts.session.writeKeyChanged(true, panel: .paper, front: nil)
-        parts.session.writeCaretMoved(EditorCaret(text: "", caret: 0, length: 0, documentIsEmpty: true))
-        await parts.session.settle()
-        expectEqual(parts.session.speakMode, .off)
-        parts.session.writeCaretMoved(EditorCaret(text: "Hi", caret: 2, length: 0, documentIsEmpty: false))
-        await parts.session.settle()
-        expectEqual(parts.session.speakMode, .speak)
-    }
-
-    await asyncTest("Speak in the Write window reads the selection") {
-        let parts = try makeSession()
-        parts.write.speech = EditorSpeech(selection: "the roses", markdown: "See **the roses**.")
-        parts.session.writeKeyChanged(true, panel: .paper, front: nil)
-        parts.session.writeCaretMoved(EditorCaret(text: "See the roses.", caret: 4, length: 9, documentIsEmpty: false))
-        parts.session.speakPressed()
-        await parts.session.settle()
-        expectEqual(parts.voice.spoken, ["the roses"])
-    }
-
-    await asyncTest("Speak in another app reads its field, not the Write document") {
-        let parts = try makeSession()
-        parts.write.speech = EditorSpeech(selection: "", markdown: "The document")
-        parts.session.writeKeyChanged(true, panel: .paper, front: nil)
-        parts.session.appActivated(messages)
-        parts.controller.focusChanged(to: field("Hello", caret: 5))
-        await parts.session.settle()
-        parts.session.speakPressed()
-        await parts.session.settle()
-        expectEqual(parts.voice.spoken, ["Hello"])
     }
 
     await asyncTest("Speak in Talk mode speaks the bar, and the bar empties when the speech ends") {
@@ -1097,17 +991,13 @@ private func sessionTests() async {
         expectEqual(parts.session.writePanel, nil)
     }
 
-    await asyncTest("the desk of Write gets the Documents panel, the caret, and Speak reads what Write gives") {
+    await asyncTest("the desk of Write gets the Documents panel and the caret") {
         let parts = try makeSession()
-        parts.write.speech = EditorSpeech(selection: "Garden Plans", markdown: "")
         parts.write.caret = EditorCaret(text: "gar", caret: 3, length: 0)
         parts.session.writeKeyChanged(true, panel: .desk, front: nil)
         expectEqual(parts.session.writePanel, parts.controller.panels.writeDocuments)
         await parts.session.settle()
         expectEqual(parts.controller.input, .mirrored(text: "gar", caret: 3, selectionLength: 0))
-        parts.session.speakPressed()
-        await parts.session.settle()
-        expectEqual(parts.voice.spoken, ["Garden Plans"])
     }
 
     await asyncTest("the paragraph at the caret of Write becomes the focused field of the input bar") {
@@ -1162,7 +1052,7 @@ private func sessionTests() async {
         let pasteboard = MemoryPasteboard()
         pasteboard.copy("Hi")
         let write = FakeWrite()
-        write.speech = EditorSpeech(selection: "the roses", markdown: "")
+        write.caret = EditorCaret(text: "the roses", caret: 9, length: 0)
         let voice = FakeEngine()
         let assembly = try KeyboardAssembly(
             sink: sink, database: database, pasteboard: pasteboard, reader: FakeFrontAppReader(),
@@ -1176,9 +1066,7 @@ private func sessionTests() async {
         session.type("Hello")
         expectEqual(sink.typed, ["Hello"])
         session.writeKeyChanged(true, panel: .paper, front: nil)
-        session.speakPressed()
-        await session.settle()
-        expectEqual(voice.spoken, ["the roses"])
+        expectEqual(session.controller.input, .mirrored(text: "the roses", caret: 9, selectionLength: 0))
     }
 
     test("a private text that My Panel of the assembly saves types from the keyboard") {

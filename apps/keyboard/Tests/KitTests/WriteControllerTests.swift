@@ -95,7 +95,7 @@ func writeControllerTests() {
         expectEqual(write.paper.editor.text, "# Garden")
     }
 
-    test("Write reports the caret paragraph and the text for Speak") {
+    test("Write reports the caret paragraph") {
         let url = try folder([:])
         defer { try? FileManager.default.removeItem(at: url) }
         let host = RecordingWriteHost()
@@ -105,7 +105,6 @@ func writeControllerTests() {
         type(write.paper.editor, "Hi")
         expectEqual(host.carets.last, EditorCaret(text: "Hi", caret: 2, length: 0))
         expectEqual(write.caret, EditorCaret(text: "Hi", caret: 2, length: 0))
-        expectEqual(write.speech.text, "Hi.")
     }
 
     // MARK: The desk

@@ -1,10 +1,10 @@
 import Foundation
 
-/// The text that the voice reads for a Markdown document: the words without
-/// the Markdown marks.
+/// The words of a Markdown document without the Markdown marks, for the
+/// lines of a document card.
 ///
-/// - A heading loses its `#` marks and ends with a full stop, so the voice
-///   stops before the next line.
+/// - A heading loses its `#` marks and ends with a full stop, so it reads
+///   as a sentence.
 /// - A list item loses its `-`, `*`, or `+`, and a to-do loses its box. A
 ///   numbered item keeps its number.
 /// - A quote loses its `>`.
@@ -14,7 +14,7 @@ import Foundation
 /// - Rules, table borders, and footnote marks go away. A table row becomes
 ///   its cells, with commas between them.
 /// - An escaped mark, such as `\*`, stays as the mark.
-public enum MarkdownSpeech {
+public enum MarkdownText {
     public static func plainText(_ markdown: String) -> String {
         var lines: [String] = []
         var fence: String?

@@ -22,7 +22,7 @@ Sources/
     Talk/           Talk mode, the Said list, the Phrases panel
     UserPanel/      My Panel, its use counts, private text, the Accessibility Keyboard import
     Settings/       the pages of the Settings window
-    Write/          the documents of Write, `WriteController`, and the text that Speak reads
+    Write/          the documents of Write, `WriteController`, and the plain text of a card
     WriteEditor/    the editor page of Write, the Write paper, and the desk
     Views/          keys, shortcut buttons, panels, the keyboard screen, the views of each part
     Resources/      Panels/{text,system,rectangle,phrases,write,write-documents}.json,
@@ -113,19 +113,19 @@ rejects an upload, `make release` stops. Then run
 - Gatekeeper opens the app with no warning.
 - The first launch shows the Accessibility banner. After you allow September
   Keyboard in System Settings, the keys type into another app.
-- Settings opens, and Speak reads the input bar aloud.
+- Settings opens, and Speak in Talk mode reads the Talk bar aloud.
 - The Write paper opens and saves a document.
 
 ## The windows
 
 The keyboard window holds the sentence predictions, the input bar, and the
 keys. A row of word completions sits on top of the keys. Cut, Copy, Paste, and
-History are at the left of the input bar. Speak, Type, Talk, Write, and
-Settings are at the right of the input bar. In Type mode, Arrange is between
-Write and Settings. The input bar is as wide as the keys and sits over them.
+History are at the left of the input bar. Type, Talk, Write, and Settings
+are at the right of the input bar. In Talk mode, Speak is before them. In
+Type mode, Arrange is between Write and Settings. The input bar is as wide as the keys and sits over them.
 The input bar shows one line: the line of the field that holds the caret. A
 field of many lines, such as a Markdown editor or a contenteditable field,
-shows only that line. The predictions and Speak still read the whole text.
+shows only that line. The predictions still read the whole text.
 The clipboard buttons sit past the left edge of the keys, so the keyboard
 window has a clear space at the left of the keys.
 
@@ -326,9 +326,9 @@ text column is about 70 characters wide.
 
 The keyboard calls the page through `EditorCall` and reads its messages
 through `EditorMessage`. A script that the keyboard adds to the page sends
-the text, the paragraph at the caret, the selection, and the height after
-each edit and each caret move. `WriteWebEditor` keeps the last state, so the
-input bar and Speak read it with no wait. If the rich editor cannot keep a
+the text, the paragraph at the caret, and the height after each edit and
+each caret move. `WriteWebEditor` keeps the last state, so the input bar
+reads it with no wait. If the rich editor cannot keep a
 part of a document, such as raw HTML, the document opens as Markdown source.
 To take a new build of the editor from Piper, run `make editor`.
 
@@ -362,11 +362,8 @@ the document with its heading selected, because the heading is the file
 name. Duplicate makes a copy with the name "Title 2". Move to Trash puts the
 file in the Trash of macOS, and Undo shows for 8 seconds. Show in Finder
 shows the file in `~/Documents/September`. Each card is a button, and its
-spoken label is the title, the date, and the first line.
-
-In Write, Speak reads the selection. If nothing is selected, Speak reads the
-whole document without the Markdown marks. `MarkdownSpeech` holds the rule.
-If the document has no text, Speak is off.
+spoken label is the title, the date, and the first line. The lines of a card
+have no Markdown marks. `MarkdownText` holds the rule.
 
 Settings opens the Settings window. Both windows take focus. The menu bar item
 also opens them. After a press through `AXPress`, macOS refuses to activate
