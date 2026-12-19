@@ -2,13 +2,12 @@ import Foundation
 
 /// The typing aids of the Apple Accessibility Keyboard: a space after a
 /// mark, the removal of that space before the next mark, smart quotes, and
-/// a capital at the start of a sentence (`ACAPAssistiveTypingController`).
-/// The capital is the letter itself. Shift stays off.
+/// automatic Shift at the start of a sentence (`ACAPAssistiveTypingController`).
 ///
 /// The rules are pure. The keyboard gives the text before the caret and the
 /// typed text, and gets a plan back.
 public struct TypingAids: Equatable, Sendable {
-    /// A letter at the start of a sentence becomes a capital.
+    /// Shift latches for the next key at the start of a sentence.
     public var autoCapital = true
     /// A space follows a mark, and goes away before the next mark.
     public var autoSpace = true
@@ -34,20 +33,25 @@ public struct TypingAids: Equatable, Sendable {
         public var text: String
         /// True when `text` ends with a space that the keyboard added.
         public var addsSpace: Bool
-        /// True when `text` is a capital that the aid made. The keyboard
-        /// types it as text, so no Shift event goes out.
-        public var isCapital: Bool
 
-        public init(deleteBefore: Int, text: String, addsSpace: Bool, isCapital: Bool = false) {
+        public init(deleteBefore: Int, text: String, addsSpace: Bool) {
             self.deleteBefore = deleteBefore
             self.text = text
             self.addsSpace = addsSpace
-            self.isCapital = isCapital
         }
     }
 
     /// The marks that get a space after them.
     static let spacedMarks: Set<Character> = [".", ",", ";", ":", "?", "!"]
+    /// The sentence terminators of Apple's `_characterSetForAutomaticShift`.
+    static let sentenceEnders: Set<Character> = [
+        ".", "!", "?", "\u{0589}", "\u{06D4}", "\u{0964}", "\u{1362}", "\u{166E}",
+        "\u{203C}", "\u{203D}", "\u{2048}", "\u{2049}", "\u{3002}", "\u{FF01}",
+        "\u{FF0E}", "\u{FF1F}", "\u{FF61}",
+    ]
+    /// Closing quotes and brackets that may follow a sentence terminator before
+    /// a space.
+    static let trailingClosers: Set<Character> = [")", "]", "}", "'", "\"", "\u{2019}", "\u{201D}"]
     /// The characters that remove a space that the keyboard added.
     static let closers: Set<Character> = [".", ",", ";", ":", "?", "!", ")", "]", "}", "'", "\"", "\u{2019}", "\u{201D}"]
     static let openers: Set<Character> = ["(", "[", "{", "\u{201C}", "\u{2018}", "-", "/"]
@@ -65,13 +69,6 @@ public struct TypingAids: Equatable, Sendable {
             before.removeLast()
         }
         var text = typed
-        var isCapital = false
-        if autoCapital, typed.count == 1, let letter = typed.first, letter.isLetter, letter.isLowercase,
-            startsSentence(before: before)
-        {
-            text = typed.uppercased()
-            isCapital = true
-        }
         if smartQuotes, typed == "\"" || typed == "'" {
             text = quote(typed == "\"", opens: opensQuote(after: before.last))
         }
@@ -82,17 +79,26 @@ public struct TypingAids: Equatable, Sendable {
             text += " "
             addsSpace = true
         }
-        return Plan(deleteBefore: deleteBefore, text: text, addsSpace: addsSpace, isCapital: isCapital)
+        return Plan(deleteBefore: deleteBefore, text: text, addsSpace: addsSpace)
     }
 
     /// True when the next letter starts a sentence: in an empty field, after a
-    /// line break, and after an end mark and a space.
+    /// line break (with optional indentation), and after a sentence terminator
+    /// (with optional closing quotes or brackets) and horizontal whitespace.
     public func startsSentence(before: String) -> Bool {
         if before.isEmpty || before.last?.isNewline == true { return true }
-        guard before.last == " " else { return false }
-        let trimmed = before.trimmingCharacters(in: .whitespaces)
-        guard let mark = trimmed.last else { return true }
-        return mark == "." || mark == "?" || mark == "!"
+        guard let last = before.last, last.isWhitespace && !last.isNewline else { return false }
+        var trimmed = before[...]
+        while let ch = trimmed.last, ch.isWhitespace && !ch.isNewline {
+            trimmed = trimmed.dropLast()
+        }
+        guard let afterSpace = trimmed.last else { return true }
+        if afterSpace.isNewline { return true }
+        while let ch = trimmed.last, Self.trailingClosers.contains(ch) {
+            trimmed = trimmed.dropLast()
+        }
+        guard let mark = trimmed.last else { return false }
+        return Self.sentenceEnders.contains(mark)
     }
 
     private func opensQuote(after previous: Character?) -> Bool {

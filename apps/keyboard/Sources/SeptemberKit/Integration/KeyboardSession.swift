@@ -419,6 +419,7 @@ public final class KeyboardSession: ObservableObject {
     /// field that empties was sent, and the text above it changed, so the
     /// session reads the screen again.
     public func focusChanged(to field: FocusedField?) {
+        guard !isWriteInFront else { return }
         controller.focusChanged(to: field)
         let isEmpty = field?.text?.isEmpty ?? true
         if isEmpty, !fieldWasEmpty { readScreenSoon() }

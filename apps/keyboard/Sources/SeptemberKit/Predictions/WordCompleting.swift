@@ -137,14 +137,21 @@ public struct CandidateRequest: Equatable, Sendable {
     public var text: String
     public var caret: NSRange
 
-    public init(context: PredictionContext) {
+    public init(context: PredictionContext, autoCapital: Bool = true) {
         let whole = context.text as NSString
         let caret = NSRange(location: context.caret, length: 0)
         let paragraph = whole.paragraphRange(for: caret)
         var line = whole.substring(with: paragraph)
         while line.hasSuffix("\n") || line.hasSuffix("\r") { line.removeLast() }
-        text = line
-        self.caret = NSRange(location: context.caret - paragraph.location, length: 0)
+        if autoCapital {
+            text = line
+            self.caret = NSRange(location: context.caret - paragraph.location, length: 0)
+        } else {
+            // A leading zero-width space stops NSSpellChecker from capitalizing
+            // the first word, matching the Apple Accessibility Keyboard.
+            text = "\u{200B}" + line
+            self.caret = NSRange(location: context.caret - paragraph.location + 1, length: 0)
+        }
     }
 }
 
@@ -162,16 +169,20 @@ public final class CandidateCompleter: WordCompleting {
     private let checker = NSSpellChecker.shared
     private let tag = NSSpellChecker.uniqueSpellDocumentTag()
     private let language: () -> String?
+    private let autoCapital: () -> Bool
 
     /// - Parameter language: the language of the input source, or `nil` to
     ///   let macOS find the language.
-    public init(language: @escaping () -> String? = { nil }) {
+    /// - Parameter autoCapital: when false, suppresses automatic capitalization
+    ///   of the first word in `NSSpellChecker`.
+    public init(language: @escaping () -> String? = { nil }, autoCapital: @escaping () -> Bool = { true }) {
         self.language = language
+        self.autoCapital = autoCapital
     }
 
     public func completions(for context: PredictionContext) async -> [WordCompletion] {
         guard !context.partialWord.isEmpty || context.isBetweenWords else { return [] }
-        let request = CandidateRequest(context: context)
+        let request = CandidateRequest(context: context, autoCapital: autoCapital())
         if let language = language() {
             checker.automaticallyIdentifiesLanguages = false
             checker.setLanguage(language)

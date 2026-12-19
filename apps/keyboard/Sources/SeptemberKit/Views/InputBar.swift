@@ -85,7 +85,8 @@ public struct InputBar: View {
             HStack(spacing: Metrics.Input.caretGap) {
                 Line(text)
                     .truncationMode(.head)
-                Caret()
+                Caret(resetKey: text)
+                    .fixedSize()
                 Spacer(minLength: 0)
             }
         case .mirrored(let text, let caret, let selectionLength):
@@ -97,7 +98,9 @@ public struct InputBar: View {
                     .truncationMode(.head)
                     .layoutPriority(1)
                 if parts.selected.isEmpty {
-                    Caret()
+                    Caret(resetKey: "\(caret):\(text.utf16.count):\(parts.before.suffix(1))")
+                        .fixedSize()
+                        .layoutPriority(2)
                 } else {
                     Line(parts.selected)
                         .background(Color(Tokens.selection))
@@ -144,19 +147,28 @@ private struct Line: View {
 }
 
 /// A blinking caret, held still when the user has asked for reduced motion.
+/// Resets to solid visible whenever `resetKey` changes so typing and caret
+/// moves keep the caret visible.
 private struct Caret: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var visible = true
+    let resetKey: String
 
     var body: some View {
         Rectangle()
             .fill(Color(Tokens.keyText))
             .frame(width: Metrics.Input.caret.width, height: Metrics.Input.caret.height)
             .opacity(visible ? 1 : 0)
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: Metrics.Input.caretBlink).repeatForever()) { visible = false }
-            }
+            .onAppear { startBlink() }
+            .onChange(of: resetKey) { startBlink() }
             .accessibilityHidden(true)
+    }
+
+    private func startBlink() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { visible = true }
+        guard !reduceMotion else { return }
+        withAnimation(.easeInOut(duration: Metrics.Input.caretBlink).repeatForever()) { visible = false }
     }
 }

@@ -43,6 +43,8 @@ public final class KeyboardController: ObservableObject {
     @Published public var mode: KeyboardMode = .type {
         didSet {
             accentChoices = []
+            autoSpacePending = false
+            if mode == .talk { modifiers.clearAutoShift() } else { syncAutoShiftFromMirror(force: true) }
             syncSystemModifiers()
         }
     }
@@ -98,17 +100,34 @@ public final class KeyboardController: ObservableObject {
 
     /// The typing aids of the Apple Accessibility Keyboard. They act in Type
     /// mode, and never in a password field or private text.
-    public var typingAids = TypingAids()
+    public var typingAids = TypingAids() {
+        didSet {
+            guard typingAids.autoCapital != oldValue.autoCapital else { return }
+            syncAutoShiftFromMirror(force: true)
+        }
+    }
+    /// Roles where auto-capitalization stays off.
+    private static let nonAutoCapitalRoles: Set<String> = ["AXSearchField", "AXComboBox"]
     /// True when the last character in the field is a space that the
     /// keyboard added, after a mark or a picked word.
     private var autoSpacePending = false
     /// `autoSpacePending` at the start of the current press.
     private var autoSpaceBefore = false
+    /// The last `input` snapshot used to evaluate auto-Shift, so a stale read
+    /// does not re-latch Shift after the user cancels it.
+    private var lastAutoShiftMirror: InputMirror?
+    /// Optimistic text before the caret after our own keystrokes while
+    /// mirroring, cleared once the mirror catches up or external input arrives.
+    private var optimisticBefore: String?
+    /// True right after Delete, so deleting back to a sentence boundary leaves
+    /// Shift off until the user types or moves focus.
+    private var suppressNextAutoShift = false
 
     /// The session typed a picked word and its space. Punctuation next
     /// replaces that space.
     public func wordInserted() {
         autoSpacePending = true
+        optimisticBefore = nil
     }
 
     /// The text before the caret, or `nil` when the aids must not act.
@@ -116,11 +135,59 @@ public final class KeyboardController: ObservableObject {
         guard mode == .type else { return nil }
         switch input {
         case .mirrored(let text, let caret, let selectionLength):
-            return InputMirror.split(text, caret: caret, selectionLength: selectionLength).before
+            return optimisticBefore ?? InputMirror.split(text, caret: caret, selectionLength: selectionLength).before
         case .local(let text):
             return text
         case .secure:
             return nil
+        }
+    }
+
+    /// The mirrored text before the caret when auto-Shift is allowed for the
+    /// focused field, or `nil` otherwise.
+    private var autoShiftBefore: String? {
+        guard mode == .type, typingAids.autoCapital, !isFieldPrivate else { return nil }
+        if let role = focusedField?.role, Self.nonAutoCapitalRoles.contains(role) { return nil }
+        if focusedField?.subrole == "AXSearchField" { return nil }
+        guard case .mirrored(let text, let caret, let selectionLength) = input else { return nil }
+        return InputMirror.split(text, caret: caret, selectionLength: selectionLength).before
+    }
+
+    private func syncAutoShiftFromMirror(force: Bool = false) {
+        guard let before = autoShiftBefore else {
+            lastAutoShiftMirror = nil
+            optimisticBefore = nil
+            modifiers.clearAutoShift()
+            return
+        }
+        if !force, input == lastAutoShiftMirror { return }
+        lastAutoShiftMirror = input
+        if let expected = optimisticBefore {
+            if before == expected {
+                optimisticBefore = nil
+            } else if expected.hasPrefix(before), expected.count > before.count {
+                // Ignore lagging intermediate snapshots behind our last key.
+                return
+            } else {
+                optimisticBefore = nil
+            }
+        }
+        if typingAids.startsSentence(before: before) {
+            if !suppressNextAutoShift { modifiers.latchAutoShift() }
+        } else {
+            suppressNextAutoShift = false
+            modifiers.clearAutoShift()
+        }
+    }
+
+    private func updateAutoShiftAfterTyping(deleting: Int, inserting: String, modifiers: inout ModifierState) {
+        guard !isRepeating, let mirrored = autoShiftBefore else { return }
+        let base = optimisticBefore ?? mirrored
+        let next = String(base.dropLast(max(0, deleting))) + inserting
+        optimisticBefore = next
+        suppressNextAutoShift = false
+        if typingAids.startsSentence(before: next) {
+            modifiers.latchAutoShift()
         }
     }
 
@@ -182,8 +249,26 @@ public final class KeyboardController: ObservableObject {
             type(character, secondary: key.secondaryLabel, modifiers: &modifiers)
         case .virtual(let virtual):
             if virtual == .return, modifiers.flags.isEmpty { onSubmit?() }
+            let chord = modifiers.chord
             post(virtual, modifiers: modifiers.flags)
             modifiers.consume()
+            if chord.isEmpty, mode == .type {
+                switch virtual {
+                case .return:
+                    updateAutoShiftAfterTyping(deleting: 0, inserting: "\n", modifiers: &modifiers)
+                case .space:
+                    updateAutoShiftAfterTyping(deleting: 0, inserting: " ", modifiers: &modifiers)
+                case .delete:
+                    if let mirrored = autoShiftBefore {
+                        let base = optimisticBefore ?? mirrored
+                        optimisticBefore = String(base.dropLast())
+                    }
+                    suppressNextAutoShift = true
+                    modifiers.clearAutoShift()
+                default:
+                    optimisticBefore = nil
+                }
+            }
         case .function(let number):
             guard let virtual = VirtualKey.function(number) else { return sink.beep() }
             post(virtual, modifiers: modifiers.flags)
@@ -271,6 +356,8 @@ public final class KeyboardController: ObservableObject {
     /// outside the keyboard. It uses up the latched modifiers, as Sticky Keys
     /// of macOS does.
     public func otherInputPressed() {
+        autoSpacePending = false
+        optimisticBefore = nil
         guard !modifiers.latched.isEmpty else { return }
         modifiers.consume()
     }
@@ -279,6 +366,7 @@ public final class KeyboardController: ObservableObject {
     /// show these modifiers, and the next key carries them.
     public func macModifiersChanged(_ mac: Modifiers) {
         guard mac != modifiers.mac else { return }
+        if !mac.isDisjoint(with: [.shift, .capsLock]) { modifiers.clearAutoShift() }
         modifiers.mac = mac
     }
 
@@ -319,19 +407,33 @@ public final class KeyboardController: ObservableObject {
         accentChoices = []
         focusedField = nil
         isFieldPrivate = false
+        autoSpacePending = false
+        lastAutoShiftMirror = nil
+        optimisticBefore = nil
+        suppressNextAutoShift = false
+        modifiers.clearAutoShift()
         echo = ""
     }
 
     /// Called when focus lands on a different element. Private text stays in
     /// the field it went into, so the bar can show the new field.
     public func focusMoved() {
-        guard isFieldPrivate else { return }
         isFieldPrivate = false
+        autoSpacePending = false
+        lastAutoShiftMirror = nil
+        optimisticBefore = nil
+        suppressNextAutoShift = false
+        modifiers.clearAutoShift()
         echo = ""
     }
 
     private func hideField() {
         isFieldPrivate = true
+        autoSpacePending = false
+        lastAutoShiftMirror = nil
+        optimisticBefore = nil
+        suppressNextAutoShift = false
+        modifiers.clearAutoShift()
         focusedField = focusedField?.withoutText
         echo = ""
     }
@@ -346,6 +448,8 @@ public final class KeyboardController: ObservableObject {
         // Whatever we typed belongs to the field we were on; a password must
         // never linger in our buffer.
         if field?.display != nil { echo = "" } else { refreshInput() }
+        if input == .secure || field == nil { autoSpacePending = false }
+        syncAutoShiftFromMirror()
     }
 
     /// True while the field itself is showing us its text — our echo would only
@@ -384,16 +488,12 @@ public final class KeyboardController: ObservableObject {
             let plan = typingAids.plan(typing: text, before: before, autoSpaceBefore: autoSpaceBefore)
             deleteBackward(plan.deleteBefore)
             for character in plan.text {
-                // A capital of the aid goes out as text, with no Shift event.
-                if plan.isCapital, character.isUppercase {
-                    sink.type(String(character))
-                } else {
-                    send(text: String(character))
-                }
+                send(text: String(character))
             }
             append(plan.text)
             autoSpacePending = plan.addsSpace
             modifiers.consume()
+            updateAutoShiftAfterTyping(deleting: plan.deleteBefore, inserting: plan.text, modifiers: &modifiers)
             return
         } else {
             // A chord (⌘C): send the base key with every active modifier, the

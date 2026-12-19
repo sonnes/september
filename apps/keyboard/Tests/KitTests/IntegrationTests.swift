@@ -1017,6 +1017,15 @@ private func sessionTests() async {
         expectEqual(parts.session.spokenWord, nil)
     }
 
+    await asyncTest("a focus update from another app is ignored while Write is in front") {
+        let parts = try makeSession()
+        parts.write.caret = EditorCaret(text: "Draft", caret: 5, length: 0, documentIsEmpty: false)
+        parts.session.writeKeyChanged(true, panel: .paper, front: nil)
+        await parts.session.settle()
+        parts.session.focusChanged(to: nil)
+        expectEqual(parts.controller.input, .mirrored(text: "Draft", caret: 5, selectionLength: 0))
+    }
+
     await asyncTest("Speak in the Write window reads the document without its marks") {
         let parts = try makeSession(voiceHolds: true)
         parts.write.speech = EditorSpeech(selection: "", markdown: "# Plan\n\nSee **the roses**.")

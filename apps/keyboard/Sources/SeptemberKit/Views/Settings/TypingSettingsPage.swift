@@ -48,7 +48,7 @@ public struct TypingSettingsPage: View {
                 Toggle("Smart quotes", isOn: $settings.smartQuotes)
             } footer: {
                 Text(
-                    "A letter in an empty field or after the end of a sentence becomes a capital. Shift stays off. A space follows a period, a comma, and other marks, and goes away if the next key is a mark. Quotes curl to open and close. A password field gets none of these."
+                    "Shift turns on for the next key in an empty field or after the end of a sentence. Tap Shift to turn it off. A space follows a period, a comma, and other marks, and goes away if the next key is a mark. Quotes curl to open and close. A password field gets none of these."
                 )
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)

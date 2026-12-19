@@ -132,6 +132,9 @@ enum InputMethod {
 final class InputClients {
     static let shared = InputClients()
     private(set) var active: IMKClient?
+    private var activeController: ObjectIdentifier?
+    /// Runs whenever the active client activates or deactivates.
+    var onChange: (() -> Void)?
 
     /// The client of the app with `bundleID`, or `nil` when the input method
     /// is not active in it.
@@ -145,11 +148,19 @@ final class InputClients {
         client(forBundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
     }
 
-    func activate(_ client: IMKClient) { active = client }
+    func activate(_ client: IMKClient, controller: ObjectIdentifier) {
+        active = client
+        activeController = controller
+        onChange?()
+    }
 
-    /// macOS can send a new proxy for the same client, so the app decides.
-    func deactivate(_ client: IMKClient) {
-        if active?.bundleIdentifier == client.bundleIdentifier { active = nil }
+    /// Match the controller that activated the client so a late deactivate from
+    /// an earlier field in the same app does not clear the newly focused one.
+    func deactivate(controller: ObjectIdentifier) {
+        guard activeController == controller else { return }
+        active = nil
+        activeController = nil
+        onChange?()
     }
 }
 
@@ -199,11 +210,12 @@ final class IMKClient: InputClient {
 final class InputController: IMKInputController {
     override func activateServer(_ sender: Any!) {
         guard let client = sender as? (any IMKTextInput & NSObjectProtocol) else { return }
-        MainActor.assumeIsolated { InputClients.shared.activate(IMKClient(client)) }
+        let id = ObjectIdentifier(self)
+        MainActor.assumeIsolated { InputClients.shared.activate(IMKClient(client), controller: id) }
     }
 
     override func deactivateServer(_ sender: Any!) {
-        guard let client = sender as? (any IMKTextInput & NSObjectProtocol) else { return }
-        MainActor.assumeIsolated { InputClients.shared.deactivate(IMKClient(client)) }
+        let id = ObjectIdentifier(self)
+        MainActor.assumeIsolated { InputClients.shared.deactivate(controller: id) }
     }
 }

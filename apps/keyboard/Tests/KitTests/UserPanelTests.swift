@@ -378,11 +378,12 @@ private func privateTextControllerTests() {
         expectEqual(controller.input, .local(text: ""))
     }
 
-    test("a focus move with no private text changes nothing") {
+    test("a focus move with no private text clears the local echo") {
         let (controller, _, _) = try privateController()
         controller.perform(.text("abc"))
         controller.focusMoved()
-        expectEqual(controller.input, .local(text: "abc"))
+        expect(!controller.isFieldPrivate)
+        expectEqual(controller.input, .local(text: ""))
     }
 
     test("private text with no keychain item beeps, types nothing, and keeps the modifier") {

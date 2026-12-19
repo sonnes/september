@@ -41,7 +41,7 @@ public struct FieldSnapshot: Equatable, Sendable {
     public func focusedField(appName: String?, role: String, subrole: String?) -> FocusedField {
         FocusedField(
             appName: appName, role: role, subrole: subrole, isEditable: true, isSecure: false, text: text,
-            selection: NSRange(location: selection.location - start, length: selection.length))
+            selection: NSRange(location: max(0, selection.location - start), length: max(0, selection.length)))
     }
 }
 
@@ -51,6 +51,10 @@ public enum FieldSnapshotReader {
     /// The characters on each side of the caret when the client gives no
     /// length.
     public static let window = 100
+    /// Fields longer than this are read as a window around the caret so
+    /// keystrokes and polls do not copy whole documents over IPC.
+    public static let windowThreshold = 400
+    public static let windowRadius = 200
     /// A length that no real field has. System Settings and some web views
     /// give `Int32.max` with no text.
     static let noLength = Int(Int32.max)
@@ -60,17 +64,28 @@ public enum FieldSnapshotReader {
     public static func read(_ client: InputClient) -> FieldSnapshot? {
         let selection = client.selectedRange
         let length = client.length
-        guard selection.location != NSNotFound, length >= 0, length < noLength else { return nil }
-        let range =
-            length > 0
-            ? NSRange(location: 0, length: length)
-            : NSRange(
-                location: max(0, selection.location - window),
-                length: min(selection.location, window) + selection.length + window)
+        guard selection.location != NSNotFound, selection.length != NSNotFound,
+            selection.location >= 0, selection.length >= 0,
+            length >= 0, length < noLength
+        else { return nil }
+        let range: NSRange
+        if length > windowThreshold {
+            let clamped = NSRange(
+                location: min(selection.location, length),
+                length: min(selection.length, max(0, length - selection.location)))
+            range = FocusedField.readWindow(count: length, selection: clamped, radius: windowRadius).window
+        } else if length > 0 {
+            range = NSRange(location: 0, length: length)
+        } else {
+            let before = min(selection.location, window)
+            let selected = min(selection.length, window)
+            range = NSRange(location: selection.location - before, length: before + selected + window)
+        }
         guard let read = client.string(from: range) else {
             return length == 0 && selection.location == 0
                 ? FieldSnapshot(text: "", start: 0, selection: selection, length: 0) : nil
         }
+        guard read.range.location != NSNotFound, read.range.location <= selection.location else { return nil }
         // The password dialog of macOS gives NUL characters.
         guard !read.text.contains("\0") else { return nil }
         return FieldSnapshot(

@@ -48,7 +48,7 @@ the keyboard reads the client after its own keys, through `FocusWatcher`.
 
 `FieldSnapshotReader` reads the client with the rules of the Apple keyboard:
 
-- If the client gives a length, the reader reads the whole field.
+- If the client gives a length up to 400, the reader reads the whole field; past 400 it reads a 200-character window on each side of the caret.
 - If the client gives a length of 0, the reader reads 100 characters before
   and after the caret.
 - A client with no caret, or with the length `Int32.max`, gives no snapshot.

@@ -74,7 +74,11 @@ func typingAidsTests() {
     }
 
     test("a sentence starts in an empty field, after a line break, and after an end mark and a space") {
-        for before in ["", "Hi.\n", "See you soon. ", "Really? ", "Wow! "] {
+        for before in [
+            "", "Hi.\n", "Hi.\n   ", "See you soon. ", "See you soon.\u{00A0}", "See you soon.\t",
+            "Really? ", "Wow! ", "He said \"hi.\" ", "Done (really!) ",
+            "नमस्ते। ", "こんにちは。 ", "What\u{203D} ", "すごい！ ",
+        ] {
             expect(aids.startsSentence(before: before), before.debugDescription)
         }
         for before in ["Hi", "See you soon.", "e.g, ", "Hello "] {
@@ -102,38 +106,134 @@ func typingAidsTests() {
         expectEqual(sink.typed, [",", " "])
     }
 
-    test("a letter at the start of a sentence becomes a capital, and other text stays as it is") {
-        expectEqual(aids.plan(typing: "h", before: "", autoSpaceBefore: false).text, "H")
-        expectEqual(aids.plan(typing: "o", before: "See you soon. ", autoSpaceBefore: false).text, "O")
-        expectEqual(aids.plan(typing: "o", before: "See you ", autoSpaceBefore: false).text, "o")
-        expectEqual(aids.plan(typing: "1", before: "", autoSpaceBefore: false).text, "1")
-        expectEqual(aids.plan(typing: "\u{00E9}", before: "", autoSpaceBefore: false).text, "\u{00C9}")
-    }
-
-    test("a capital at the start of a sentence goes out as the letter itself, and Shift stays off") {
+    test("auto-capitalization latches Shift at the start of a sentence and posts a real shifted key") {
         let (controller, sink) = try makeAidedController()
         controller.focusChanged(to: mirrored("See you soon. "))
-        expect(!controller.modifiers.active.contains(.shift), "no latch")
-        controller.press(key("key-o"))
-        expectEqual(sink.typed, ["O"])
-        expect(!sink.posted.contains { $0.virtualKey == 56 }, "no Shift key event")
+        expect(controller.modifiers.latched.contains(.shift), "Shift latched")
+        expect(controller.modifiers.isAutoShifted, "marked auto-shifted")
+        controller.press(key("key-a"))
+        expect(sink.posted.contains { $0.virtualKey == 56 && $0.isDown }, "Shift key down posted")
+        expect(sink.downs.contains { $0.key == 0 && $0.flags.contains(.shift) }, "shifted a key posted")
+        expect(sink.typed.isEmpty, "not sent as raw unicode")
+        expect(!controller.modifiers.active.contains(.shift), "Shift consumed after press")
+    }
+
+    test("tapping Shift cancels auto-Shift instead of locking it and stays off on the same mirror") {
+        let (controller, _) = try makeAidedController()
+        controller.focusChanged(to: mirrored(""))
+        expect(controller.modifiers.isAutoShifted)
+        controller.press(key("shift-left"))
+        expect(!controller.modifiers.active.contains(.shift), "Shift cleared")
+        expect(!controller.modifiers.locked.contains(.shift), "Shift not locked")
+        controller.focusChanged(to: mirrored(""))
+        expect(!controller.modifiers.active.contains(.shift), "same mirror does not re-latch")
+    }
+
+    test("fast typing before the mirror updates does not double-capitalize") {
+        let (controller, sink) = try makeAidedController()
+        controller.focusChanged(to: mirrored(""))
+        controller.press(key("key-a"))
+        controller.press(key("key-s"))
+        let aDown = sink.downs.first { $0.key == 0 }
+        let sDown = sink.downs.first { $0.key == 1 }
+        expectEqual(aDown?.flags.contains(.shift), true, "first letter shifted")
+        expectEqual(sDown?.flags.contains(.shift), false, "second letter stays lowercase")
+    }
+
+    test("typing a period latches Shift immediately and a lagging mirror does not re-latch after the next key") {
+        let (controller, _) = try makeAidedController()
+        controller.focusChanged(to: mirrored("Hi"))
+        expect(!controller.modifiers.active.contains(.shift))
+        controller.press(key("key-."))
+        expect(controller.modifiers.isAutoShifted, "Shift latched right after period and auto-space")
+        controller.press(key("key-a"))
+        expect(!controller.modifiers.active.contains(.shift), "Shift consumed")
+        // Lagging snapshot from before "a" landed must not re-latch Shift.
+        controller.focusChanged(to: mirrored("Hi. "))
+        expect(!controller.modifiers.active.contains(.shift), "lagging mirror ignored")
+        controller.focusChanged(to: mirrored("Hi. A"))
         expect(!controller.modifiers.active.contains(.shift))
     }
 
-    test("a mark at the start of a sentence stays the mark, not its shifted glyph") {
-        let (controller, sink) = try makeAidedController()
+    test("deleting back to a sentence start does not re-latch Shift") {
+        let (controller, _) = try makeAidedController()
         controller.focusChanged(to: mirrored(""))
-        controller.press(key("key-,"))
-        expectEqual(sink.typed.first, ",")
+        controller.press(key("key-a"))
+        controller.press(key("delete"))
+        expect(!controller.modifiers.active.contains(.shift))
+        controller.focusChanged(to: mirrored(""))
+        expect(!controller.modifiers.active.contains(.shift))
     }
 
-    test("with the capital aid off, a letter at the start of a sentence stays small") {
+    test("Caps Lock and Shift cancel cleanly without auto-Shift overriding lowercase") {
         let (controller, sink) = try makeAidedController()
-        controller.typingAids.autoCapital = false
         controller.focusChanged(to: mirrored(""))
+        controller.press(key("capslock"))
+        expect(!controller.modifiers.isAutoShifted, "Caps Lock clears auto-Shift")
+        controller.press(key("shift-left"))
+        sink.reset()
+        controller.press(key("key-a"))
+        expect(sink.downs.contains { $0.key == 0 && !$0.flags.contains(.shift) }, "lowercase a posted")
+    }
+
+    test("search fields, combo boxes, and local echo do not latch auto-Shift") {
+        let (controller, _) = try makeAidedController()
+        expect(!controller.modifiers.active.contains(.shift), "local echo")
+        for role in ["AXSearchField", "AXComboBox"] {
+            controller.focusMoved()
+            controller.focusChanged(
+                to: FocusedField(
+                    appName: "Safari", role: role, isEditable: true, isSecure: false, text: "",
+                    selection: NSRange(location: 0, length: 0)))
+            expect(!controller.modifiers.active.contains(.shift), role)
+        }
+        controller.focusMoved()
+        controller.focusChanged(to: nil)
+        expect(!controller.modifiers.active.contains(.shift), "nil focus")
+    }
+
+    test("with the capital aid off, Shift stays off and a letter at the start of a sentence stays small") {
+        let (controller, sink) = try makeAidedController()
+        controller.focusChanged(to: mirrored(""))
+        expect(controller.modifiers.isAutoShifted)
+        controller.typingAids.autoCapital = false
+        expect(!controller.modifiers.active.contains(.shift), "clearing aid drops auto-Shift")
+        sink.reset()
         controller.press(key("key-a"))
         expectEqual(sink.downs.map(\.key), [0], "the key of a")
         expect(sink.typed.isEmpty)
+    }
+
+    test("auto-space pending clears on focus move, app change, and other input") {
+        for clear in ["focus", "app", "other"] {
+            let (controller, sink) = try makeAidedController()
+            controller.focusChanged(to: mirrored("thanks "))
+            controller.wordInserted()
+            switch clear {
+            case "focus":
+                controller.focusMoved()
+                controller.focusChanged(to: mirrored("other "))
+            case "app":
+                controller.appChanged(name: "Notes")
+                controller.focusChanged(to: mirrored("other "))
+            default:
+                controller.otherInputPressed()
+            }
+            sink.reset()
+            controller.press(key("key-,"))
+            let deletes = sink.posted.filter { $0.virtualKey == VirtualKey.delete.rawValue && $0.isDown }
+            expectEqual(deletes.count, 0, clear)
+        }
+    }
+
+    test("CandidateRequest prepends a zero-width space when auto-capitalization is off") {
+        let context = PredictionContext(text: "hello", caret: 5, mode: .type, said: [])
+        let on = CandidateRequest(context: context, autoCapital: true)
+        expectEqual(on.text, "hello")
+        expectEqual(on.caret, NSRange(location: 5, length: 0))
+        let off = CandidateRequest(context: context, autoCapital: false)
+        expectEqual(off.text, "\u{200B}hello")
+        expectEqual(off.caret, NSRange(location: 6, length: 0))
     }
 
     test("a password field gets no typing aid") {
@@ -142,9 +242,10 @@ func typingAidsTests() {
             to: FocusedField(
                 appName: "Safari", role: "AXTextField", subrole: "AXSecureTextField", isEditable: true,
                 isSecure: true, text: nil, selection: NSRange(location: 0, length: 0)))
+        expect(!controller.modifiers.active.contains(.shift), "no auto-Shift")
         controller.press(key("key-a"))
         controller.press(key("key-."))
         expect(!sink.typed.contains(" "), "no space")
-        expect(!sink.typed.contains("A"), "no capital")
+        expect(!sink.downs.contains { $0.key == 0 && $0.flags.contains(.shift) }, "no capital")
     }
 }

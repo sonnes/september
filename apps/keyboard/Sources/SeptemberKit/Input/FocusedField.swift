@@ -149,8 +149,10 @@ public enum InputMirror: Equatable, Sendable {
         selectionLength: Int
     ) -> (before: String, selected: String, after: String) {
         let utf16 = text.utf16
-        let start = utf16.index(utf16.startIndex, offsetBy: min(caret, utf16.count))
-        let end = utf16.index(start, offsetBy: min(selectionLength, utf16.count - caret))
+        let clampedCaret = min(max(0, caret), utf16.count)
+        let clampedLength = min(max(0, selectionLength), utf16.count - clampedCaret)
+        let start = utf16.index(utf16.startIndex, offsetBy: clampedCaret)
+        let end = utf16.index(start, offsetBy: clampedLength)
         // Offsets can land inside a surrogate pair (a caret between the halves
         // of an emoji); String(_:) fails there, so fall back to no split.
         guard

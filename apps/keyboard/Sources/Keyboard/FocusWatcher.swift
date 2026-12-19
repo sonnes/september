@@ -29,6 +29,7 @@ final class FocusWatcher {
     private var observedElements: [AXUIElement] = []
     private var workspaceObserver: (any NSObjectProtocol)?
     private var refreshScheduled = false
+    private var needsAnotherRefresh = false
     private var pollTimer: Timer?
     private var last: FocusedField?
     private var lastElement: AXUIElement?
@@ -59,11 +60,19 @@ final class FocusWatcher {
     /// not every app announces its own text changes, and the ones that do
     /// announce them just after the key lands.
     func refreshSoon() {
-        guard !refreshScheduled else { return }
+        if refreshScheduled {
+            needsAnotherRefresh = true
+            return
+        }
         refreshScheduled = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-            self?.refreshScheduled = false
-            self?.refresh()
+            guard let self else { return }
+            self.refreshScheduled = false
+            self.refresh()
+            if self.needsAnotherRefresh {
+                self.needsAnotherRefresh = false
+                self.refreshSoon()
+            }
         }
     }
 
@@ -170,7 +179,9 @@ final class FocusWatcher {
     fileprivate func focusMoved() {
         followFocusedElement(context: Unmanaged.passUnretained(self).toOpaque())
         let element = focusedElement()
-        let isSame = element.flatMap { new in lastElement.map { CFEqual(new, $0) } } ?? false
+        let isSame =
+            (element == nil && lastElement == nil)
+            || (element.flatMap { new in lastElement.map { CFEqual(new, $0) } } ?? false)
         lastElement = element
         if !isSame { onFocusMoved?() }
         refresh()
@@ -200,30 +211,41 @@ final class FocusWatcher {
     }
 
     func readFocusedField() -> FocusedField? {
-        guard let focused = focusedElement() else { return nil }
+        guard let focused = focusedElement() else {
+            let ours = ProcessInfo.processInfo.processIdentifier
+            guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != ours,
+                let client = InputClients.shared.client(forBundleID: app.bundleIdentifier),
+                let snapshot = FieldSnapshotReader.read(client)
+            else { return nil }
+            return snapshot.focusedField(appName: app.localizedName, role: "AXTextArea", subrole: nil)
+        }
         let element = editableArea(of: focused)
 
+        let role = element.string(kAXRoleAttribute) ?? "unknown"
         let subrole = element.string(kAXSubroleAttribute)
         let isSecure = FocusedField.isSecure(subrole: subrole)
         var settable: DarwinBoolean = false
         AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable)
+        let axField = FocusedField(
+            appName: nil, role: role, subrole: subrole, isEditable: settable.boolValue, isSecure: isSecure,
+            text: nil, selection: nil)
 
-        // The input method gives the text first, as the Apple Accessibility
-        // Keyboard reads it. Accessibility is the second source.
+        // The input method gives the text first for text inputs, as the Apple
+        // Accessibility Keyboard reads it. Accessibility is the second source.
         let app = NSRunningApplication(processIdentifier: element.pid)
-        if !isSecure, let client = InputClients.shared.client(forBundleID: app?.bundleIdentifier),
+        if !isSecure, axField.isTextInput,
+            let client = InputClients.shared.client(forBundleID: app?.bundleIdentifier),
             let snapshot = FieldSnapshotReader.read(client)
         {
-            return snapshot.focusedField(
-                appName: app?.localizedName, role: element.string(kAXRoleAttribute) ?? "unknown", subrole: subrole)
+            return snapshot.focusedField(appName: app?.localizedName, role: role, subrole: subrole)
         }
 
         let selection = element.range(kAXSelectedTextRangeAttribute)
         let read = isSecure ? (text: nil, selection: selection) : readText(element, selection: selection)
 
         return FocusedField(
-            appName: NSRunningApplication(processIdentifier: element.pid)?.localizedName,
-            role: element.string(kAXRoleAttribute) ?? "unknown",
+            appName: app?.localizedName,
+            role: role,
             subrole: subrole,
             isEditable: settable.boolValue,
             isSecure: isSecure,

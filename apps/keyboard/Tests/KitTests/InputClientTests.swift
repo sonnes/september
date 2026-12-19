@@ -8,6 +8,7 @@ final class MemoryInputClient: InputClient {
     var selectedRange: NSRange
     var reportedLength: Int?
     var bundleIdentifier: String? = "com.apple.TextEdit"
+    var overrideActualRange: NSRange?
     private(set) var inserts: [(text: String, range: NSRange)] = []
 
     init(_ text: String, caret: Int? = nil) {
@@ -21,8 +22,8 @@ final class MemoryInputClient: InputClient {
         let whole = text as NSString
         let start = max(0, min(range.location, whole.length))
         let end = max(start, min(range.location + range.length, whole.length))
-        let actual = NSRange(location: start, length: end - start)
-        return (whole.substring(with: actual), actual)
+        let actual = overrideActualRange ?? NSRange(location: start, length: end - start)
+        return (whole.substring(with: NSRange(location: start, length: end - start)), actual)
     }
 
     func insert(_ inserted: String, replacing range: NSRange) {
@@ -38,6 +39,30 @@ func inputClientTests() {
         let client = MemoryInputClient("See you soon", caret: 7)
         let snapshot = try expectValue(FieldSnapshotReader.read(client))
         expectEqual(snapshot, FieldSnapshot(text: "See you soon", start: 0, selection: NSRange(location: 7, length: 0), length: 12))
+    }
+
+    test("the reader windows long fields around the caret") {
+        let long = String(repeating: "a", count: 1_000)
+        let client = MemoryInputClient(long, caret: 500)
+        let snapshot = try expectValue(FieldSnapshotReader.read(client))
+        expectEqual(snapshot.start, 300)
+        expectEqual(snapshot.text.count, 400)
+        expectEqual(snapshot.length, 1_000)
+    }
+
+    test("a client with NSNotFound selection length or invalid actualRange gives no snapshot") {
+        let badLen = MemoryInputClient("hello")
+        badLen.reportedLength = 0
+        badLen.selectedRange = NSRange(location: 2, length: NSNotFound)
+        expect(FieldSnapshotReader.read(badLen) == nil, "NSNotFound selection length")
+
+        let badActual = MemoryInputClient("hello", caret: 2)
+        badActual.overrideActualRange = NSRange(location: NSNotFound, length: 0)
+        expect(FieldSnapshotReader.read(badActual) == nil, "NSNotFound actualRange")
+
+        let shiftedActual = MemoryInputClient("hello", caret: 2)
+        shiftedActual.overrideActualRange = NSRange(location: 4, length: 1)
+        expect(FieldSnapshotReader.read(shiftedActual) == nil, "actualRange after caret")
     }
 
     test("the reader gives 100 characters around the caret when the client gives a length of 0") {

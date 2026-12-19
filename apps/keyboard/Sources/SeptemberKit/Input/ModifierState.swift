@@ -4,6 +4,9 @@
 public struct ModifierState: Sendable, Equatable {
     public private(set) var latched: Modifiers = []
     public private(set) var locked: Modifiers = []
+    /// True when `.shift` was latched by auto-capitalization rather than a tap.
+    /// Tapping Shift clears it instead of locking Shift.
+    public private(set) var isAutoShifted = false
     /// The modifiers that macOS holds: the modifier keys that the user holds
     /// on the hardware keyboard. They change only when macOS reports new
     /// flags.
@@ -34,7 +37,13 @@ public struct ModifierState: Sendable, Equatable {
                 locked.remove(.capsLock)
             } else {
                 locked.insert(.capsLock)
+                clearAutoShift()
             }
+            return
+        }
+
+        if modifier == .shift, isAutoShifted {
+            clearAutoShift()
             return
         }
 
@@ -48,9 +57,24 @@ public struct ModifierState: Sendable, Equatable {
         }
     }
 
+    /// Latches Shift for the next key when neither Shift nor Caps Lock is active.
+    public mutating func latchAutoShift() {
+        guard !locked.contains(.shift), !isCapsLockOn, !active.contains(.shift) else { return }
+        latched.insert(.shift)
+        isAutoShifted = true
+    }
+
+    /// Clears Shift only if auto-capitalization latched it.
+    public mutating func clearAutoShift() {
+        guard isAutoShifted else { return }
+        latched.remove(.shift)
+        isAutoShifted = false
+    }
+
     /// Called after a non-modifier key: latched modifiers expire, locked stay.
     public mutating func consume() {
         latched = []
+        isAutoShifted = false
     }
 
     /// Case of a typed character under the current shift / caps lock state.

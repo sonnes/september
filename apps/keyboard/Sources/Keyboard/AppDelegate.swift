@@ -57,7 +57,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         history = SentenceHistory(database: database)
         debugModel = DebugPanelModel(records: RecordBrowser(database: database))
         let predictions = PredictionEngine(
-            completer: CandidateCompleter(language: { SystemKeyboardLayout.currentLanguage() }),
+            completer: CandidateCompleter(
+                language: { SystemKeyboardLayout.currentLanguage() },
+                autoCapital: { [weak self] in self?.assembly?.session.controller.typingAids.autoCapital ?? true }),
             history: history)
         write = WriteController(host: self)
         do {
@@ -111,7 +113,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         watchFocus()
         let otherInput = OtherInputMonitor(
-            onInput: { [weak self] in self?.controller.otherInputPressed() },
+            onInput: { [weak self] in
+                self?.controller.otherInputPressed()
+                self?.focusWatcher.refreshSoon()
+            },
             onModifiers: { [weak self] in self?.controller.macModifiersChanged($0) },
             pointer: PointerRestTracker { [weak self] in self?.controller.pointerRested(at: $0) })
         otherInput.start()
@@ -214,6 +219,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         sink.afterPost = { [weak self] in
             self?.focusWatcher.refreshSoon()
+        }
+        InputClients.shared.onChange = { [weak self] in
+            self?.focusWatcher.refresh()
         }
         focusWatcher.start()
         // The input method reads and changes the field in one edit, where

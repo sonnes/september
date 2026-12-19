@@ -156,6 +156,8 @@ final class CGEventSink: KeystrokeSink {
                     let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: isDown)
                 else { continue }
                 event.keyboardSetUnicodeString(stringLength: utf16.count, unicodeString: &utf16)
+                // Clear inherited session flags so held modifiers do not alter literal text.
+                event.flags = []
                 event.setIntegerValueField(.keyboardEventKeyboardType, value: keyboardType)
                 event.post(tap: .cgSessionEventTap)
             }

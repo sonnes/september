@@ -104,6 +104,13 @@ func mirrorTests() {
         expectEqual(parts.after, "")
     }
 
+    test("split clamps an out-of-bounds caret safely") {
+        let past = InputMirror.split("hi", caret: 99, selectionLength: 3)
+        expectEqual(past.before, "hi")
+        expectEqual(past.selected, "")
+        expectEqual(past.after, "")
+    }
+
     test("a caret line keeps an emoji whole") {
         let parts = InputMirror.caretLine("x\n🙂ok", caret: 4, selectionLength: 0)
         expectEqual(parts.before, "🙂")

@@ -71,6 +71,30 @@ func modifierStateTests() {
         expect(!state.isCapsLockOn)
     }
 
+    test("auto-Shift latches Shift, clears on tap instead of locking, and does not touch manual Shift") {
+        var state = ModifierState()
+        state.latchAutoShift()
+        expect(state.latched.contains(.shift))
+        expect(state.isAutoShifted)
+        state.tap(.shift)
+        expect(!state.active.contains(.shift))
+        expect(!state.locked.contains(.shift))
+        expect(!state.isAutoShifted)
+
+        state.tap(.shift)
+        expect(state.latched.contains(.shift))
+        expect(!state.isAutoShifted)
+        state.clearAutoShift()
+        expect(state.latched.contains(.shift), "manual latch stays")
+        state.consume()
+
+        state.latchAutoShift()
+        state.tap(.capsLock)
+        expect(state.isCapsLockOn)
+        expect(!state.isAutoShifted)
+        expect(!state.latched.contains(.shift))
+    }
+
     test("shift and caps lock both uppercase, together they cancel") {
         var state = ModifierState()
         expectEqual(state.apply(to: "a"), "a")
