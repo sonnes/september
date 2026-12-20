@@ -89,11 +89,23 @@ public enum WindowPlacement {
             && abs(a.width - b.width) <= tolerance && abs(a.height - b.height) <= tolerance
     }
 
+    /// The part of the keyboard window that a placed window must not cover:
+    /// from the bottom of `window` up to the top of the input bar. The
+    /// sentence predictions above the bar do not count. `inputBar` is the
+    /// frame of the bar in the window, with the origin at the top left. An
+    /// empty bar frame, before the bar is laid out, gives the whole window.
+    public static func keyboardFrame(window: CGRect, inputBar: CGRect) -> CGRect {
+        guard !inputBar.isEmpty else { return window }
+        let below = window.height - min(max(inputBar.minY, 0), window.height)
+        return CGRect(x: window.minX, y: window.minY, width: window.width, height: below)
+    }
+
     /// The area where a window goes: the visible frame of the screen that
     /// holds most of `window`, less the part under the keyboard. `keyboard`
-    /// holds the frames of the shown keyboard windows. Those on the same
-    /// screen raise the bottom of the area to their highest top edge. `nil`
-    /// when the window is on no screen.
+    /// holds the frames of the shown keyboard windows: the keyboard window up
+    /// to its input bar (see `keyboardFrame(window:inputBar:)`) and the
+    /// shortcut panels. Those on the same screen raise the bottom of the area
+    /// to their highest top edge. `nil` when the window is on no screen.
     public static func workArea(window: CGRect, screens: [ScreenArea], keyboard: [CGRect]) -> CGRect? {
         guard let screen = screen(holding: window, in: screens) else { return nil }
         var area = screen.visibleFrame

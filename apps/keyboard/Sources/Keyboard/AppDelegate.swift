@@ -319,10 +319,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// The frames of the keyboard window and the shortcut panels that show.
-    /// The window buttons place no window under them. The Debug panel does
-    /// not count.
+    /// The window buttons place no window under them. The keyboard window
+    /// counts only up to the top of its input bar, so the sentence
+    /// predictions above the bar do not count. The bar frame is in the
+    /// points of the scaled window. The Debug panel does not count.
     private var keyboardFrames: [CGRect] {
-        ([keyboardPanel].compactMap { $0 } + Array(panels.values)).filter(\.isVisible).map(\.frame)
+        let keyboard = [keyboardPanel].compactMap { $0 }.filter(\.isVisible).map {
+            WindowPlacement.keyboardFrame(window: $0.frame, inputBar: session.inputBar.frame)
+        }
+        return keyboard + panels.values.filter(\.isVisible).map(\.frame)
     }
 
     /// The paper or the desk of Write, if one of them is in front.

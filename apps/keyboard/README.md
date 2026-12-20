@@ -241,8 +241,9 @@ of the last press, the width cycles through 1/2, 2/3, and 1/3. A window that
 the user moved or resized starts again at 1/2. Center keeps the size of the
 window and centres it. A window that keeps its own size goes to the edge of
 its side. The work area is the visible frame of the screen that holds most of
-the window, above the top of the keyboard window and the shortcut panels on
-that screen, so a placed window never goes under the keyboard. When the Write
+the window, above the top of the input bar and the shortcut panels on that
+screen, so a placed window never goes under the keyboard. The sentence
+predictions above the input bar do not count. When the Write
 paper or desk is in front, the row moves that window. With no focused
 window, the keyboard beeps. A window button works in Talk mode too, and a
 latched modifier stays for the next key. `WindowPlacement` holds the rules,

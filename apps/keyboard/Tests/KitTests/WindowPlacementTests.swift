@@ -149,6 +149,21 @@ private func workAreaTests() {
         let window = CGRect(x: 5000, y: 5000, width: 100, height: 100)
         expectEqual(WindowPlacement.workArea(window: window, screens: [main], keyboard: []), nil)
     }
+
+    test("the keyboard window counts only up to the top of its input bar") {
+        let window = CGRect(x: 300, y: 90, width: 800, height: 500)
+        let bar = CGRect(x: 120, y: 180, width: 600, height: 44)
+        let cut = WindowPlacement.keyboardFrame(window: window, inputBar: bar)
+        expectEqual(cut, CGRect(x: 300, y: 90, width: 800, height: 320))
+        let work = WindowPlacement.workArea(
+            window: CGRect(x: 100, y: 500, width: 500, height: 300), screens: [main], keyboard: [cut])
+        expectEqual(work?.minY, 410)
+    }
+
+    test("the keyboard window counts whole before its input bar has a frame") {
+        let window = CGRect(x: 300, y: 90, width: 800, height: 500)
+        expectEqual(WindowPlacement.keyboardFrame(window: window, inputBar: .zero), window)
+    }
 }
 
 /// A focused window that takes the frames it gets, or keeps a fixed size.
