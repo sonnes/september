@@ -212,6 +212,13 @@ only what needs a running app — the panel, the event sink, the menu bar.
   Command-` cycle of macOS by default.
   `WritePaperController` sets its own frames with `placing` on, so that only a
   move by the user, or by a window button, moves the page of the paper.
+- A Write paper resizes by its edges and corners through
+  `WritePaperResizeView`, the top view of the sheet. Its `hitTest` takes only
+  the rim of `WritePaper.resizeEdges`, so the header, the Find bar, and the
+  text get each other click. The window stays `.borderless`: never add
+  `.resizable` or a title bar for this. A top or bottom edge, a corner, or a
+  window button that changes the height sets `isHeightPinned`. A pinned paper
+  is the exact size of its page and does not fit its text.
 - Write has more than one paper. `write.paper` is the active paper, and
   `write.papers` holds each open paper. Code that moves or reads the Write
   window uses `write.visibleWindows`.

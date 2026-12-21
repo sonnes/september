@@ -18,6 +18,12 @@ import AppKit
 /// user can drag a paper by its header, or place it with the window
 /// buttons. Then its page moves with it, so the paper grows in its new place.
 ///
+/// The user can resize a paper by the rim along its edges and corners. A
+/// side edge changes only the width, and the paper still grows with its
+/// text. A top or bottom edge, a corner, or a window button that changes the
+/// height pins the height: the paper keeps the exact size, and the editor
+/// scrolls its text inside it.
+///
 /// The header at the top of the paper holds the tools. A paper that is not
 /// active rests: its text and header dim, and its sheet stays opaque, so
 /// papers that overlap never show through each other.
@@ -43,6 +49,13 @@ public final class WritePaperController: NSObject, NSWindowDelegate {
     /// True from a close until the paper opens again, so that the close
     /// tells Write once.
     private var closed = false
+    /// True while the user drags the resize rim. The paper then does not
+    /// grow or shrink to its text, so its top does not move.
+    private var isResizing = false
+    /// True after the user set the height of the paper. The paper then
+    /// keeps the size of its page, and does not grow with its text. A paper
+    /// that opens on a fresh page is not pinned.
+    public private(set) var isHeightPinned = false
 
     /// False when another paper is active. Then the paper rests: its text
     /// and header dim, and only Close and the pill stay in its header.
@@ -83,7 +96,15 @@ public final class WritePaperController: NSObject, NSWindowDelegate {
         sheet.addSubview(pageView)
         // The header is above the text, so it gets its own clicks.
         sheet.addSubview(header)
+        // The resize rim is above all, and takes only the edges of the paper.
+        let rim = WritePaperResizeView()
+        rim.frame = sheet.bounds
+        rim.autoresizingMask = [.width, .height]
+        sheet.addSubview(rim)
         window.contentView = sheet
+        sheet.onSizeChange = { [weak self] in self?.placePage() }
+        rim.onResize = { [weak self] frame, edges, screen in self?.resize(to: frame, edges: edges, screen: screen) }
+        rim.onResizeEnd = { [weak self] in self?.endResize() }
 
         header.onTool = { [weak self] tool in self?.press(tool) }
         header.onNextPaper = { [weak self] in self?.window.onNextPaper?(false) }
@@ -183,6 +204,7 @@ public final class WritePaperController: NSObject, NSWindowDelegate {
     public func open(on page: CGRect, margin: CGFloat, from start: CGRect?, focus: Bool = true) {
         self.page = page
         self.margin = margin
+        isHeightPinned = false
         editor.maxPageHeight = page.height
         present(from: start, focus: focus, duration: Motion.paperOpen)
     }
@@ -193,6 +215,7 @@ public final class WritePaperController: NSObject, NSWindowDelegate {
     public func deal(on page: CGRect, margin: CGFloat, floor: CGFloat) {
         self.page = page
         self.margin = margin
+        isHeightPinned = false
         editor.maxPageHeight = page.height
         present(from: WritePaper.dealStartFrame(for: paperFrame, floor: floor), focus: true, duration: Motion.paperDeal)
     }
@@ -274,7 +297,9 @@ public final class WritePaperController: NSObject, NSWindowDelegate {
         move(to: frame, duration: duration, fadeIn: true)
     }
 
-    /// Puts the editor at the width of the full page and the height of the sheet.
+    /// Puts the editor at the width of the full page and the height of the
+    /// sheet. It runs again when the page or the sheet changes size, so the
+    /// text wraps to a resized paper.
     private func placePage() {
         guard let sheet = window.contentView else { return }
         pageView.frame = NSRect(x: 0, y: 0, width: page.width, height: sheet.bounds.height)
@@ -337,26 +362,64 @@ public final class WritePaperController: NSObject, NSWindowDelegate {
 
     /// The user moved or resized the paper, by its background or with a
     /// window button. The page moves with it, so the paper grows in place.
-    private func windowMovedByUser() {
+    /// A resize to a new height, such as Left Half, pins the height of the
+    /// paper. A move never pins it.
+    private func windowMovedByUser(resized: Bool) {
         guard !placing, page != .zero else { return }
         frameMotion.stop()
         let frame = window.frame
         let screen = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? page.union(frame)
-        page = WritePaper.page(moved: frame, screen: screen, margin: margin)
+        let previous = targetFrame?.height ?? frame.height
+        if resized, abs(frame.height - previous) >= Self.sameHeight { isHeightPinned = true }
+        setPage(for: frame, screen: screen)
         targetFrame = frame
+    }
+
+    /// The page of the paper at `frame`: the exact frame when the height is
+    /// pinned, or a page that grows up to the top of the screen.
+    private func setPage(for frame: CGRect, screen: CGRect) {
+        page = isHeightPinned
+            ? WritePaper.page(resized: frame, screen: screen)
+            : WritePaper.page(moved: frame, screen: screen, margin: margin)
         editor.maxPageHeight = page.height
         placePage()
+    }
+
+    /// Two heights closer than this are the same height.
+    private static let sameHeight: CGFloat = 0.5
+
+    // MARK: - Resize
+
+    /// Resizes the paper to `frame`, from a drag of `edges` of its rim. A
+    /// top or bottom edge pins the height. A side edge changes the width,
+    /// and the paper keeps its height until the drag ends.
+    public func resize(to frame: CGRect, edges: WritePaperEdges, screen: CGRect) {
+        guard page != .zero else { return }
+        frameMotion.stop()
+        isResizing = true
+        if !edges.isDisjoint(with: [.top, .bottom]) { isHeightPinned = true }
+        targetFrame = frame
+        setFrame(frame, display: true)
+        setPage(for: frame, screen: screen)
+    }
+
+    /// The drag of the rim ended. A paper that is not pinned fits its text again.
+    public func endResize() {
+        guard isResizing else { return }
+        isResizing = false
+        fit()
+        if window.isVisible { window.invalidateShadow() }
     }
 
     // MARK: - Size
 
     private var paperFrame: CGRect {
-        WritePaper.paper(height: editor.contentHeight, on: page)
+        isHeightPinned ? page : WritePaper.paper(height: editor.contentHeight, on: page)
     }
 
     /// Grows or shrinks the open paper to its text.
     private func fit() {
-        guard window.isVisible else { return }
+        guard window.isVisible, !isResizing else { return }
         let frame = paperFrame
         guard targetFrame != frame else { return }
         if reduceMotion {
@@ -451,11 +514,11 @@ public final class WritePaperController: NSObject, NSWindowDelegate {
     }
 
     public func windowDidMove(_ notification: Notification) {
-        windowMovedByUser()
+        windowMovedByUser(resized: false)
     }
 
     public func windowDidResize(_ notification: Notification) {
-        windowMovedByUser()
+        windowMovedByUser(resized: true)
     }
 
     public func windowWillClose(_ notification: Notification) {
@@ -468,6 +531,8 @@ public final class WritePaperController: NSObject, NSWindowDelegate {
 /// header along its top.
 private final class PaperSheetView: NSView {
     private let header: NSView
+    /// The sheet changed size, such as in a resize.
+    var onSizeChange: (() -> Void)?
 
     init(header: NSView) {
         self.header = header
@@ -487,12 +552,150 @@ private final class PaperSheetView: NSView {
         super.setFrameSize(newSize)
         let height = Metrics.WriteEditor.headerHeight
         header.frame = NSRect(x: 0, y: newSize.height - height, width: newSize.width, height: height)
+        onSizeChange?()
     }
 
     /// AppKit calls this again when the appearance changes, so the colour
     /// follows light and dark.
     override func updateLayer() {
         layer?.backgroundColor = NSColor(Tokens.key).cgColor
+    }
+}
+
+/// The rim along the edges and the corners of the paper that resizes it,
+/// with the resize pointers of macOS. It covers the sheet, but it takes only
+/// the points of the rim, so the header, the Find bar, and the text get each
+/// other click.
+public final class WritePaperResizeView: NSView {
+    /// The paper resized to a frame on the screen, by a drag of the edges,
+    /// inside the visible frame of the screen.
+    var onResize: ((CGRect, WritePaperEdges, CGRect) -> Void)?
+    /// The drag ended.
+    var onResizeEnd: (() -> Void)?
+
+    private var drag: (start: NSPoint, frame: CGRect, edges: WritePaperEdges)?
+    /// True while the pointer is on the rim and shows a resize pointer.
+    private var showsResizeCursor = false
+
+    public override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setAccessibilityElement(false)
+    }
+
+    public convenience init() { self.init(frame: .zero) }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override public func hitTest(_ point: NSPoint) -> NSView? {
+        guard let superview else { return nil }
+        let local = convert(point, from: superview)
+        return WritePaper.resizeEdges(at: local, in: bounds).isEmpty ? nil : self
+    }
+
+    override public func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// A drag of the rim resizes the paper, and never moves it by its background.
+    override public var mouseDownCanMoveWindow: Bool { false }
+
+    // MARK: - Pointer
+
+    override public func resetCursorRects() {
+        let edge = Metrics.WriteEditor.resizeEdge
+        let corner = Metrics.WriteEditor.resizeCorner
+        let b = bounds
+        let side = max(0, b.height - 2 * corner)
+        let across = max(0, b.width - 2 * corner)
+        let rects: [(NSRect, WritePaperEdges)] = [
+            (NSRect(x: b.minX, y: b.minY + corner, width: edge, height: side), .left),
+            (NSRect(x: b.maxX - edge, y: b.minY + corner, width: edge, height: side), .right),
+            (NSRect(x: b.minX + corner, y: b.minY, width: across, height: edge), .bottom),
+            (NSRect(x: b.minX + corner, y: b.maxY - edge, width: across, height: edge), .top),
+        ]
+        for (rect, edges) in rects { addCursorRect(rect, cursor: Self.cursor(for: edges)) }
+        // Each corner is an L: a strip along each of its two edges.
+        let corners: [(CGFloat, CGFloat, WritePaperEdges)] = [
+            (b.minX, b.minY, [.left, .bottom]), (b.maxX - corner, b.minY, [.right, .bottom]),
+            (b.minX, b.maxY - corner, [.left, .top]), (b.maxX - corner, b.maxY - corner, [.right, .top]),
+        ]
+        for (x, y, edges) in corners {
+            let cursor = Self.cursor(for: edges)
+            let row = edges.contains(.bottom) ? y : y + corner - edge
+            let column = edges.contains(.left) ? x : x + corner - edge
+            addCursorRect(NSRect(x: x, y: row, width: corner, height: edge), cursor: cursor)
+            addCursorRect(NSRect(x: column, y: y, width: edge, height: corner), cursor: cursor)
+        }
+    }
+
+    override public func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self))
+    }
+
+    override public func mouseMoved(with event: NSEvent) {
+        guard drag == nil else { return }
+        let edges = WritePaper.resizeEdges(at: convert(event.locationInWindow, from: nil), in: bounds)
+        if !edges.isEmpty {
+            Self.cursor(for: edges).set()
+            showsResizeCursor = true
+        } else if showsResizeCursor {
+            // Off the rim, the text sets its own I-beam again.
+            NSCursor.arrow.set()
+            showsResizeCursor = false
+        }
+    }
+
+    override public func mouseExited(with event: NSEvent) {
+        guard drag == nil, showsResizeCursor else { return }
+        NSCursor.arrow.set()
+        showsResizeCursor = false
+    }
+
+    // MARK: - Drag
+
+    override public func mouseDown(with event: NSEvent) {
+        guard let window else { return }
+        let edges = WritePaper.resizeEdges(at: convert(event.locationInWindow, from: nil), in: bounds)
+        guard !edges.isEmpty else { return }
+        if window.isVisible, !window.isKeyWindow { window.makeKey() }
+        drag = (NSEvent.mouseLocation, window.frame, edges)
+    }
+
+    override public func mouseDragged(with event: NSEvent) {
+        guard let drag, let window, let screen = (window.screen ?? NSScreen.main)?.visibleFrame else { return }
+        let now = NSEvent.mouseLocation
+        let delta = CGSize(width: now.x - drag.start.x, height: now.y - drag.start.y)
+        let frame = WritePaper.resizedFrame(from: drag.frame, edges: drag.edges, delta: delta, screen: screen)
+        onResize?(frame, drag.edges, screen)
+    }
+
+    override public func mouseUp(with event: NSEvent) {
+        guard drag != nil else { return }
+        drag = nil
+        window?.invalidateCursorRects(for: self)
+        onResizeEnd?()
+    }
+
+    /// The resize pointer of macOS for `edges`.
+    private static func cursor(for edges: WritePaperEdges) -> NSCursor {
+        if #available(macOS 15.0, *) {
+            let position: NSCursor.FrameResizePosition
+            switch edges {
+            case .left: position = .left
+            case .right: position = .right
+            case .top: position = .top
+            case .bottom: position = .bottom
+            case [.left, .top]: position = .topLeft
+            case [.right, .top]: position = .topRight
+            case [.left, .bottom]: position = .bottomLeft
+            default: position = .bottomRight
+            }
+            return NSCursor.frameResize(position: position, directions: .all)
+        }
+        return edges.contains(.left) || edges.contains(.right) ? .resizeLeftRight : .resizeUpDown
     }
 }
 

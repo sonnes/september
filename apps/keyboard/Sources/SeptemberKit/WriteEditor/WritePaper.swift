@@ -76,6 +76,51 @@ public enum WritePaper {
         return CGRect(x: x, y: y, width: width, height: max(height, screen.maxY - margin - y))
     }
 
+    /// The page of a paper that the user resized to `frame`. The paper
+    /// keeps its exact size, so it does not grow with its text. A frame off
+    /// the screen comes back on it.
+    public static func page(resized frame: CGRect, screen: CGRect) -> CGRect {
+        let width = min(frame.width, screen.width)
+        let height = min(frame.height, screen.height)
+        let x = min(max(frame.minX, screen.minX), screen.maxX - width)
+        let y = min(max(frame.minY, screen.minY), screen.maxY - height)
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    // MARK: - Resize
+
+    /// The edges of the paper under `point`, or none. The rim of an edge
+    /// lies `resizeEdge` points inside `bounds`. A corner takes
+    /// `resizeCorner` points along each of its two edges, as an L.
+    public static func resizeEdges(at point: CGPoint, in bounds: CGRect) -> WritePaperEdges {
+        let edge = Metrics.WriteEditor.resizeEdge
+        let corner = Metrics.WriteEditor.resizeCorner
+        guard bounds.contains(point), !bounds.insetBy(dx: edge, dy: edge).contains(point) else { return [] }
+        let nearX = point.x < bounds.minX + edge || point.x > bounds.maxX - edge
+        let nearY = point.y < bounds.minY + edge || point.y > bounds.maxY - edge
+        var edges: WritePaperEdges = []
+        if point.x < bounds.minX + edge || (point.x < bounds.minX + corner && nearY) { edges.insert(.left) }
+        if point.x > bounds.maxX - edge || (point.x > bounds.maxX - corner && nearY) { edges.insert(.right) }
+        if point.y < bounds.minY + edge || (point.y < bounds.minY + corner && nearX) { edges.insert(.bottom) }
+        if point.y > bounds.maxY - edge || (point.y > bounds.maxY - corner && nearX) { edges.insert(.top) }
+        return edges
+    }
+
+    /// The frame of a paper after a drag of `edges` by `delta`. The edges
+    /// that do not move stay. The paper keeps `minimum`, and the moved edges
+    /// stay inside `screen`.
+    public static func resizedFrame(
+        from start: CGRect, edges: WritePaperEdges, delta: CGSize,
+        minimum: CGSize = Metrics.WriteEditor.minimumPaperSize, screen: CGRect
+    ) -> CGRect {
+        var (minX, maxX, minY, maxY) = (start.minX, start.maxX, start.minY, start.maxY)
+        if edges.contains(.left) { minX = min(max(start.minX + delta.width, screen.minX), maxX - minimum.width) }
+        if edges.contains(.right) { maxX = max(min(start.maxX + delta.width, screen.maxX), minX + minimum.width) }
+        if edges.contains(.bottom) { minY = min(max(start.minY + delta.height, screen.minY), maxY - minimum.height) }
+        if edges.contains(.top) { maxY = max(min(start.maxY + delta.height, screen.maxY), minY + minimum.height) }
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+    }
+
     /// The frame of the paper for a text of `height` points. The paper grows
     /// up from the bottom of the page and stops at the top of the page.
     public static func paper(height: CGFloat, on page: CGRect) -> CGRect {
@@ -145,4 +190,15 @@ public enum WritePaper {
         let x = max(screen.minX, min(anchor.minX, screen.maxX - size.width))
         return CGRect(x: x, y: y, width: size.width, height: size.height)
     }
+}
+
+/// The edges of a paper that a resize drag moves.
+public struct WritePaperEdges: OptionSet, Hashable, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+
+    public static let left = WritePaperEdges(rawValue: 1 << 0)
+    public static let right = WritePaperEdges(rawValue: 1 << 1)
+    public static let bottom = WritePaperEdges(rawValue: 1 << 2)
+    public static let top = WritePaperEdges(rawValue: 1 << 3)
 }

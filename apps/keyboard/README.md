@@ -335,6 +335,13 @@ edge of the screen. A closed paper frees its place. A document never opens
 on two papers: a second open brings its paper to the front. A drag in the top
 28 points of a paper moves it, also while its text is scrolled, and the
 window buttons of the Text keypad place it. A moved paper keeps its place and grows up from there.
+A drag of the 5-point rim along the edges of a paper resizes it, and each
+corner takes 14 points along its two edges. A paper is at least 320 by 140
+points. A side edge changes only the width: the text wraps again, and the
+paper still grows with its text. A top or bottom edge, a corner, or a window
+button that changes the height pins the height. The paper then keeps that
+size when you type, switch papers, or go to the desk and back, and the text
+scrolls inside it. A paper that opens on a new page is not pinned.
 Command-\` goes to the next open paper, and Shift-Command-\` to the
 previous one. Next Paper on the Write panel does the same. A click on a paper
 makes it the active paper, and the input bar shows its caret. The other

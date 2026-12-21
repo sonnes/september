@@ -80,6 +80,83 @@ func writePaperTests() {
         expect(back.maxX <= screen.maxX && back.maxY <= screen.maxY, "the page comes back on the screen: \(back)")
     }
 
+    test("a resized paper keeps its exact size and comes back on the screen") {
+        let resized = CGRect(x: 200, y: 500, width: 400, height: 180)
+        expectEqual(WritePaper.page(resized: resized, screen: screen), resized, "the height does not grow to the top")
+        let off = CGRect(x: 1700, y: 1050, width: 400, height: 180)
+        expectEqual(WritePaper.page(resized: off, screen: screen), CGRect(x: 1400, y: 920, width: 400, height: 180))
+        let huge = CGRect(x: -50, y: -50, width: 2000, height: 1500)
+        expectEqual(WritePaper.page(resized: huge, screen: screen), screen)
+    }
+
+    test("the resize rim takes the edges and the L-shaped corners of the paper, and nothing inside") {
+        let paper = CGRect(x: 0, y: 0, width: 600, height: 400)
+        let edge = Metrics.WriteEditor.resizeEdge
+        let corner = Metrics.WriteEditor.resizeCorner
+        func edges(_ x: CGFloat, _ y: CGFloat) -> WritePaperEdges {
+            WritePaper.resizeEdges(at: CGPoint(x: x, y: y), in: paper)
+        }
+        expectEqual(edges(-1, 200), [], "outside the paper")
+        expectEqual(edges(300, 401), [])
+        expectEqual(edges(300, 200), [], "inside the paper")
+        expectEqual(edges(edge + 1, 200), [], "just inside the rim")
+        expectEqual(edges(1, 200), .left)
+        expectEqual(edges(599, 200), .right)
+        expectEqual(edges(300, 1), .bottom)
+        expectEqual(edges(300, 399), .top)
+        expectEqual(edges(1, 1), [.left, .bottom])
+        expectEqual(edges(599, 399), [.right, .top])
+        expectEqual(edges(1, 399), [.left, .top])
+        expectEqual(edges(599, 1), [.right, .bottom])
+        expectEqual(edges(corner - 1, 1), [.left, .bottom], "the corner runs along the bottom rim")
+        expectEqual(edges(1, corner - 1), [.left, .bottom], "and up the left rim")
+        expectEqual(edges(599, 400 - corner + 1), [.right, .top])
+        expectEqual(edges(corner + 1, 1), .bottom, "past the corner is the edge")
+        expectEqual(edges(corner - 1, corner - 1), [], "the corner is an L, not a square")
+    }
+
+    test("the resize rim leaves the header Close button and the Find bar alone") {
+        let paper = CGRect(x: 0, y: 0, width: 600, height: 400)
+        typealias m = Metrics.WriteEditor
+        let close = CGPoint(
+            x: paper.maxX - m.headerInset - m.headerButtonSize / 2, y: paper.maxY - m.headerHeight / 2)
+        expectEqual(WritePaper.resizeEdges(at: close, in: paper), [])
+        let find = CGPoint(x: paper.maxX - m.findInset - 1, y: paper.maxY - m.findInset - 1)
+        expectEqual(WritePaper.resizeEdges(at: find, in: paper), [])
+        expect(m.resizeCorner <= m.headerInset, "the corner ends before the Close button")
+        expect(m.resizeEdge < m.findInset, "the rim ends before the Find bar")
+    }
+
+    test("a drag of an edge moves that edge and anchors the opposite edge") {
+        let start = CGRect(x: 400, y: 300, width: 500, height: 400)
+        func frame(_ edges: WritePaperEdges, _ dx: CGFloat, _ dy: CGFloat) -> CGRect {
+            WritePaper.resizedFrame(from: start, edges: edges, delta: CGSize(width: dx, height: dy), screen: screen)
+        }
+        expectEqual(frame(.right, 60, 30), CGRect(x: 400, y: 300, width: 560, height: 400))
+        expectEqual(frame(.left, -60, 30), CGRect(x: 340, y: 300, width: 560, height: 400))
+        expectEqual(frame(.top, 20, 50), CGRect(x: 400, y: 300, width: 500, height: 450))
+        expectEqual(frame(.bottom, 20, -50), CGRect(x: 400, y: 250, width: 500, height: 450))
+        expectEqual(frame([.left, .top], -10, 10), CGRect(x: 390, y: 300, width: 510, height: 410))
+        expectEqual(frame([.right, .bottom], 10, 10), CGRect(x: 400, y: 310, width: 510, height: 390))
+        expectEqual(frame([], 100, 100), start, "no edge, no change")
+    }
+
+    test("a resize keeps the smallest paper size and stays on the screen") {
+        let start = CGRect(x: 400, y: 300, width: 500, height: 400)
+        let minimum = Metrics.WriteEditor.minimumPaperSize
+        expectEqual(minimum, CGSize(width: 320, height: 140))
+        let small = WritePaper.resizedFrame(
+            from: start, edges: [.right, .top], delta: CGSize(width: -900, height: -900), screen: screen)
+        expectEqual(small, CGRect(x: 400, y: 300, width: minimum.width, height: minimum.height))
+        let left = WritePaper.resizedFrame(from: start, edges: .left, delta: CGSize(width: 900, height: 0), screen: screen)
+        expectEqual(left, CGRect(x: 900 - minimum.width, y: 300, width: minimum.width, height: 400))
+        let big = WritePaper.resizedFrame(
+            from: start, edges: [.left, .bottom], delta: CGSize(width: -900, height: -900), screen: screen)
+        expectEqual(big, CGRect(x: 0, y: 0, width: 900, height: 700), "the moved edges stop at the screen")
+        let top = WritePaper.resizedFrame(from: start, edges: .top, delta: CGSize(width: 0, height: 900), screen: screen)
+        expectEqual(top.maxY, screen.maxY)
+    }
+
     test("a dealt paper starts lower and short at the left of its frame, and stays above the floor") {
         let paper = CGRect(x: 300, y: 424, width: 461, height: 300)
         let rise = Metrics.WriteEditor.dealRise

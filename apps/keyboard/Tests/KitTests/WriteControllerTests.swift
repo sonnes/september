@@ -685,6 +685,136 @@ func writeControllerTests() {
         expect(paper.currentPaperFrame.height > before, "the paper grows up")
     }
 
+    // MARK: Resize
+
+    test("the resize rim is the top view of the sheet and takes only the edges of the paper") {
+        let (write, _, url) = try papersWrite(["Notes.md": "# Notes"], open: ["Notes"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let paper = write.paper
+        let sheet = try expectValue(paper.window.contentView)
+        let rim = try expectValue(sheet.subviews.last as? WritePaperResizeView)
+        expectEqual(rim.frame, sheet.bounds)
+        expect(rim.autoresizingMask.contains([.width, .height]))
+        let bounds = sheet.bounds
+        expect(rim.hitTest(NSPoint(x: bounds.minX + 1, y: bounds.midY)) === rim, "the left edge resizes")
+        expect(rim.hitTest(NSPoint(x: bounds.maxX - 1, y: bounds.maxY - 1)) === rim, "the top right corner resizes")
+        expect(rim.hitTest(NSPoint(x: bounds.midX, y: bounds.midY)) == nil, "the text gets its own clicks")
+        let close = paper.header.button(for: .close)
+        let onClose = sheet.convert(NSPoint(x: close.bounds.midX, y: close.bounds.midY), from: close)
+        expect(rim.hitTest(onClose) == nil, "Close gets its own click")
+        expect(rim.acceptsFirstMouse(for: nil), "a resting paper resizes on the first click")
+    }
+
+    test("a corner resize pins the height of the paper, and typing, switches, and the desk keep it") {
+        let (write, _, url) = try papersWrite(["Notes.md": "# Notes", "Plans.md": "# Plans"], open: ["Notes", "Plans"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let paper = write.paper
+        expect(!paper.isHeightPinned)
+        let start = paper.currentPaperFrame
+        let frame = WritePaper.resizedFrame(
+            from: start, edges: [.right, .top], delta: CGSize(width: 80, height: 300), screen: screen)
+        paper.resize(to: frame, edges: [.right, .top], screen: screen)
+        paper.endResize()
+        expect(paper.isHeightPinned)
+        expectEqual(paper.page, frame)
+        expectEqual(paper.currentPaperFrame, frame)
+        expectEqual(paper.editor.maxPageHeight, frame.height)
+        let sheet = try expectValue(paper.window.contentView).bounds
+        let view = paper.editor.view.frame
+        expect(abs(view.width - sheet.width) <= 1 && abs(view.height - sheet.height) <= 1, "the editor fills the sheet")
+        expectEqual(view.width, frame.width, "the text wraps to the new width")
+
+        type(paper.editor, String(repeating: "\n\nA line of text", count: 40))
+        expectEqual(paper.currentPaperFrame, frame, "a long text scrolls inside the pinned paper")
+        let all = NSRange(location: 0, length: (paper.editor.textView.string as NSString).length)
+        paper.editor.textView.insertText("# Short", replacementRange: all)
+        expectEqual(paper.currentPaperFrame, frame, "a short text does not shrink the pinned paper")
+
+        for _ in 0..<2 { write.cyclePapers() }
+        expect(write.paper === paper)
+        expectEqual(paper.currentPaperFrame, frame, "a switch keeps the size")
+        write.showDesk()
+        write.desk.onCommand?(.back)
+        expectEqual(paper.currentPaperFrame, frame, "the desk keeps the size")
+        expect(paper.isHeightPinned)
+    }
+
+    test("a bottom edge resize pins the height") {
+        let (write, _, url) = try papersWrite(["Notes.md": "# Notes"], open: ["Notes"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let paper = write.paper
+        let frame = WritePaper.resizedFrame(
+            from: paper.currentPaperFrame, edges: .bottom, delta: CGSize(width: 0, height: -60), screen: screen)
+        paper.resize(to: frame, edges: .bottom, screen: screen)
+        paper.endResize()
+        expect(paper.isHeightPinned)
+        expectEqual(paper.currentPaperFrame, frame)
+    }
+
+    test("a side edge resize changes the width, and the paper still grows with its text") {
+        let (write, _, url) = try papersWrite(["Notes.md": "# Notes"], open: ["Notes"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let paper = write.paper
+        let start = paper.currentPaperFrame
+        let frame = WritePaper.resizedFrame(from: start, edges: .left, delta: CGSize(width: 100, height: 0), screen: screen)
+        paper.resize(to: frame, edges: .left, screen: screen)
+        expect(abs(paper.window.frame.height - start.height) <= 1, "the height holds during the drag")
+        paper.endResize()
+        expect(!paper.isHeightPinned)
+        expectEqual(paper.page.minX, frame.minX)
+        expectEqual(paper.page.width, frame.width)
+        expectEqual(paper.page.maxX, start.maxX, "the right edge stays")
+        expectEqual(paper.editor.view.frame.width, frame.width, "the text wraps to the new width")
+
+        let before = paper.currentPaperFrame.height
+        type(paper.editor, "\n\nOne\n\nTwo\n\nThree")
+        expect(paper.currentPaperFrame.height > before, "the paper grows up")
+        expectEqual(paper.currentPaperFrame.minX, frame.minX)
+        expectEqual(paper.currentPaperFrame.width, frame.width)
+    }
+
+    test("a window button that changes the height pins it, and a move keeps the paper growing") {
+        let (write, _, url) = try papersWrite(["Notes.md": "# Notes"], open: ["Notes"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let paper = write.paper
+        let moved = paper.currentPaperFrame.offsetBy(dx: -100, dy: 50)
+        paper.window.setFrame(moved, display: false)
+        paper.windowDidMove(Notification(name: NSWindow.didMoveNotification, object: paper.window))
+        expect(!paper.isHeightPinned, "a move does not pin")
+
+        let half = CGRect(x: 300, y: 300, width: 600, height: 420)
+        paper.window.setFrame(half, display: false)
+        paper.windowDidResize(Notification(name: NSWindow.didResizeNotification, object: paper.window))
+        expect(paper.isHeightPinned, "Left Half pins")
+        expectEqual(paper.currentPaperFrame, half)
+        type(paper.editor, "\n\nOne")
+        expectEqual(paper.currentPaperFrame, half)
+
+        let again = half.offsetBy(dx: 100, dy: 0)
+        paper.window.setFrame(again, display: false)
+        paper.windowDidMove(Notification(name: NSWindow.didMoveNotification, object: paper.window))
+        expect(paper.isHeightPinned)
+        expectEqual(paper.currentPaperFrame, again, "a pinned paper moves with its exact size")
+    }
+
+    test("a paper that opens again on a fresh page is not pinned") {
+        let (write, _, url) = try papersWrite(["Notes.md": "# Notes"], open: ["Notes"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let paper = write.paper
+        let frame = WritePaper.resizedFrame(
+            from: paper.currentPaperFrame, edges: .top, delta: CGSize(width: 0, height: 200), screen: screen)
+        paper.resize(to: frame, edges: .top, screen: screen)
+        paper.endResize()
+        expect(paper.isHeightPinned)
+        paper.open(on: CGRect(x: 100, y: 400, width: 500, height: 650), margin: 24, from: nil)
+        expect(!paper.isHeightPinned)
+        expectEqual(paper.currentPaperFrame.minX, 100)
+        paper.resize(to: frame, edges: .top, screen: screen)
+        paper.endResize()
+        paper.deal(on: CGRect(x: 100, y: 400, width: 500, height: 650), margin: 24, floor: 300)
+        expect(!paper.isHeightPinned)
+    }
+
     test("Next Paper of the Write panel reaches the paper and goes to the next paper") {
         let (write, _, url) = try papersWrite(["Notes.md": "# Notes", "Plans.md": "# Plans"], open: ["Notes", "Plans"])
         defer { try? FileManager.default.removeItem(at: url) }

@@ -116,6 +116,13 @@ extension Metrics {
         /// The height of the band at the top of the paper that drags the
         /// paper, as a title bar does.
         public static let dragBandHeight: CGFloat = 28
+        /// The rim inside each edge of the paper that resizes it.
+        public static let resizeEdge: CGFloat = 5
+        /// A corner of the rim takes this length along each of its two
+        /// edges, as an L. It ends before the Close button of the header.
+        public static let resizeCorner: CGFloat = 14
+        /// The smallest paper that a resize makes.
+        public static let minimumPaperSize = CGSize(width: 320, height: 140)
     }
 
     /// The 4:5 image cards that Share makes of a paper, and the share panel.

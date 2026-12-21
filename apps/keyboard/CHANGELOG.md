@@ -17,6 +17,7 @@
 - Share makes 4:5 images of 1080 by 1350 pixels of the paper, one for each page, and opens a panel with WhatsApp, Telegram, and Signal when they are installed, Messages, Mail, AirDrop, Copy Image, Show in Finder, and More. Up, Down, Return, and Esc work in the panel.
 - Papers rise into place as they open, settle up when they take the focus, and drop and fade when they close. With Reduce Motion on, nothing moves.
 - A drag at the top of a paper moves it, and the window buttons of the Text keypad place the active paper. A moved paper grows in its new place.
+- A drag of the edges and the corners of a paper resizes it, with the resize pointers of macOS. A side edge changes the width, and the paper still grows with its text. A top or bottom edge, a corner, or a window button that changes the height keeps the paper at that size, and the text scrolls inside it.
 
 ### Speech
 
