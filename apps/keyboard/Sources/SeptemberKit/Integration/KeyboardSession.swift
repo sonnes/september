@@ -170,8 +170,10 @@ public final class KeyboardSession: ObservableObject {
     /// client, the word goes in with one edit, and no key goes out.
     public func pickWord(_ completion: WordCompletion) {
         predictions.wordPicked(completion)
+        // While Write is in front, the word goes into the paper of Write.
+        let target = isWriteInFront ? write as? TextInserting : inserter
         if controller.mode == .type,
-            inserter?.replace(completion.replacedText, beforeCaretWith: completion.replacementText) == true
+            target?.replace(completion.replacedText, beforeCaretWith: completion.replacementText) == true
         {
             controller.wordInserted()
             return

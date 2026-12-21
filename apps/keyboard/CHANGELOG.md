@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Write
+
+- The Write paper has a native Markdown editor in place of the web editor. The text stays plain Markdown, so every file opens and saves as it is, and the editor styles it as you type: a serif body, sans-serif headings, and the marks of headings, lists, tasks, and quotes in the left margin.
+- A click on a checkbox checks a task. Return continues a list, Tab and Shift-Tab move a list item, and `[ ] ` makes a task.
+- Command-D turns on Focus mode, which dims all but the sentence at the caret. The Write panel has Focus in place of Blocks, and To-Do types `- [ ] `.
+- Command-F finds in the document. The input bar shows the query, and a word completion goes into the Find field.
+- `[[` shows the titles of your documents. Command-click or Command-Return opens a link.
+- A paste of rich text becomes Markdown, and a paste of a web address over a selection makes a link.
+- A picked word completion replaces the typed word on the paper in one edit.
+- More than one document can be open, each on its own paper with its own undo and save. New Document, a `[[` link, and a card of the desk open a new paper in the next place of a cascade, and the open papers stay. A document that is open already brings its paper to the front.
+- Command-\` and Next Paper on the Write panel go to the next open paper, and Shift-Command-\` to the previous one. The input bar follows the active paper.
+- Each paper has its tools in a header at its top: New, Documents, Share, and Close. A pill such as `1 / 2` shows the place of the paper and goes to the next paper. A paper that is not active keeps Close and the pill, and its text dims.
+- Share makes 4:5 images of 1080 by 1350 pixels of the paper, one for each page, and opens a panel with WhatsApp, Telegram, and Signal when they are installed, Messages, Mail, AirDrop, Copy Image, Show in Finder, and More. Up, Down, Return, and Esc work in the panel.
+- Papers rise into place as they open, settle up when they take the focus, and drop and fade when they close. With Reduce Motion on, nothing moves.
+- A drag at the top of a paper moves it, and the window buttons of the Text keypad place the active paper. A moved paper grows in its new place.
+
 ### Speech
 
 - Settings, Speech chooses the sound output of the keyboard. System Default follows macOS. Another sound output moves only the keyboard's speech and voice previews, and falls back to the system default when unplugged.

@@ -1,8 +1,8 @@
 # Keyboard for macOS — agent guide
 
 Native floating keyboard. SwiftUI + AppKit, SwiftPM, no third-party
-package dependencies. The Write editor is a built web page from Piper in the
-resources of `SeptemberKit`. Read this before changing anything in `apps/keyboard/`; it augments
+package dependencies. The Write editor is a native `NSTextView` on TextKit 1
+over the plain Markdown of the document. Read this before changing anything in `apps/keyboard/`; it augments
 the root [CLAUDE.md](../../CLAUDE.md) (symlink of the root `AGENTS.md`) and
 [apps/keyboard/README.md](README.md).
 
@@ -43,13 +43,12 @@ Run them from `apps/keyboard/`, or `make mac-test` / `mac-run` / `mac-dev` /
 | `Sources/SeptemberKit/Talk` | Talk mode, the Said list, the Phrases panel |
 | `Sources/SeptemberKit/UserPanel` | My Panel, private text, the Accessibility Keyboard import |
 | `Sources/SeptemberKit/Settings` | the Settings pages and `KeyboardSettings` |
-| `Sources/SeptemberKit/Write` | the document library, `WriteModel` (the open document and its saves), `WriteController` (joins the documents, the paper, and the desk), `WriteDesk` (the cards, the Find query, and the selected card), `EditorCaret`, the bridge to the editor page (`EditorCall`, `EditorMessage`), and `MarkdownText` (the plain text of a card) |
-| `Sources/SeptemberKit/WriteEditor` | the editor page in a web view (`EditorWebPage`, `WriteWebEditor`), the Write paper with round corners (`WritePaperController`, `WritePaper`), and the desk of document cards (`WriteDeskController`, `WriteDeskLayout`, `WriteCardView`) |
+| `Sources/SeptemberKit/Write` | the document library, `WriteModel` (the open documents, each with its own editor and delayed save), `WriteController` (joins the documents, the open papers, Share, and the desk), `WriteDesk` (the cards, the Find query, and the selected card), `EditorCaret`, the Markdown of a line (`WriteLine`, `WriteInline`), the editing rules (`WriteRules`, `WriteCompletion`, `WriteFind`), `WriteLink`, and `MarkdownText` (the plain text of a card) |
+| `Sources/SeptemberKit/WriteEditor` | the native Markdown editor (`WriteEditor`, `WriteTextView`, `WriteStyler`, `WriteLayoutManager`, `WriteCaretOverlay`, `WriteFindBar`, `WriteCompletionList`, `WritePaste`), the Write paper with round corners, its header, and the cascade of open papers (`WritePaperController`, `WritePaperHeader`, `WritePaper`, `WriteMotionDriver`), the 4:5 share images and the share panel (`WriteShareImages`, `WriteSharePanel`), and the desk of document cards (`WriteDeskController`, `WriteDeskLayout`, `WriteCardView`) |
 | `Sources/SeptemberKit/Views` | keys, shortcut buttons, panels, the keyboard screen, and the views of each part |
 | `Sources/SeptemberKit/Resources/Panels` | `text`/`system`/`phrases`/`write`/`write-documents.json` |
 | `Sources/SeptemberKit/Resources/Accents` | the accents of a held letter, by language (`en.json`) |
 | `Sources/SeptemberKit/Resources/Context` | the rule of each app for the text on screen (`<bundle id>.json`) |
-| `Sources/SeptemberKit/Resources/Editor` | `editor.html`, the editor page of Piper with the editor of Hubble.md, and its licenses (`make editor`) |
 | `Sources/Keyboard` | app shell, `FloatingPanel`, `CGEventSink`, `FocusWatcher`, `OtherInputMonitor`, `SystemPasteboard`, `MenuBarReader`, `AXFrontAppReader` (the menu and the text on screen for the session), `AXTreeReader`, `AXFocus` (the focus path, the password check, `AXManualAccessibility`, and the walk of the menu bar), `AXWindowMover` (moves the focused window for the window buttons), the Settings window, snapshots |
 | `Sources/WriteLab` | Write Lab: the Write paper on its own, with a stand-in for the keyboard bar (`make lab`) |
 | `Tests/KitTests` | tests + the harness |
@@ -162,6 +161,11 @@ only what needs a running app — the panel, the event sink, the menu bar.
 - **A suggestion never comes from the Apple menu.** `AppShortcut.menu(_:)`
   leaves out the Apple menu, because one press there logs out or locks the
   Mac. Keep it out of every list of suggestions.
+- **The text of the Write paper is the Markdown.** `WriteEditor` keeps the
+  plain Markdown in its `NSTextStorage` and sets only attributes, so a file
+  saves byte for byte. Never convert the text to a rich model and back.
+  Focus mode and Find use temporary attributes of the layout manager, which
+  change neither the text nor the undo history.
 - **Keep Swift 6 concurrency clean.** UI, controller and keystroke sinks are
   `@MainActor`. A type that holds an accessibility element and crosses actors
   is `@unchecked Sendable`, with a comment that says why. Do not silence
@@ -199,6 +203,28 @@ only what needs a running app — the panel, the event sink, the menu bar.
 - `ImageRenderer` draws an AppKit view (`NSViewRepresentable`) as a yellow
   box. A view that holds one leaves it out when `isSnapshot` is true, as the
   grip does with its drag area.
+- A Write paper is the one window that moves by its background
+  (`isMovableByWindowBackground`), because it has no grip and no title bar.
+  The text view covers the whole paper, so `WriteTextView.mouseDown` drags
+  the window from the top band of the paper (`isInTopDragBand`), and
+  `WritePaperHeader.mouseDown` drags it from the empty space of the header. A paper
+  sets `.participatesInCycle`, because a borderless window is not in the
+  Command-` cycle of macOS by default.
+  `WritePaperController` sets its own frames with `placing` on, so that only a
+  move by the user, or by a window button, moves the page of the paper.
+- Write has more than one paper. `write.paper` is the active paper, and
+  `write.papers` holds each open paper. Code that moves or reads the Write
+  window uses `write.visibleWindows`.
+- A resting paper dims `editor.view` and its header, never the alpha of its
+  window, so papers that overlap stay opaque.
+- `WriteMotionDriver` starts its timer only for a paper on the screen. A
+  paper that the host did not show, as in the tests, takes its frame at once,
+  so no timer runs after a test.
+- Share never calls `NSWorkspace` or `NSPasteboard.general` from the tests:
+  give `WriteController` a `WriteShareEnvironment` with stand-ins and a
+  `shareDirectory`.
+- `WriteLab` without `--snapshot` or `--export-images` opens the lab on the
+  screen of the user.
 - A floating window moves only by its grip. The grip moves the window from its
   own mouse events, so a window that never becomes key moves too.
   `isMovableByWindowBackground` is off, so a press on a key never moves the

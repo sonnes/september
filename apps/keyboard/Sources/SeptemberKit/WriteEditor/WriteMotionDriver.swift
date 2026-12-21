@@ -8,14 +8,25 @@ import QuartzCore
 /// The paper moves its window frame and its scroll with this driver. It uses
 /// a timer of the run loop: the animator proxy of a window and the display
 /// link of a window both stop for a window with an alpha of 0, and the paper
-/// opens from an alpha of 0.
+/// opens from an alpha of 0. The timer runs only while a motion runs, so an
+/// idle paper uses no CPU.
 @MainActor
-final class WriteMotionDriver: NSObject {
+public final class WriteMotionDriver: NSObject {
     private var timer: Timer?
     private var started: CFTimeInterval = 0
     private var duration: TimeInterval = 0
     private var curve = CubicCurve.easeOut
     private var step: ((Double) -> Void)?
+
+    /// True while a motion runs.
+    var isRunning: Bool { timer != nil }
+
+    /// The progress on `curve` at `elapsed` seconds of a motion of
+    /// `duration` seconds, from 0 to 1.
+    nonisolated public static func progress(elapsed: TimeInterval, duration: TimeInterval, curve: CubicCurve) -> Double {
+        guard duration > 0 else { return 1 }
+        return curve.value(at: min(1, max(0, elapsed / duration)))
+    }
 
     func run(duration: TimeInterval, curve: CubicCurve, step: @escaping (Double) -> Void) {
         guard duration > 0 else {
@@ -42,10 +53,10 @@ final class WriteMotionDriver: NSObject {
     }
 
     private func tick() {
-        let progress = min(1, (CACurrentMediaTime() - started) / duration)
+        let elapsed = CACurrentMediaTime() - started
         let current = step
-        current?(curve.value(at: progress))
-        if progress >= 1 { stop() }
+        current?(Self.progress(elapsed: elapsed, duration: duration, curve: curve))
+        if elapsed >= duration { stop() }
     }
 }
 

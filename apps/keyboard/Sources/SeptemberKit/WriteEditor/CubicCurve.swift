@@ -15,6 +15,9 @@ public struct CubicCurve: Equatable, Sendable {
     /// The ease-out curve of Core Animation.
     public static let easeOut = CubicCurve(0, 0, 0.58, 1)
 
+    /// `cubic-bezier(0.2, 0, 0, 1)`, the snappy curve of the papers.
+    public static let snappy = CubicCurve(0.2, 0, 0, 1)
+
     /// The progress at `time`, where both run from 0 to 1.
     public func value(at time: Double) -> Double {
         let t = min(max(time, 0), 1)

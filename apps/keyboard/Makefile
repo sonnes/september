@@ -14,7 +14,7 @@ TIMESTAMP ?= --timestamp=none
 ENVRC ?= ../../.envrc
 SNAPSHOT_DIR ?= .build/snapshots
 
-.PHONY: run dev test app dmg release publish icon open stop snapshots landing-media clean lab editor
+.PHONY: run dev test app dmg release publish icon open stop snapshots landing-media clean lab
 
 # Runs unbundled as a child of this shell, so it inherits the terminal's own
 # Accessibility permission — keys type into other apps with nothing to grant.
@@ -32,12 +32,6 @@ dev:
 lab:
 	swift build --product WriteLab
 	exec .build/debug/WriteLab
-
-# Copies the editor page of Write and its licenses from a Piper checkout.
-PIPER ?= ../../../piper
-editor:
-	cp "$(PIPER)/Sources/Piper/Resources/editor.html" Sources/SeptemberKit/Resources/Editor/editor.html
-	cp "$(PIPER)/Licenses/Editor.txt" Sources/SeptemberKit/Resources/Editor/Licenses/Editor.txt
 
 # The tests are an executable, not a test target, so `swift test` finds none.
 test:

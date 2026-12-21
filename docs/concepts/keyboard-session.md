@@ -181,8 +181,24 @@ Documents keys, and the session reads the caret again. The desk reports its
 Find query in place of the paragraph.
 When the desk turns back into the paper, the app calls
 `writePanelChanged(.paper)`. A switch between the paper and the desk changes
-only the keys and the caret. The history, the echo, and the order of Mine
+only the keys and the caret.
+
+More than one paper can be open. The active paper reports its caret, and a
+paper that becomes active reports its caret at once. A move of the focus from
+one window of Write to another is no change of the key window:
+`WriteController` sends `writeKeyChanged(false)` only when no window of Write
+is key on the next turn. The history, the echo, and the order of Mine
 stay.
+
+The tools of a paper are in the header at its top, so they never take the
+focus: New, Documents, Share, and Close act on a press, and the caret stays
+on the paper. The share panel below Share is a panel that never becomes the
+key window. While it is open, Up, Down, Return, and Esc on the paper go to
+the panel, so the paper stays the key window, and the session sees no change.
+Copy Image puts PNG and file items on the clipboard with no text, so the
+`ClipboardWatcher` of the session keeps nothing. A close of a paper hands the
+focus to the next paper at once, before the closed paper fades, so the
+session reads the caret of the next paper with no wait.
 
 ### The clipboard changes
 

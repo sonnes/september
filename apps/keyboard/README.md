@@ -23,7 +23,7 @@ Sources/
     UserPanel/      My Panel, its use counts, private text, the Accessibility Keyboard import
     Settings/       the pages of the Settings window
     Write/          the documents of Write, `WriteController`, and the plain text of a card
-    WriteEditor/    the editor page of Write, the Write paper, and the desk
+    WriteEditor/    the native Markdown editor of Write, the Write paper and its header, the 4:5 share images, and the desk
     Views/          keys, shortcut buttons, panels, the keyboard screen, the views of each part
     Resources/      Panels/{text,system,rectangle,phrases,write,write-documents}.json,
                     Context/<bundle id>.json
@@ -243,8 +243,8 @@ window and centres it. A window that keeps its own size goes to the edge of
 its side. The work area is the visible frame of the screen that holds most of
 the window, above the top of the input bar and the shortcut panels on that
 screen, so a placed window never goes under the keyboard. The sentence
-predictions above the input bar do not count. When the Write
-paper or desk is in front, the row moves that window. With no focused
+predictions above the input bar do not count. When the desk or a Write
+paper is in front, the row moves that window: the paper with the focus. With no focused
 window, the keyboard beeps. A window button works in Talk mode too, and a
 latched modifier stays for the next key. `WindowPlacement` holds the rules,
 and `AXWindowMover` reads and moves the window. Each button shows an icon in
@@ -308,55 +308,156 @@ Then it removes the files. If a file does not decode, the keyboard moves it to
 At launch, the keyboard also removes `usage.json` and `learned.json`. No part
 of the keyboard reads these files.
 
-Write opens the desk of documents. It does not create a document. If the
-paper is open, Write brings the paper to the front. Return on a card opens the
-Write paper: a sheet with round corners, no window frame, and the Markdown
-editor of [Hubble.md](https://github.com/bholmesdev/hubble.md).
-The editor is the editor page of Piper, `Resources/Editor/editor.html`, in a
-web view. Its licenses are in `Resources/Editor/Licenses/Editor.txt`. The
-editor hides the Markdown marks and shows the look of the text. The paper
-comes out of the input bar and opens above the keyboard. It is as wide as the
-largest A4 page above the keyboard, and as tall as its text. The paper grows
-up by one line at a time as the user types. At the top of the page it stops,
-and the editor scrolls its text. If Reduce Motion is on, nothing animates.
-`WritePaper` holds the rule.
+Write opens the desk of documents. It does not create a document. If papers
+are open, Write brings each of them to the front, with the active paper in
+front. Return on a card opens the document on a Write paper: a sheet with round corners, no window frame, and a native
+Markdown editor in the manner of iA Writer. The paper comes out of the input
+bar and opens above the keyboard. It is as wide as the largest A4 page above
+the keyboard, and as tall as its text. The paper grows up by one line at a
+time as the user types. At the top of the page it stops, and the editor
+scrolls its text. If Reduce Motion is on, nothing animates. `WritePaper`
+holds the rule.
 
-The look of the paper is `WriteEditorStyle`: CSS from the keyboard tokens and
-`Metrics.WriteEditor`. The body is serif, the headings are sans-serif, and the
-text column is about 70 characters wide.
+The papers move on the snappy curve, `cubic-bezier(0.2, 0, 0, 1)`. The first
+paper rises out of the input bar in 0.26 seconds. A next paper rises 20
+points into its place of the cascade in 0.24 seconds. A paper that takes the
+focus settles up 10 points into place in 0.18 seconds, and its page does not
+move. A closed paper drops 14 points and fades in 0.16 seconds, and the next
+paper has the focus at once. The papers turn into the cards of the desk in
+0.28 seconds. The timer of a motion runs only while a paper on the screen
+moves, so an idle paper uses no CPU.
 
-The keyboard calls the page through `EditorCall` and reads its messages
-through `EditorMessage`. A script that the keyboard adds to the page sends
-the text, the paragraph at the caret, and the height after each edit and
-each caret move. `WriteWebEditor` keeps the last state, so the input bar
-reads it with no wait. If the rich editor cannot keep a
-part of a document, such as raw HTML, the document opens as Markdown source.
-To take a new build of the editor from Piper, run `make editor`.
+More than one paper can be open. Each open document has its own paper, with
+its own editor, undo history, and delayed save. A new paper takes the first
+free place of a cascade of 6 places: each next place is 28 points to the
+right and 24 points up from the place before it, or to the left at the right
+edge of the screen. A closed paper frees its place. A document never opens
+on two papers: a second open brings its paper to the front. A drag in the top
+28 points of a paper moves it, also while its text is scrolled, and the
+window buttons of the Text keypad place it. A moved paper keeps its place and grows up from there.
+Command-\` goes to the next open paper, and Shift-Command-\` to the
+previous one. Next Paper on the Write panel does the same. A click on a paper
+makes it the active paper, and the input bar shows its caret. The other
+papers rest: their text and header are at 76% opacity, and their sheet
+stays opaque, so papers that overlap never show through each other. Close
+closes its paper, and when that paper is active, the last other paper takes
+the focus.
 
-`WriteModel` saves the document 0.12 seconds after the last edit, so Write
-has no Save command. A document that the user opens and does not edit is not
-saved.
-Command-N starts a new document. A `[[` link opens the document with that
-title. If a save fails, the error shows at the top of the paper. While the
+The editor is `WriteEditor`: an `NSTextView` on TextKit 1, with no web view
+and no package. The text of the view is the plain Markdown of the document,
+so every `.md` file opens and saves byte for byte. There is no source mode.
+`WriteStyler` styles each paragraph as the user types: a New York serif body,
+SF Pro headings, and SF Mono for code, fences, and pipe tables. An edit
+styles only its own paragraph, and the lines below it only when a fence
+opens or closes. The marks of a line, such as `# `, `- `, `- [ ] `, and
+`> `, hang in the gutter at the left of the prose in a muted colour, so the
+prose of every block starts on one edge. The marks of bold, italic, code, and
+links stay in the text in the muted colour. `WriteLayoutManager` draws the
+code boxes, the pills of inline code, the quote bars, the rules, and the
+checkboxes. A click on a checkbox checks or unchecks its task, and Undo
+takes it back. The sizes, the colours, and the fonts are in
+`Metrics.WriteEditor`, `Tokens`, and `Typography`.
+
+The caret is a round bar in the accent colour. After a key press it glides
+to its next place. After a click, or with Reduce Motion on, it jumps. It
+stays solid for 0.5 seconds after a change, then blinks. While the paper is
+not the key window or the text does not have the focus, the caret has no
+animation.
+
+Keyboard has no Edit menu, so the editor answers its shortcuts itself:
+
+| Keys | Does |
+|---|---|
+| Command-X, C, V, A | Cut, Copy, Paste, Select All |
+| Command-Z, Shift-Command-Z | Undo, Redo |
+| Command-B, I, E, Shift-Command-X | Bold, Italic, Code, Strikethrough of the selection, or a pair at the caret |
+| Command-K | Link the selection, with a web address of the clipboard |
+| Command-Option-1 to 6 | Heading level of the line, or no heading |
+| Command-D | Focus mode: the text outside the sentence at the caret is dim |
+| Command-F | Find |
+| Command-Return, Command-click | Open the link at the caret |
+
+Return on a list item, a task, or a quote starts the next line with the same
+mark and the next number. Return on a mark with no text clears the mark.
+`[ ] ` at the start of a line becomes `- [ ] `. Tab and Shift-Tab move a list
+item in and out by two spaces, and Tab types two spaces in code.
+`WriteRules` holds the rules. Focus mode and the matches of Find are
+temporary attributes of the layout manager, so they never change the text or
+the undo history.
+
+`[[` shows a list of up to 6 document titles near the caret. Up and Down
+move the selection, Return or Tab completes the link, and Esc hides the list
+until the caret leaves the link. A click or `AXPress` on a title completes
+the link, and the text keeps the focus.
+
+Find is one row at the top right of the paper, in the paper window, so the
+paper stays the key window. It lights each match and counts them. Return
+goes to the next match, Shift-Return to the one before, and Esc or Close
+selects the match and gives the focus back to the text. While the Find field
+has the focus, the input bar shows the query.
+
+The input bar shows the line at the caret without its mark, so `# Plans`
+shows `Plans`, and Typing Aids capitalize the first word after `# ` or
+`- [ ] `. A picked word completion replaces the typed word on the paper, or in
+the Find field, in one edit, with no Delete key.
+
+`WriteModel` saves each open document 0.12 seconds after its last edit, so
+Write has no Save command. A document that the user opens and does not edit
+is not saved.
+Command-N starts a new document on a new paper. A `[[` link opens the
+document with that title on its own paper, and the paper of the link stays
+open. If a save fails, the error shows at the top of the paper. While the
 desk is open, the error shows in the notice of the desk, in place of Undo.
 If the desk cannot read the file of a card, the notice shows that error.
 
-The tools rail is a column of round buttons at the left of the paper: New,
-Documents, Share, and Close. Its bottom is on the bottom of the paper, so it
-stays in place while the paper grows. The rail is a panel that never becomes
-the key window, so the caret stays in the editor. Share saves the document
-and opens the share picker of macOS with its `.md` file. Close closes the
-paper and saves the document. The rail is hidden while the desk is open. The
-page keeps the width of the rail free on its left.
+Each paper has a header in the 48 point margin at its top
+(`WritePaperHeader`). At the right are New, Documents, Share, and Close: quiet
+symbols in the ink of the paper, each a round button of 28 points that acts
+when the button goes up and on `AXPress`. At the left, with more than one
+paper open, a pill shows the place of the paper, such as `1 / 2`. A press on
+the pill goes to the next paper. A save error shows between the pill and the
+tools. A resting paper keeps only Close and the pill. The header hides while
+Find is open, and its empty space drags the paper. Close closes the paper and
+saves the document.
 
-A paste keeps the formatting of the copied text, as in Hubble.md.
+Share saves the document and draws it as 4:5 PNG images of 1080 by 1350
+pixels (`WriteShareImages`), the shape that chat apps show in full. A card
+has the paper colour of the current appearance, the margins of the paper, and
+the styles of the editor. A long document goes on more than one card, each
+with its page number, and a page never cuts a line. The share panel
+(`WriteSharePanel`) opens below Share with a thumbnail of the first card,
+then each destination:
 
-Command-O, or the Documents key of the Write panel, turns the paper into the
-desk. The paper shrinks into its card, and the other documents rise out of
-the bar as paper cards, newest first. The first card is always New Document.
-The Find field takes the typing, and the input bar shows the query. The left
-and the right arrows move between the cards. Return opens the selected card,
-and Esc goes back to the paper. If Write opened the desk, Esc closes the desk.
+| Destination | Does |
+|---|---|
+| WhatsApp, Telegram, Signal | Shows when the app is installed. Puts the cards on the clipboard and opens their files with the app. |
+| Messages, Mail, AirDrop | Sends the files with the sharing service of macOS. |
+| Copy Image | Puts each card on the clipboard as a PNG and as its file, with no text, so the clipboard history keeps nothing. |
+| Show in Finder | Shows the files in Finder. |
+| More… | Opens the share picker of macOS, for Photos, Notes, and each Share extension. |
+
+WhatsApp and Telegram for macOS have no Share extension, so the share picker
+of macOS does not list them. The panel never takes the focus: Up and Down on
+the paper move the highlight, Return picks a row, and Esc closes the panel. A
+click or `AXPress` on a row picks it. A click on the text, Find, another
+paper, the desk, or a close of the paper closes the panel.
+`WriteShareEnvironment` holds the apps, the services, and the clipboard, so
+the tests use stand-ins. `WriteLab --export-images <folder> [--file <md>]
+[--dark]` writes the cards of a document.
+
+A paste of HTML or RTF becomes Markdown: headings, bold, italic, code,
+lists, and links. A paste of a web address over a selection links the
+selection. `WritePaste` holds the rule.
+
+Command-O, or the Documents key of the Write panel, turns the papers into the
+desk. The open documents save, each paper shrinks into its card, and the
+other documents rise out of the bar as paper cards, newest first. The first
+card is always New Document. The Find field takes the typing, and the input
+bar shows the query. The left and the right arrows move between the cards.
+Return opens the selected card on a new paper, or brings its open paper to
+the front, and the other open papers come back. Esc goes back to the papers.
+If Write opened the desk, Esc closes the desk. Move to Trash of an open
+document closes its paper.
 
 While the desk is open, the Write tab of My Panel shows the Documents keys. Rename opens
 the document with its heading selected, because the heading is the file
@@ -531,6 +632,7 @@ swift run Keyboard --snapshot out.png --typed "I would"                 # Type m
 swift run Keyboard --snapshot out.png --talk --typed "Can we"           # the Talk bar before Speak
 swift run Keyboard --snapshot out.png --talk --spoken 4                 # Speak stops on word 4, counted from 0
 swift run Keyboard --snapshot out.png --write --paper story.md         # the Write paper open above the keyboard
+swift run Keyboard --snapshot out.png --write --paper a.md --paper b.md # two Write papers in the cascade
 ```
 
 ### Media of the keyboard page

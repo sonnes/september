@@ -330,9 +330,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return keyboard + panels.values.filter(\.isVisible).map(\.frame)
     }
 
-    /// The paper or the desk of Write, if one of them is in front.
+    /// The desk or the active paper of Write, if a window of Write is in
+    /// front, so that the window buttons place the paper with the focus.
     private var frontWriteWindow: NSWindow? {
-        let windows: [NSWindow] = [write.paper.window, write.desk.window].filter(\.isVisible)
+        let windows = write.visibleWindows
         if let key = NSApp.keyWindow, windows.contains(key) { return key }
         return windows.first
     }
@@ -621,6 +622,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 extension AppDelegate: WriteHost {
     func bringToFront(_ window: NSWindow) {
         AppActivation.bringToFront(window)
+    }
+
+    func orderFront(_ window: NSWindow) {
+        window.orderFront(nil)
     }
 
     func windowClosed(_ window: NSWindow) {

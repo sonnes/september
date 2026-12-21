@@ -4,13 +4,16 @@
   "buttons": [
     { "id": "heading", "label": "Heading", "action": { "type": "text", "text": "# " } },
     { "id": "list", "label": "List", "action": { "type": "text", "text": "- " } },
-    { "id": "todo", "label": "To-Do", "action": { "type": "text", "text": "[ ] " } },
+    { "id": "todo", "label": "To-Do", "action": { "type": "text", "text": "- [ ] " } },
     { "id": "quote", "label": "Quote", "action": { "type": "text", "text": "> " } },
-    { "id": "blocks", "label": "Blocks", "action": { "type": "text", "text": "/" } },
+    { "id": "focus", "label": "Focus", "symbol": "viewfinder",
+      "action": { "type": "shortcut", "modifiers": ["command"], "key": "d" } },
     { "id": "link-document", "label": "Link to Document", "action": { "type": "text", "text": "[[" } },
     { "id": "bold", "label": "Bold", "symbol": "bold",
       "action": { "type": "shortcut", "modifiers": ["command"], "key": "b" } },
     { "id": "italic", "label": "Italic", "symbol": "italic",
-      "action": { "type": "shortcut", "modifiers": ["command"], "key": "i" } }
+      "action": { "type": "shortcut", "modifiers": ["command"], "key": "i" } },
+    { "id": "next-paper", "label": "Next Paper", "symbol": "rectangle.on.rectangle",
+      "action": { "type": "shortcut", "modifiers": ["command"], "key": "`" } }
   ]
 }

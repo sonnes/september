@@ -23,7 +23,7 @@ private func names(_ documents: [WriteDocument]) -> [String] {
 @MainActor
 private func makeModel(_ folder: URL, clock: FakeClock = FakeClock()) -> (WriteModel, FakeEditor) {
     let editor = FakeEditor()
-    return (WriteModel(library: DocumentLibrary(folder: folder), editor: editor, scheduler: clock), editor)
+    return (WriteModel(library: DocumentLibrary(folder: folder), scheduler: clock), editor)
 }
 
 @MainActor
@@ -189,7 +189,7 @@ func writeTests() {
         _ = try write("# New", to: folder, name: "New.md", modified: now)
         let (model, editor) = makeModel(folder)
 
-        model.start()
+        model.start(in: editor)
         expectEqual(model.current?.title, "New")
         expectEqual(model.documents.count, 2)
         expectEqual(editor.shown, ["# New"])
@@ -200,7 +200,7 @@ func writeTests() {
         defer { try? FileManager.default.removeItem(at: folder) }
         let (model, editor) = makeModel(folder)
 
-        model.start()
+        model.start(in: editor)
         expectEqual(model.current?.url.lastPathComponent, "Untitled.md")
         expectEqual(editor.shown, [""])
     }
@@ -209,16 +209,16 @@ func writeTests() {
         let folder = makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let (model, editor) = makeModel(folder)
-        model.start()
+        model.start(in: editor)
 
         editor.text = "# Questions for the Clinic\n\nAsk."
-        model.edited()
+        model.edited(editor)
         model.save()
         expectEqual(model.current?.title, "Questions for the Clinic")
         expectEqual(names(model.documents), ["Questions for the Clinic.md"])
 
         editor.text = "# Questions for the Clinic\n\nAsk on Friday."
-        model.edited()
+        model.edited(editor)
         model.save()
         let saved = folder.appendingPathComponent("Questions for the Clinic.md")
         expectEqual(try String(contentsOf: saved, encoding: .utf8), "# Questions for the Clinic\n\nAsk on Friday.")
@@ -229,14 +229,15 @@ func writeTests() {
         defer { try? FileManager.default.removeItem(at: folder) }
         let first = try write("# First", to: folder, name: "First.md", modified: now)
         let (model, editor) = makeModel(folder)
-        model.start()
+        model.start(in: editor)
 
         editor.text = "# First\n\nlast words"
-        model.edited()
-        model.newDocument()
+        model.edited(editor)
+        let other = FakeEditor()
+        model.newDocument(in: other)
         expectEqual(try String(contentsOf: first, encoding: .utf8), "# First\n\nlast words")
         expectEqual(model.current?.url.lastPathComponent, "Untitled.md")
-        expectEqual(editor.shown.last, "")
+        expectEqual(other.shown.last, "")
     }
 
     test("a save before start writes nothing") {
@@ -244,7 +245,7 @@ func writeTests() {
         defer { try? FileManager.default.removeItem(at: folder) }
         let (model, editor) = makeModel(folder)
         editor.text = "# Lost"
-        model.edited()
+        model.edited(editor)
         model.save()
         expectEqual(try DocumentLibrary(folder: folder).documents().count, 0)
     }
@@ -253,12 +254,12 @@ func writeTests() {
         let folder = makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let (model, editor) = makeModel(folder)
-        model.start()
+        model.start(in: editor)
         try FileManager.default.removeItem(at: folder)
         try Data().write(to: folder)
 
         editor.text = "# Gone"
-        model.edited()
+        model.edited(editor)
         model.save()
         expect(model.failure != nil, "the failure is kept")
 
@@ -275,13 +276,13 @@ func writeTests() {
         let locked = try write("# Locked", to: folder, name: "Locked.md", modified: now - 60)
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: locked.path) }
-        let (model, _) = makeModel(folder)
-        model.start()
+        let (model, editor) = makeModel(folder)
+        model.start(in: editor)
         let card = try expectValue(model.documents.first { $0.url.lastPathComponent == "Locked.md" })
 
         expectEqual(model.preview(card, lines: 2), [])
         expect(model.failure != nil, "the read error is kept")
-        model.newDocument()
+        model.newDocument(in: FakeEditor())
         expectEqual(model.failure, nil)
     }
 
@@ -291,50 +292,173 @@ func writeTests() {
         let notes = try write("# Notes", to: folder, name: "Notes.md", modified: now)
         let clock = FakeClock()
         let (model, editor) = makeModel(folder, clock: clock)
-        model.start()
+        model.start(in: editor)
 
         editor.text = "# Notes\n\nBuy milk."
-        model.edited()
+        model.edited(editor)
         clock.advance(to: WriteModel.saveDelay / 2)
         expectEqual(try String(contentsOf: notes, encoding: .utf8), "# Notes")
         clock.advance(to: WriteModel.saveDelay)
         expectEqual(try String(contentsOf: notes, encoding: .utf8), "# Notes\n\nBuy milk.")
     }
 
-    test("a switch to another document saves the edit of the old document once") {
+    test("another document in the same editor saves the edit of the old document once") {
         let folder = makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let plans = try write("# Plans", to: folder, name: "Plans.md", modified: now - 100)
         let notes = try write("# Notes", to: folder, name: "Notes.md", modified: now)
         let clock = FakeClock()
         let (model, editor) = makeModel(folder, clock: clock)
-        model.start()
+        model.start(in: editor)
 
         editor.text = "# Notes\n\nBuy milk."
-        model.edited()
-        model.select(plans)
+        model.edited(editor)
+        model.open(plans, in: editor)
         clock.advance(to: WriteModel.saveDelay * 2)
         expectEqual(editor.reads, 1)
         expectEqual(try String(contentsOf: notes, encoding: .utf8), "# Notes\n\nBuy milk.")
         expectEqual(try String(contentsOf: plans, encoding: .utf8), "# Plans")
+        expectEqual(model.openDocuments.map(\.title), ["Plans"])
     }
 
-    test("select opens a document once, and a wiki link opens it by title") {
+    test("open shows a document once, and a wiki link finds it by title in any case") {
         let folder = makeFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let plans = try write("# Plans", to: folder, name: "Plans.md", modified: now - 100)
         _ = try write("# Notes", to: folder, name: "Notes.md", modified: now)
         let (model, editor) = makeModel(folder)
-        model.start()
+        model.start(in: editor)
 
-        model.select(plans)
-        model.select(plans)
+        model.open(plans, in: editor)
+        model.open(plans, in: editor)
         expectEqual(model.current?.title, "Plans")
         expectEqual(editor.shown, ["# Notes", "# Plans"])
 
-        model.openLink(title: "Notes")
+        expectEqual(model.document(titled: "notes")?.title, "Notes")
+        expectEqual(model.document(titled: "Missing"), nil)
+    }
+
+    // MARK: WriteModel with more than one open document
+
+    test("each open document has its own editor, and the active one is current") {
+        let folder = makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let plans = try write("# Plans", to: folder, name: "Plans.md", modified: now - 100)
+        let notes = try write("# Notes", to: folder, name: "Notes.md", modified: now)
+        let (model, first) = makeModel(folder)
+        let second = FakeEditor()
+        model.list()
+
+        model.open(notes, in: first)
+        model.open(plans, in: second)
+        expectEqual(model.openDocuments.map(\.title), ["Notes", "Plans"])
+        expectEqual(model.current?.title, "Plans", "the last open document is active")
+        expectEqual(model.url(of: first), notes)
+        expect(model.editor(of: plans) === second, "the editor of Plans")
+
+        model.activate(first)
         expectEqual(model.current?.title, "Notes")
-        model.openLink(title: "Missing")
+    }
+
+    test("two open documents save on their own delays with no cross-talk") {
+        let folder = makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let plans = try write("# Plans", to: folder, name: "Plans.md", modified: now - 100)
+        let notes = try write("# Notes", to: folder, name: "Notes.md", modified: now)
+        let clock = FakeClock()
+        let (model, first) = makeModel(folder, clock: clock)
+        let second = FakeEditor()
+        model.list()
+        model.open(notes, in: first)
+        model.open(plans, in: second)
+
+        first.text = "# Notes\n\nBuy milk."
+        model.edited(first)
+        clock.advance(to: WriteModel.saveDelay / 2)
+        second.text = "# Plans\n\nGo to the park."
+        model.edited(second)
+        clock.advance(to: WriteModel.saveDelay)
+        expectEqual(try String(contentsOf: notes, encoding: .utf8), "# Notes\n\nBuy milk.")
+        expectEqual(try String(contentsOf: plans, encoding: .utf8), "# Plans", "Plans waits for its own delay")
+        clock.advance(to: WriteModel.saveDelay * 2)
+        expectEqual(try String(contentsOf: plans, encoding: .utf8), "# Plans\n\nGo to the park.")
+    }
+
+    test("a heading renames one open document and leaves the edit of the other alone") {
+        let folder = makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let plans = try write("# Plans", to: folder, name: "Plans.md", modified: now)
+        let clock = FakeClock()
+        let (model, first) = makeModel(folder, clock: clock)
+        let second = FakeEditor()
+        model.list()
+        model.newDocument(in: first)
+        model.open(plans, in: second)
+        model.activate(first)
+
+        second.text = "# Plans\n\nUnsaved."
+        model.edited(second)
+        first.text = "# Morning"
+        model.edited(first)
+        clock.advance(to: WriteModel.saveDelay * 0.99)
+        expectEqual(model.current?.url.lastPathComponent, "Untitled.md")
+        model.save(first)
+        expectEqual(model.current?.url.lastPathComponent, "Morning.md")
+        expectEqual(model.url(of: first)?.lastPathComponent, "Morning.md")
+        expectEqual(model.url(of: second), plans)
+        expectEqual(try String(contentsOf: plans, encoding: .utf8), "# Plans", "Plans keeps its pending edit")
+
+        model.save()
+        expectEqual(try String(contentsOf: plans, encoding: .utf8), "# Plans\n\nUnsaved.")
+        expectEqual(names(model.documents).sorted(), ["Morning.md", "Plans.md"])
+    }
+
+    test("close saves its document and makes the last other document current") {
+        let folder = makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let plans = try write("# Plans", to: folder, name: "Plans.md", modified: now - 100)
+        let notes = try write("# Notes", to: folder, name: "Notes.md", modified: now)
+        let (model, first) = makeModel(folder)
+        let second = FakeEditor()
+        model.list()
+        model.open(notes, in: first)
+        model.open(plans, in: second)
+
+        second.text = "# Plans\n\nLast words."
+        model.edited(second)
+        model.close(second)
+        expectEqual(try String(contentsOf: plans, encoding: .utf8), "# Plans\n\nLast words.")
+        expectEqual(model.openDocuments.map(\.title), ["Notes"])
         expectEqual(model.current?.title, "Notes")
+        model.close(first)
+        expectEqual(model.current, nil)
+    }
+
+    test("Move to Trash saves the other documents and closes the document that goes") {
+        let folder = makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let trash = folder.appendingPathComponent(".Trash", isDirectory: true)
+        let plans = try write("# Plans", to: folder, name: "Plans.md", modified: now - 100)
+        let notes = try write("# Notes", to: folder, name: "Notes.md", modified: now)
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+        let clock = FakeClock()
+        let first = FakeEditor()
+        let second = FakeEditor()
+        let model = WriteModel(library: DocumentLibrary(folder: folder, trash: .folder(trash)), scheduler: clock)
+        model.list()
+        model.open(notes, in: first)
+        model.open(plans, in: second)
+
+        first.text = "# Notes\n\nKeep."
+        model.edited(first)
+        second.text = "# Plans\n\nGone."
+        model.edited(second)
+        model.moveToTrash(plans)
+        clock.advance(to: WriteModel.saveDelay * 2)
+        expectEqual(try String(contentsOf: notes, encoding: .utf8), "# Notes\n\nKeep.")
+        expectEqual(model.openDocuments.map(\.title), ["Notes"])
+        expectEqual(model.current?.title, "Notes")
+        expectEqual(model.url(of: second), nil)
+        expectEqual(names(model.documents), ["Notes.md"])
     }
 }

@@ -1,11 +1,11 @@
-/// A button of the tools rail at the left of the Write paper.
+/// A tool of the header at the top of the Write paper.
 public enum WriteTool: CaseIterable, Sendable {
     case newDocument
     case documents
     case share
     case close
 
-    /// The text under the button.
+    /// The name of the tool tip.
     public var title: String {
         switch self {
         case .newDocument: "New"
@@ -27,7 +27,7 @@ public enum WriteTool: CaseIterable, Sendable {
 
     public var symbol: String {
         switch self {
-        case .newDocument: "square.and.pencil"
+        case .newDocument: "plus"
         case .documents: "rectangle.stack"
         case .share: "square.and.arrow.up"
         case .close: "xmark"

@@ -9,7 +9,8 @@ import SwiftUI
 ///
 /// `--typed <text>` replaces the sample text of Type mode, Talk mode, or Write.
 /// `--write --paper <file.md>` also draws the Write paper with this document
-/// above the keyboard window, where the paper opens on a large screen.
+/// above the keyboard window, where the paper opens on a large screen. Each
+/// more `--paper` draws one more paper in the next place of the cascade.
 /// `--shortcuts` shows the shortcut suggestions of Messages with no text field
 /// in focus. `--command` shows them with Command latched in the field.
 /// `--mine` fills My Panel with sample buttons.
@@ -219,8 +220,10 @@ enum Snapshot {
         if arguments.contains("--talk") {
             return content.keyboard()
         }
-        if arguments.contains("--write"), let path = value(of: "--paper", in: arguments) {
-            return await paperScene(content, markdown: try String(contentsOfFile: path, encoding: .utf8))
+        let papers = values(of: "--paper", in: arguments)
+        if arguments.contains("--write"), !papers.isEmpty {
+            return await paperScene(
+                content, markdowns: try papers.map { try String(contentsOfFile: $0, encoding: .utf8) })
         }
         return composite(content)
     }
@@ -267,12 +270,14 @@ enum Snapshot {
                 width: all.width + padding * 2, height: all.height + padding * 2, alignment: .topLeading))
     }
 
-    /// The keyboard window with the Write paper open above it, as
-    /// `WritePaperController` places and draws it. The screen is a large one,
-    /// with room for the paper above the keyboard. The keyboard floats above
-    /// the paper, so it is drawn last. The tools rail stands at the left
-    /// of the paper.
-    private static func paperScene(_ content: WindowContent, markdown: String) async -> AnyView {
+    /// The keyboard window with the Write papers open above it, as
+    /// `WritePaperController` places and draws them. Each next paper takes
+    /// the next place of the cascade, in front of the papers before it. The
+    /// screen is a large one, with room for the papers above the keyboard.
+    /// The keyboard floats above the papers, so it is drawn last. The front
+    /// paper is active, with each tool in its header. The papers behind it
+    /// rest, with Close and the pill of their place.
+    private static func paperScene(_ content: WindowContent, markdowns: [String]) async -> AnyView {
         let keyboard = content.keyboard()
         let keyboardSize = WindowContent.measure(keyboard)
         let keys = CGRect(origin: .zero, size: WindowContent.measure(content.keysCard()))
@@ -280,20 +285,24 @@ enum Snapshot {
         let screen = CGRect(x: window.minX, y: window.minY, width: window.width, height: window.height + 1_000)
         // The input bar is as wide as the keys and sits over them.
         let bar = CGRect(x: keys.minX, y: window.maxY, width: keys.width, height: 0)
-        let tools = WriteToolsView(onTool: { _ in })
-        let toolsSize = WindowContent.measure(AnyView(tools))
-        let page = WritePaper.page(
-            bar: bar, floor: window.maxY, screen: screen, margin: 24,
-            leading: toolsSize.width + Metrics.WriteEditor.railGap)
-        let sheet = NSImage(size: NSSize(width: page.width, height: 0))
-        if let rep = await WritePaperController.renderSheet(markdown, width: page.width) {
-            sheet.size = rep.size
-            sheet.addRepresentation(rep)
+        let base = WritePaper.page(bar: bar, floor: window.maxY, screen: screen, margin: 24)
+        var pages: [CGRect] = []
+        var sheets: [(image: NSImage, frame: CGRect)] = []
+        for (index, markdown) in markdowns.enumerated() {
+            let page = WritePaper.nextPage(base: base, screen: screen, margin: 24, open: pages)
+            pages.append(page)
+            let sheet = NSImage(size: NSSize(width: page.width, height: 0))
+            if let rep = WritePaperController.renderSheet(
+                markdown, width: page.width, place: (index + 1, markdowns.count),
+                isActive: index == markdowns.count - 1)
+            {
+                sheet.size = rep.size
+                sheet.addRepresentation(rep)
+            }
+            sheets.append((sheet, WritePaper.paper(height: sheet.size.height, on: page)))
         }
-        let paper = WritePaper.paper(height: sheet.size.height, on: page)
-        let rail = WritePaper.rail(paper: paper, size: toolsSize, gap: Metrics.WriteEditor.railGap)
 
-        let all = window.union(paper).union(rail)
+        let all = sheets.map(\.frame).reduce(window) { $0.union($1) }
         // Room for the shadow of the paper.
         let padding = Metrics.Desk.spacing * 2
         func place(_ frame: CGRect) -> CGSize {
@@ -302,16 +311,22 @@ enum Snapshot {
         let corners = RoundedRectangle(cornerRadius: Metrics.WriteEditor.paperCornerRadius, style: .continuous)
         return AnyView(
             ZStack(alignment: .topLeading) {
-                Image(nsImage: sheet)
-                    .clipShape(corners)
-                    .shadow(
-                        color: Color(Tokens.writeCardShadow), radius: Metrics.Desk.spacing,
-                        y: Metrics.Desk.actionGap)
-                    .offset(place(paper))
-                tools.offset(place(rail))
+                ForEach(sheets.indices, id: \.self) { index in
+                    Image(nsImage: sheets[index].image)
+                        .clipShape(corners)
+                        .shadow(
+                            color: Color(Tokens.writeCardShadow), radius: Metrics.Desk.spacing,
+                            y: Metrics.Desk.actionGap)
+                        .offset(place(sheets[index].frame))
+                }
                 keyboard.offset(place(window))
             }
             .frame(width: all.width + padding * 2, height: all.height + padding * 2, alignment: .topLeading))
+    }
+
+    /// Each value after a flag that can repeat, such as each `--paper <file>`.
+    private static func values(of flag: String, in arguments: [String]) -> [String] {
+        arguments.indices.dropLast().filter { arguments[$0] == flag }.map { arguments[$0 + 1] }
     }
 
     /// The value after a flag, such as the text of `--typed <text>`.

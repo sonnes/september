@@ -401,8 +401,14 @@ private final class FakeFrontAppReader: FrontAppReading {
 }
 
 @MainActor
-private final class FakeWrite: WriteReading {
+private final class FakeWrite: WriteReading, TextInserting {
     var caret = EditorCaret(text: "", caret: 0, length: 0)
+    private(set) var replaced: [(typed: String, text: String)] = []
+
+    func replace(_ typed: String, beforeCaretWith text: String) -> Bool {
+        replaced.append((typed, text))
+        return true
+    }
 }
 
 @MainActor
@@ -646,6 +652,20 @@ private func sessionTests() async {
         parts.session.pickWord(parts.session.predictions.words[0])
         expectEqual(client.text, "something else")
         expectEqual(parts.sink.typed, ["p "])
+    }
+
+    await asyncTest("while Write is in front, a picked word goes into Write in one edit and sends no key") {
+        let parts = try makeSession()
+        let client = MemoryInputClient("other app")
+        parts.session.inserter = InputClientInserter(client: { client })
+        parts.write.caret = EditorCaret(text: "I would like a cu", caret: 17, length: 0)
+        parts.session.writeKeyChanged(true, panel: .paper, front: nil)
+        await parts.session.settle()
+        parts.session.pickWord(parts.session.predictions.words[0])
+        expectEqual(parts.write.replaced.map(\.typed), ["cu"])
+        expectEqual(client.text, "other app", "the app behind gets nothing")
+        expect(parts.sink.posted.isEmpty, "no key")
+        expect(parts.sink.typed.isEmpty, "no typed text")
     }
 
     await asyncTest("a comma after a picked word replaces the space of the word") {

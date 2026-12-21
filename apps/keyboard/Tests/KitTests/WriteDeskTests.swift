@@ -37,7 +37,7 @@ private struct DeskFolders {
 @MainActor
 private func deskModel(_ folders: DeskFolders) -> (WriteModel, FakeEditor) {
     let editor = FakeEditor()
-    return (WriteModel(library: folders.library, editor: editor), editor)
+    return (WriteModel(library: folders.library), editor)
 }
 
 private func doc(_ title: String, _ minutes: Double = 0) -> WriteDocument {
@@ -107,9 +107,9 @@ func writeDeskTests() {
         defer { folders.remove() }
         try folders.add("Plans.md", "# Plans", modified: now)
         let (model, editor) = deskModel(folders)
-        model.start()
+        model.start(in: editor)
         editor.text = "# Plans\n\nlast words"
-        model.edited()
+        model.edited(editor)
 
         let copy = model.duplicate(model.documents[0].url)
         expectEqual(copy?.title, "Plans 2")
@@ -124,7 +124,7 @@ func writeDeskTests() {
         try folders.add("Old.md", "# Old", modified: now - 100)
         try folders.add("New.md", "# New", modified: now)
         let (model, editor) = deskModel(folders)
-        model.start()
+        model.start(in: editor)
 
         model.moveToTrash(model.documents[0].url)
         expectEqual(model.documents.map(\.title), ["Old"])
@@ -135,7 +135,7 @@ func writeDeskTests() {
         expectEqual(back?.title, "New")
         expectEqual(model.trashed, nil)
         expectEqual(model.documents.map(\.title), ["New", "Old"])
-        model.select(try expectValue(back).url)
+        model.open(try expectValue(back).url, in: editor)
         expectEqual(editor.shown.last, "# New")
     }
 
@@ -144,8 +144,8 @@ func writeDeskTests() {
         defer { folders.remove() }
         try folders.add("Old.md", "# Old", modified: now - 100)
         try folders.add("New.md", "# New", modified: now)
-        let (model, _) = deskModel(folders)
-        model.start()
+        let (model, editor) = deskModel(folders)
+        model.start(in: editor)
 
         model.moveToTrash(model.documents[1].url)
         expectEqual(model.current?.title, "New")
@@ -158,10 +158,10 @@ func writeDeskTests() {
         try folders.add("Old.md", "# Old", modified: now - 100)
         try folders.add("New.md", "# New", modified: now)
         let (model, editor) = deskModel(folders)
-        model.start()
+        model.start(in: editor)
         model.moveToTrash(model.documents[0].url)
 
-        model.select(model.documents[0].url)
+        model.open(model.documents[0].url, in: editor)
         expectEqual(model.current?.title, "Old")
         expectEqual(editor.shown.last, "# Old")
     }

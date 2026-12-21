@@ -12,7 +12,6 @@ let package = Package(
             name: "SeptemberKit",
             resources: [
                 .copy("Resources/Panels"), .copy("Resources/Accents"), .copy("Resources/Context"),
-                .copy("Resources/Editor"),
             ]
         ),
         .executableTarget(

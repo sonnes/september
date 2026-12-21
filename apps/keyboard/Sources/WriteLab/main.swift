@@ -12,6 +12,9 @@ import SwiftUI
 //   WriteLab --folder <path>    the folder of documents
 //   WriteLab --snapshot <png> [--dark] [--file <md>]
 //                               renders the paper to a PNG and quits
+//   WriteLab --export-images <folder> [--dark] [--file <md>]
+//                               writes the 4:5 share cards of the document
+//                               as PNG files, prints their paths, and quits
 //
 // The lab keeps its documents in "~/Library/Application Support/September/
 // Write Lab", never in the folder of the keyboard.
@@ -26,12 +29,26 @@ func argument(after flag: String) -> String? {
 let app = NSApplication.shared
 
 if let output = argument(after: "--snapshot") {
-    Task { @MainActor in
+    let ok = MainActor.assumeIsolated {
         let markdown = argument(after: "--file").flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? LabSample.text
-        let ok = await LabSnapshot.render(markdown, to: URL(fileURLWithPath: output), dark: arguments.contains("--dark"))
-        exit(ok ? 0 : 1)
+        return LabSnapshot.render(markdown, to: URL(fileURLWithPath: output), dark: arguments.contains("--dark"))
     }
-    app.run()
+    exit(ok ? 0 : 1)
+}
+
+if let folder = argument(after: "--export-images") {
+    let ok = MainActor.assumeIsolated {
+        let file = argument(after: "--file")
+        let markdown = file.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? LabSample.text
+        let title = file.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent } ?? "Write Lab"
+        let appearance = NSAppearance(named: arguments.contains("--dark") ? .darkAqua : .aqua)
+        guard let cards = try? WriteShareImages.export(
+            markdown, title: title, to: URL(fileURLWithPath: folder, isDirectory: true), appearance: appearance)
+        else { return false }
+        for card in cards { print(card.url.path) }
+        return true
+    }
+    exit(ok ? 0 : 1)
 }
 
 let delegate = MainActor.assumeIsolated { LabDelegate() }
@@ -74,7 +91,7 @@ final class LabDelegate: NSObject, NSApplicationDelegate {
             Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    print("paper", self.paper.window.frame, "alpha", self.paper.window.alphaValue, "content", self.paper.editor.contentHeight, "visible", self.paper.window.isVisible, "sheet", self.paper.window.contentView?.frame ?? .zero, "page", self.paper.editor.page.view.frame)
+                    print("paper", self.paper.window.frame, "alpha", self.paper.window.alphaValue, "content", self.paper.editor.contentHeight, "visible", self.paper.window.isVisible, "sheet", self.paper.window.contentView?.frame ?? .zero, "page", self.paper.editor.view.frame)
                     fflush(stdout)
                     self.frames += 1
                     LabSnapshot.capture(self.paper.window, to: URL(fileURLWithPath: "/tmp/writelab-\(self.frames).png"))
@@ -131,7 +148,7 @@ final class LabDelegate: NSObject, NSApplicationDelegate {
 
     private func runDemo() {
         newDocument()
-        let demo = LabDemo(view: paper.editor.page.view)
+        let demo = LabDemo(view: paper.editor.textView)
         self.demo = demo
         demo.start()
     }
@@ -162,6 +179,10 @@ extension LabDelegate: WriteHost {
     func bringToFront(_ window: NSWindow) {
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
+    }
+
+    func orderFront(_ window: NSWindow) {
+        window.orderFront(nil)
     }
 
     func windowClosed(_ window: NSWindow) {}
@@ -230,7 +251,7 @@ struct LabBar: View {
 
 // MARK: - Demo
 
-/// Types a short document into the editor page, one character at a time,
+/// Types a short document into the editor, one character at a time,
 /// through the same calls that key events make. It shows the paper feed with
 /// no key events, so it never types into another app.
 @MainActor
@@ -286,9 +307,9 @@ enum LabSnapshot {
     }
 
     /// Renders the paper with `markdown` at the width of an A4 page.
-    static func render(_ markdown: String, to url: URL, dark: Bool) async -> Bool {
+    static func render(_ markdown: String, to url: URL, dark: Bool) -> Bool {
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        guard let rep = await WritePaperController.renderSheet(markdown, width: 595, appearance: appearance),
+        guard let rep = WritePaperController.renderSheet(markdown, width: 595, appearance: appearance),
             let data = rep.representation(using: .png, properties: [:])
         else { return false }
         return (try? data.write(to: url)) != nil
@@ -301,7 +322,7 @@ enum LabSample {
     static let text = """
         # Write Lab
 
-        The Hubble.md editor of the **Write** paper. Type Markdown marks and they turn into the *look*: `# ` for a heading, `- ` for a list, `[ ] ` for a to-do item, and `**bold**` for ~~plain~~ bold text. Links go to [the web](https://september.app) and to [[Welcome]].
+        The native editor of the **Write** paper keeps your Markdown as plain text and styles it as you type, in the manner of iA Writer. The marks hang in the margin, so `# ` for a heading, `- ` for a list, and `[ ] ` for a to-do item leave the words on one *edge*. Bold is `**bold**`, ~~plain~~ is struck, and links go to [the web](https://september.app) and to [[Welcome]]. Command-D dims all but the sentence at the caret.
 
         ## Today
 

@@ -17,15 +17,18 @@ func writeControllerTests() {
         }
         return url
     }
-    func type(_ view: WriteWebEditor, _ text: String) {
-        (view.page as? FakeEditorPage)?.type(text)
+    /// Types at the end of the document.
+    func type(_ editor: WriteEditor, _ text: String) {
+        let end = (editor.textView.string as NSString).length
+        editor.textView.setSelectedRange(NSRange(location: end, length: 0))
+        editor.textView.insertText(text, replacementRange: NSRange(location: end, length: 0))
     }
 
     test("Write shows the newest document on the paper, and saves the edits") {
         let url = try folder(["New.md": "# New", "Old.md": "# Old"])
         defer { try? FileManager.default.removeItem(at: url) }
         let host = RecordingWriteHost()
-        let write = WriteController(host: host, library: DocumentLibrary(folder: url), page: FakeEditorPage())
+        let write = WriteController(host: host, library: DocumentLibrary(folder: url))
 
         write.start()
         expectEqual(write.paper.editor.text, "# New")
@@ -40,7 +43,7 @@ func writeControllerTests() {
         let url = try folder(["New.md": "# New"])
         defer { try? FileManager.default.removeItem(at: url) }
         let clock = FakeClock()
-        let write = WriteController(host: RecordingWriteHost(), library: DocumentLibrary(folder: url), scheduler: clock, page: FakeEditorPage())
+        let write = WriteController(host: RecordingWriteHost(), library: DocumentLibrary(folder: url), scheduler: clock)
         write.start()
 
         type(write.paper.editor, " Plans")
@@ -55,7 +58,7 @@ func writeControllerTests() {
         let url = try folder(["draft.md": "# Garden\n\nTulips."])
         defer { try? FileManager.default.removeItem(at: url) }
         let clock = FakeClock()
-        let write = WriteController(host: RecordingWriteHost(), library: DocumentLibrary(folder: url), scheduler: clock, page: FakeEditorPage())
+        let write = WriteController(host: RecordingWriteHost(), library: DocumentLibrary(folder: url), scheduler: clock)
 
         write.start()
         clock.advance(to: WriteModel.saveDelay * 2)
@@ -69,7 +72,7 @@ func writeControllerTests() {
         var opened: [URL] = []
         let host = RecordingWriteHost()
         let write = WriteController(
-            host: host, library: DocumentLibrary(folder: url), openURL: { opened.append($0) }, page: FakeEditorPage())
+            host: host, library: DocumentLibrary(folder: url), openURL: { opened.append($0) })
         write.start()
 
         write.paper.editor.onOpenLink?(.wiki(target: "Old"))
@@ -86,7 +89,7 @@ func writeControllerTests() {
         let url = try folder(["New.md": "# New"])
         defer { try? FileManager.default.removeItem(at: url) }
         let host = RecordingWriteHost()
-        let write = WriteController(host: host, library: DocumentLibrary(folder: url), page: FakeEditorPage())
+        let write = WriteController(host: host, library: DocumentLibrary(folder: url))
         write.start()
 
         write.newDocument()
@@ -99,7 +102,7 @@ func writeControllerTests() {
         let url = try folder([:])
         defer { try? FileManager.default.removeItem(at: url) }
         let host = RecordingWriteHost()
-        let write = WriteController(host: host, library: DocumentLibrary(folder: url), page: FakeEditorPage())
+        let write = WriteController(host: host, library: DocumentLibrary(folder: url))
         write.start()
 
         type(write.paper.editor, "Hi")
@@ -117,7 +120,7 @@ func writeControllerTests() {
         try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
         let host = RecordingWriteHost()
         let write = WriteController(
-            host: host, library: DocumentLibrary(folder: url, trash: .folder(trash)), reveal: revealed ?? { _ in }, page: FakeEditorPage())
+            host: host, library: DocumentLibrary(folder: url, trash: .folder(trash)), reveal: revealed ?? { _ in })
         write.start()
         return (write, host, url)
     }
@@ -139,7 +142,7 @@ func writeControllerTests() {
         let url = try folder([:])
         defer { try? FileManager.default.removeItem(at: url) }
         let host = RecordingWriteHost()
-        let write = WriteController(host: host, library: DocumentLibrary(folder: url), page: FakeEditorPage())
+        let write = WriteController(host: host, library: DocumentLibrary(folder: url))
 
         write.show(from: nil, floor: 0, screen: CGRect(x: 0, y: 0, width: 1200, height: 800), margin: 24)
         expectEqual(write.panel, .desk)
@@ -153,7 +156,7 @@ func writeControllerTests() {
         let url = try folder([:])
         defer { try? FileManager.default.removeItem(at: url) }
         let host = RecordingWriteHost()
-        let write = WriteController(host: host, library: DocumentLibrary(folder: url), page: FakeEditorPage())
+        let write = WriteController(host: host, library: DocumentLibrary(folder: url))
 
         write.show(from: nil, floor: 0, screen: CGRect(x: 0, y: 0, width: 1200, height: 800), margin: 24)
         write.desk.onCommand?(.back)
@@ -165,7 +168,7 @@ func writeControllerTests() {
     test("Write selects the newest card on the desk") {
         let url = try folder(["New.md": "# New", "Old.md": "# Old"])
         defer { try? FileManager.default.removeItem(at: url) }
-        let write = WriteController(host: RecordingWriteHost(), library: DocumentLibrary(folder: url), page: FakeEditorPage())
+        let write = WriteController(host: RecordingWriteHost(), library: DocumentLibrary(folder: url))
 
         write.show(from: nil, floor: 0, screen: CGRect(x: 0, y: 0, width: 1200, height: 800), margin: 24)
         expectEqual(write.desk.desk.selected, .document(write.model.documents[0]))
@@ -253,7 +256,7 @@ func writeControllerTests() {
         write.desk.move(by: 1)
         write.desk.onCommand?(.rename)
         expectEqual(write.model.current?.title, "Old")
-        expectEqual((write.paper.editor.page as? FakeEditorPage)?.calls.last, .selectTitle)
+        expectEqual(write.paper.editor.textView.selectedRange(), NSRange(location: 2, length: 3), "the heading is selected")
     }
 
     test("Duplicate puts the copy first on the desk and selects it") {
@@ -309,14 +312,14 @@ func writeControllerTests() {
         expectEqual(write.desk.failure, write.model.failure)
     }
 
-    // The editing shortcuts, such as Bold and Undo, go to the editor in the
-    // web page. The paper window answers the shortcuts of the documents.
+    // The editing shortcuts, such as Bold and Undo, go to the text view of
+    // the paper. The paper window answers the shortcuts of the documents.
     test("New and Open of the System keypad reach the paper") {
         let (write, _, url) = try deskWrite(["New.md": "# New"])
         defer { try? FileManager.default.removeItem(at: url) }
         for button in try PanelStore.bundled().system.buttons where ["new", "open"].contains(button.id) {
             guard case .shortcut = button.action else { continue }
-            write.paper.window.makeFirstResponder(write.paper.editor.page.view)
+            write.paper.window.makeFirstResponder(write.paper.editor.textView)
             let event = try keyEvent(of: button.action)
             expect(write.paper.window.performKeyEquivalent(with: event), "\(button.id)")
         }
@@ -355,63 +358,540 @@ func writeControllerTests() {
         expectEqual(write.model.documents.map(\.title).sorted(), ["New Plans", "Untitled"])
     }
 
-    test("the tools rail has New, Documents, Share, and Close, each with a spoken label") {
+    test("the paper header has New, Documents, Share, and Close, each a spoken button") {
         expectEqual(WriteTool.allCases, [.newDocument, .documents, .share, .close])
-        for tool in WriteTool.allCases { expect(!tool.label.isEmpty, "\(tool) has a label") }
+        let (write, _, url) = try deskWrite(["New.md": "# New"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        for tool in WriteTool.allCases {
+            let button = write.paper.header.button(for: tool)
+            expect(!tool.label.isEmpty, "\(tool) has a label")
+            expectEqual(button.accessibilityLabel(), tool.label)
+            expectEqual(button.accessibilityRole(), .button)
+            expect(button.toolTip?.isEmpty == false, "\(tool) has a tool tip")
+        }
     }
 
-    test("New on the tools rail saves the open document and starts an empty one") {
+    test("AXPress on New in the paper header starts a new document") {
+        let (write, _, url) = try deskWrite(["New.md": "# New"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        expect(write.paper.header.button(for: .newDocument).accessibilityPerformPress())
+        expectEqual(write.model.current?.url.lastPathComponent, "Untitled.md")
+    }
+
+    test("New in the paper header saves the open document and starts an empty one") {
         let (write, _, url) = try deskWrite(["New.md": "# New"])
         defer { try? FileManager.default.removeItem(at: url) }
         type(write.paper.editor, " Plans")
-        write.paper.tools.press(.newDocument)
+        write.paper.press(.newDocument)
         expectEqual(write.model.current?.url.lastPathComponent, "Untitled.md")
         expectEqual(write.model.documents.map(\.title).sorted(), ["New Plans", "Untitled"])
     }
 
-    test("Documents on the tools rail opens the desk") {
+    test("Documents in the paper header opens the desk") {
         let (write, host, url) = try deskWrite(["New.md": "# New"])
         defer { try? FileManager.default.removeItem(at: url) }
-        write.paper.tools.press(.documents)
+        write.paper.press(.documents)
         expectEqual(write.panel, .desk)
         expectEqual(host.panels, [.desk])
     }
 
-    test("Share on the tools rail saves the document, then shares its file") {
-        let url = try folder(["New.md": "# New"])
+    test("the editor is as tall as the paper, and lays out up to the full page") {
+        let (write, _, url) = try deskWrite(["New.md": "# New"])
         defer { try? FileManager.default.removeItem(at: url) }
-        var shared: [URL] = []
-        let write = WriteController(
-            host: RecordingWriteHost(), library: DocumentLibrary(folder: url), share: { shared.append($0) }, page: FakeEditorPage())
-        write.start()
-        type(write.paper.editor, " Plans")
+        write.paper.show(from: nil, floor: 0, screen: CGRect(x: 0, y: 0, width: 1400, height: 1000), margin: 24)
+        let sheet = write.paper.window.contentView!.bounds
+        let editor = write.paper.editor
+        expectEqual(editor.view.frame.height, sheet.height)
+        expectEqual(editor.scrollView.frame.height, sheet.height, "the scroll view shows only the paper")
+        expect(editor.maxPageHeight > sheet.height, "the layout bound is the full page: \(editor.maxPageHeight)")
+        write.paper.close()
+    }
 
-        write.paper.tools.press(.share)
+    test("a picked word replaces the typed word on the paper, and not on the desk") {
+        let (write, _, url) = try deskWrite(["New.md": "# New"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        type(write.paper.editor, " gar")
+        expect(write.replace("gar", beforeCaretWith: "garden "))
+        expectEqual(write.paper.editor.text, "# New garden ")
+        write.showDesk()
+        expect(!write.replace("den ", beforeCaretWith: "x"), "the desk takes no word")
+    }
+
+    test("the Write panel has To-Do as a task and Focus as Command-D") {
+        let write = try PanelStore.bundled().write
+        let todo = write.buttons.first { $0.id == "todo" }
+        expectEqual(todo?.action, .text("- [ ] "))
+        let focus = write.buttons.first { $0.id == "focus" }
+        expectEqual(focus?.action, .shortcut(Shortcut(modifiers: .command, key: .character("d"))))
+        expect(!write.buttons.contains { $0.id == "blocks" })
+    }
+
+    test("Close in the paper header closes the paper and saves the document") {
+        let (write, host, url) = try deskWrite(["New.md": "# New"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let paper = write.paper
+        type(paper.editor, " Plans")
+        paper.press(.close)
+        expectEqual(host.closed, [paper.window])
         let file = url.appendingPathComponent("New Plans.md")
-        expectEqual(shared, [file])
         expectEqual(try String(contentsOf: file, encoding: .utf8), "# New Plans")
     }
 
-    test("Close on the tools rail closes the paper and saves the document") {
-        let (write, host, url) = try deskWrite(["New.md": "# New"])
+    // MARK: More than one paper
+
+    let screen = CGRect(x: 0, y: 0, width: 1800, height: 1100)
+    /// Write with the place of the keyboard, and with the papers of `files`
+    /// open, in this order, from the desk.
+    func papersWrite(
+        _ files: [String: String], open titles: [String], clock: FakeClock = FakeClock()
+    ) throws -> (WriteController, RecordingWriteHost, URL) {
+        let url = try folder(files)
+        let trash = url.appendingPathComponent(".Trash", isDirectory: true)
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+        let host = RecordingWriteHost()
+        let write = WriteController(
+            host: host, library: DocumentLibrary(folder: url, trash: .folder(trash)), scheduler: clock)
+        write.show(from: CGRect(x: 600, y: 300, width: 600, height: 0), floor: 300, screen: screen, margin: 24)
+        for title in titles {
+            if !write.desk.isOpen { write.showDesk() }
+            let document = try expectValue(write.model.documents.first { $0.title == title })
+            write.desk.update(documents: write.model.documents, select: document.url)
+            write.desk.onCommand?(.open)
+        }
+        return (write, host, url)
+    }
+
+    test("New Document opens a second paper and keeps the first paper open") {
+        let (write, _, url) = try papersWrite(["Notes.md": "# Notes"], open: ["Notes"])
         defer { try? FileManager.default.removeItem(at: url) }
-        type(write.paper.editor, " Plans")
-        write.paper.tools.press(.close)
-        expectEqual(host.closed, [write.paper.window])
-        let file = url.appendingPathComponent("New Plans.md")
-        expectEqual(try String(contentsOf: file, encoding: .utf8), "# New Plans")
+        let first = write.paper
+        write.newDocument()
+        expectEqual(write.papers.count, 2)
+        expect(write.papers[0] === first, "the first paper stays")
+        expect(write.paper !== first, "the new paper is active")
+        expectEqual(first.editor.text, "# Notes")
+        expectEqual(write.model.current?.url.lastPathComponent, "Untitled.md")
+        expectEqual(write.model.openDocuments.map(\.title), ["Notes", "Untitled"])
+        expect(!first.isActive && write.paper.isActive, "the new paper is active, the first rests")
+    }
+
+    test("a document link opens its own paper, and a link to an open document goes to its paper") {
+        let (write, host, url) = try papersWrite(["Notes.md": "# Notes", "Plans.md": "# Plans"], open: ["Notes"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let notes = write.paper
+        notes.editor.onOpenLink?(.wiki(target: "plans"))
+        expectEqual(write.papers.count, 2)
+        expectEqual(write.paper.editor.text, "# Plans")
+        expectEqual(notes.editor.text, "# Notes", "the source paper stays open")
+
+        write.paper.editor.onOpenLink?(.wiki(target: "Notes"))
+        expectEqual(write.papers.count, 2, "no second paper of Notes")
+        expect(write.paper === notes, "the paper of Notes is active")
+        expectEqual(host.broughtToFront.last, notes.window)
+        expectEqual(write.model.current?.title, "Notes")
+    }
+
+    test("a card on the desk opens a new paper, and the card of an open paper goes to that paper") {
+        let (write, host, url) = try papersWrite(
+            ["Notes.md": "# Notes", "Plans.md": "# Plans"], open: ["Notes", "Plans"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        expectEqual(write.papers.map(\.editor.text), ["# Notes", "# Plans"])
+        let notes = write.papers[0]
+
+        write.showDesk()
+        let document = try expectValue(write.model.documents.first { $0.title == "Notes" })
+        write.desk.update(documents: write.model.documents, select: document.url)
+        write.desk.onCommand?(.open)
+        expectEqual(write.papers.count, 2, "no second paper of Notes")
+        expect(write.paper === notes, "the paper of Notes is active")
+        expectEqual(host.broughtToFront.last, notes.window)
+        expectEqual(write.panel, .paper)
+
+        write.showDesk()
+        write.desk.update(documents: write.model.documents, select: document.url)
+        write.desk.onCommand?(.rename)
+        expectEqual(write.papers.count, 2)
+        expectEqual(notes.editor.textView.selectedRange(), NSRange(location: 2, length: 5), "the heading is selected")
+    }
+
+    test("Esc on the desk brings back each open paper with the active paper in front") {
+        let (write, host, url) = try papersWrite(
+            ["Notes.md": "# Notes", "Plans.md": "# Plans"], open: ["Notes", "Plans"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let plans = write.paper
+        write.showDesk()
+        write.desk.move(by: 1)
+        write.desk.onCommand?(.back)
+        expectEqual(write.papers.count, 2)
+        expect(write.paper === plans)
+        expectEqual(host.broughtToFront.last, plans.window)
+        expectEqual(write.model.current?.title, "Plans")
+    }
+
+    test("the Write button brings the open papers to the front and does not open the desk") {
+        let (write, host, url) = try papersWrite(
+            ["Notes.md": "# Notes", "Plans.md": "# Plans"], open: ["Notes", "Plans"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let plans = write.paper
+        let panels = host.panels
+        write.show(from: nil, floor: 300, screen: screen, margin: 24)
+        expectEqual(write.panel, .paper)
+        expectEqual(host.panels, panels, "the desk does not open")
+        expectEqual(host.broughtToFront.last, plans.window)
+    }
+
+    test("two papers save on their own delays, and a heading renames only its own document") {
+        let clock = FakeClock()
+        let (write, _, url) = try papersWrite(["Plans.md": "# Plans"], open: ["Plans"], clock: clock)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let plans = write.paper
+        write.newDocument()
+        let morning = write.paper
+
+        type(plans.editor, "\n\nUnsaved")
+        type(morning.editor, "Morning")
+        clock.advance(to: WriteModel.saveDelay * 2)
+        expectEqual(write.model.current?.url.lastPathComponent, "Morning.md")
+        expectEqual(try String(contentsOf: url.appendingPathComponent("Morning.md"), encoding: .utf8), "# Morning")
+        expectEqual(
+            try String(contentsOf: url.appendingPathComponent("Plans.md"), encoding: .utf8), "# Plans\n\nUnsaved")
+        expectEqual(write.model.openDocuments.map(\.title), ["Plans", "Morning"])
+        expect(!FileManager.default.fileExists(atPath: url.appendingPathComponent("Untitled.md").path), "renamed")
+    }
+
+    test("each new paper takes the next free slot of the cascade, and a closed paper frees its slot") {
+        let (write, _, url) = try papersWrite(["Notes.md": "# Notes"], open: ["Notes"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        write.newDocument()
+        write.newDocument()
+        let origins = write.papers.map(\.page.origin)
+        expectEqual(Set(origins.map(\.x)).count, 3, "three slots: \(origins)")
+        let middle = write.papers[1].page
+
+        write.papers[1].close()
+        expectEqual(write.papers.count, 2)
+        write.newDocument()
+        expectEqual(write.papers.last?.page, middle, "the new paper takes the freed slot")
+    }
+
+    test("Next Paper cycles the active paper, the document, the header tools, and the caret") {
+        let (write, host, url) = try papersWrite(
+            ["Notes.md": "# Notes", "Plans.md": "# Plans", "Tasks.md": "# Tasks"], open: ["Notes", "Plans", "Tasks"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let papers = write.papers
+        expect(write.paper === papers[2])
+
+        write.cyclePapers()
+        expect(write.paper === papers[0], "the next paper wraps to the first")
+        expectEqual(write.model.current?.title, "Notes")
+        expect(papers[0].isActive && !papers[2].isActive, "the tools follow the active paper")
+        expect(!papers[0].header.button(for: .share).isHidden)
+        expect(papers[2].header.button(for: .share).isHidden)
+        expectEqual(host.carets.last, EditorCaret(text: "Notes", caret: 5, length: 0))
+        expectEqual(host.broughtToFront.last, papers[0].window)
+
+        write.cyclePapers(reverse: true)
+        expect(write.paper === papers[2], "the previous paper wraps to the last")
+        expectEqual(write.model.current?.title, "Tasks")
+        write.cyclePapers(reverse: true)
+        expect(write.paper === papers[1])
+        expectEqual(host.carets.last, EditorCaret(text: "Plans", caret: 5, length: 0))
+    }
+
+    test("Command-` and Shift-Command-` on a paper go to the next and the previous paper") {
+        let (write, _, url) = try papersWrite(
+            ["Notes.md": "# Notes", "Plans.md": "# Plans", "Tasks.md": "# Tasks"], open: ["Notes", "Plans", "Tasks"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let papers = write.papers
+        func key(_ characters: String, _ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+            try expectValue(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                    context: nil, characters: characters, charactersIgnoringModifiers: characters,
+                    isARepeat: false, keyCode: 50))
+        }
+        expect(papers[2].window.performKeyEquivalent(with: try key("`", .command)))
+        expect(write.paper === papers[0])
+        expect(write.paper.window.performKeyEquivalent(with: try key("~", [.command, .shift])))
+        expect(write.paper === papers[2])
+    }
+
+    test("a click on another paper makes it active and gives it the header tools") {
+        let clock = FakeClock()
+        let (write, host, url) = try papersWrite(
+            ["Notes.md": "# Notes", "Plans.md": "# Plans"], open: ["Notes", "Plans"], clock: clock)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let (notes, plans) = (write.papers[0], write.papers[1])
+        plans.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: plans.window))
+        plans.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification, object: plans.window))
+        notes.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: notes.window))
+        expect(write.paper === notes)
+        expectEqual(write.model.current?.title, "Notes")
+        expect(notes.isActive && !plans.isActive)
+        expectEqual(host.carets.last, EditorCaret(text: "Notes", caret: 5, length: 0))
+        clock.advance(to: clock.now)
+        expectEqual(host.keyChanges, [true], "no false while the focus goes from paper to paper")
+
+        notes.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification, object: notes.window))
+        expectEqual(host.keyChanges, [true], "false waits for the next turn")
+        clock.advance(to: clock.now)
+        expectEqual(host.keyChanges, [true, false], "false when no Write window is key")
+    }
+
+    test("Close saves the active paper and gives the focus to the last other paper") {
+        let (write, host, url) = try papersWrite(
+            ["Notes.md": "# Notes", "Plans.md": "# Plans", "Tasks.md": "# Tasks"], open: ["Notes", "Plans", "Tasks"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let (plans, tasks) = (write.papers[1], write.papers[2])
+        type(tasks.editor, "\n\nLast")
+        write.paper.press(.close)
+        expectEqual(host.closed.last, tasks.window)
+        expectEqual(try String(contentsOf: url.appendingPathComponent("Tasks.md"), encoding: .utf8), "# Tasks\n\nLast")
+        expectEqual(write.papers.count, 2)
+        expect(write.paper === plans, "the last other paper is active")
+        expectEqual(write.model.current?.title, "Plans")
+        expect(plans.isActive)
+        expectEqual(host.carets.last, EditorCaret(text: "Plans", caret: 5, length: 0))
+        expectEqual(host.broughtToFront.last, plans.window)
+    }
+
+    test("Move to Trash on the desk closes the paper of that document") {
+        let (write, _, url) = try papersWrite(["Notes.md": "# Notes", "Plans.md": "# Plans"], open: ["Notes", "Plans"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let notes = write.papers[0]
+        write.showDesk()
+        let plans = try expectValue(write.model.documents.first { $0.title == "Plans" })
+        write.desk.update(documents: write.model.documents, select: plans.url)
+        write.desk.onCommand?(.trash)
+        expectEqual(write.papers.count, 1)
+        expect(write.paper === notes)
+        expectEqual(write.model.current?.title, "Notes")
+        write.desk.onCommand?(.back)
+        expect(write.paper === notes)
+    }
+
+    test("a paper that the user moved grows in its new place") {
+        let (write, _, url) = try papersWrite(["Notes.md": "# Notes"], open: ["Notes"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let paper = write.paper
+        let moved = CGRect(x: 200, y: 500, width: paper.page.width, height: paper.currentPaperFrame.height)
+        paper.window.setFrame(moved, display: false)
+        paper.windowDidMove(Notification(name: NSWindow.didMoveNotification, object: paper.window))
+        expectEqual(paper.currentPaperFrame.origin, moved.origin)
+
+        let before = paper.currentPaperFrame.height
+        type(paper.editor, "\n\nOne\n\nTwo\n\nThree")
+        expectEqual(paper.currentPaperFrame.origin, moved.origin, "the paper does not go back to its slot")
+        expect(paper.currentPaperFrame.height > before, "the paper grows up")
+    }
+
+    test("Next Paper of the Write panel reaches the paper and goes to the next paper") {
+        let (write, _, url) = try papersWrite(["Notes.md": "# Notes", "Plans.md": "# Plans"], open: ["Notes", "Plans"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let button = try expectValue(try PanelStore.bundled().write.buttons.first { $0.id == "next-paper" })
+        let notes = write.papers[0]
+        expect(write.paper.window.performKeyEquivalent(with: try keyEvent(of: button.action)))
+        expect(write.paper === notes)
+    }
+
+    test("a paper takes part in the window cycle of macOS") {
+        let (write, _, url) = try papersWrite(["Notes.md": "# Notes"], open: ["Notes"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        expect(write.paper.window.collectionBehavior.contains(.participatesInCycle))
+        write.newDocument()
+        expect(write.paper.window.collectionBehavior.contains(.participatesInCycle))
+    }
+
+    test("the Write panel has Next Paper as Command-`") {
+        let write = try PanelStore.bundled().write
+        let next = write.buttons.first { $0.id == "next-paper" }
+        expectEqual(next?.action, .shortcut(Shortcut(modifiers: .command, key: .character("`"))))
+    }
+
+    // MARK: Motion
+
+    test("a dealt paper and a switched paper take their frames at once with no window on the screen") {
+        let (write, _, url) = try papersWrite(["Notes.md": "# Notes", "Plans.md": "# Plans"], open: ["Notes"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        /// A window keeps its frame in whole points.
+        @MainActor func placed(_ paper: WritePaperController) -> Bool {
+            let (a, b) = (paper.window.frame, paper.currentPaperFrame)
+            return [a.minX - b.minX, a.minY - b.minY, a.maxX - b.maxX, a.maxY - b.maxY].allSatisfy { abs($0) <= 1 }
+        }
+        let notes = write.paper
+        notes.editor.onOpenLink?(.wiki(target: "Plans"))
+        let plans = write.paper
+        for paper in [notes, plans] {
+            expect(!paper.isMoving, "no timer runs for a paper off the screen")
+            expectEqual(paper.window.alphaValue, 1)
+            expect(placed(paper), "\(paper.window.frame) is the paper frame")
+        }
+        let pages = write.papers.map(\.page)
+        for _ in 0..<5 { write.cyclePapers() }
+        expectEqual(write.papers.map(\.page), pages, "switches never move a page")
+        expect(write.papers.allSatisfy(placed), "each paper is in its frame")
+        expect(!notes.isMoving && !plans.isMoving)
+    }
+
+    test("Command-W closes the paper at once, saves it, and gives the focus to the last other paper") {
+        let (write, host, url) = try papersWrite(["Notes.md": "# Notes", "Plans.md": "# Plans"], open: ["Notes", "Plans"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let (notes, plans) = (write.papers[0], write.papers[1])
+        type(plans.editor, "\n\nLast")
+        let key = try expectValue(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0, context: nil,
+                characters: "w", charactersIgnoringModifiers: "w", isARepeat: false, keyCode: 13))
+        expect(plans.window.performKeyEquivalent(with: key))
+        expectEqual(host.closed, [plans.window])
+        expectEqual(try String(contentsOf: url.appendingPathComponent("Plans.md"), encoding: .utf8), "# Plans\n\nLast")
+        expect(write.paper === notes && notes.isActive)
+        expectEqual(notes.header.pill.isHidden, true)
+        expect(!plans.isMoving, "no timer lingers")
+    }
+
+    // MARK: The paper header
+
+    test("a resting paper hides New, Documents, and Share, keeps Close, and dims only its content") {
+        let (write, _, url) = try papersWrite(["Notes.md": "# Notes", "Plans.md": "# Plans"], open: ["Notes", "Plans"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let (notes, plans) = (write.papers[0], write.papers[1])
+        for tool in WriteTool.allCases {
+            expect(!plans.header.button(for: tool).isHidden, "the active paper shows \(tool)")
+        }
+        for tool in [WriteTool.newDocument, .documents, .share] {
+            expect(notes.header.button(for: tool).isHidden, "a resting paper hides \(tool)")
+        }
+        expect(!notes.header.button(for: .close).isHidden, "a resting paper keeps Close")
+        expectEqual(notes.editor.view.alphaValue, Metrics.WriteEditor.restingOpacity)
+        expectEqual(plans.editor.view.alphaValue, 1)
+        expectEqual(notes.window.alphaValue, 1, "the sheet of a resting paper stays opaque")
+        expectEqual(notes.header.alphaValue, 1, "the header band of a resting paper stays opaque")
+        for control in notes.header.controls {
+            expectEqual(control.alphaValue, Metrics.WriteEditor.restingOpacity, "a resting control dims")
+        }
+        for control in plans.header.controls { expectEqual(control.alphaValue, 1) }
+
+        write.cyclePapers()
+        expectEqual(notes.editor.view.alphaValue, 1)
+        expectEqual(plans.editor.view.alphaValue, Metrics.WriteEditor.restingOpacity)
+        expect(!notes.header.button(for: .share).isHidden)
+    }
+
+    test("the header covers the text of a scrolled paper with the paper colour") {
+        let lines = (1...80).map { _ in "WWWW MMMM WWWW MMMM WWWW MMMM WWWW MMMM WWWW MMMM WWWW" }
+        let (write, _, url) = try papersWrite(
+            ["Long.md": "# Long\n\n" + lines.joined(separator: "\n\n")], open: ["Long"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let paper = write.paper
+        paper.window.appearance = NSAppearance(named: .aqua)
+        let sheet = try expectValue(paper.window.contentView)
+        let clip = paper.editor.scrollView.contentView
+        clip.scroll(to: NSPoint(x: 0, y: 400))
+        paper.editor.scrollView.reflectScrolledClipView(clip)
+        expect(clip.bounds.origin.y > 100, "the text scrolled: \(clip.bounds.origin.y)")
+        sheet.layoutSubtreeIfNeeded()
+
+        let rep = try expectValue(sheet.bitmapImageRepForCachingDisplay(in: sheet.bounds))
+        sheet.cacheDisplay(in: sheet.bounds, to: rep)
+        let header = paper.header
+        let scale = CGFloat(rep.pixelsWide) / sheet.bounds.width
+        // The band between the controls, where the scrolled text would show.
+        let left = header.convert(header.bounds, to: sheet).minX + Metrics.WriteEditor.headerInset
+        let right = header.convert(header.button(for: .newDocument).frame, to: sheet).minX - 1
+        let paperColour = Tokens.key.resolved(dark: false)
+        var off = 0
+        for y in stride(from: 2, to: Int(Metrics.WriteEditor.headerHeight * scale) - 2, by: 2) {
+            for x in stride(from: Int(left * scale), to: Int(right * scale), by: 3) {
+                guard let colour = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if abs(colour.redComponent - paperColour.red) > 0.05 || abs(colour.blueComponent - paperColour.blue) > 0.05 {
+                    off += 1
+                }
+            }
+        }
+        expectEqual(off, 0, "no scrolled text shows in the header band")
+        expect(header.frame.maxY == sheet.bounds.maxY && header.alphaValue == 1)
+    }
+
+    test("Close in the header of a resting paper closes that paper, and the active paper stays") {
+        let (write, host, url) = try papersWrite(["Notes.md": "# Notes", "Plans.md": "# Plans"], open: ["Notes", "Plans"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let (notes, plans) = (write.papers[0], write.papers[1])
+        expect(notes.header.button(for: .close).accessibilityPerformPress())
+        expectEqual(host.closed.last, notes.window)
+        expect(write.papers.count == 1 && write.paper === plans)
+    }
+
+    test("the paper pill shows only with more than one paper, counts the papers, and goes to the next paper") {
+        let (write, _, url) = try papersWrite(["Notes.md": "# Notes", "Plans.md": "# Plans"], open: ["Notes"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let notes = write.paper
+        expect(notes.header.pill.isHidden, "one paper has no pill")
+
+        notes.editor.onOpenLink?(.wiki(target: "Plans"))
+        let plans = write.paper
+        expect(!notes.header.pill.isHidden && !plans.header.pill.isHidden)
+        expectEqual(notes.header.pill.title, "1 / 2")
+        expectEqual(plans.header.pill.title, "2 / 2")
+        expectEqual(plans.header.pill.accessibilityLabel(), "Paper 2 of 2, Next Paper")
+        expectEqual(plans.header.pill.accessibilityRole(), .button)
+
+        expect(plans.header.pill.accessibilityPerformPress())
+        expect(write.paper === notes, "the pill goes to the next paper")
+        plans.close()
+        expect(notes.header.pill.isHidden, "the pill goes when one paper is left")
+    }
+
+    test("the header yields to Find and comes back when Find closes") {
+        let (write, _, url) = try papersWrite(["Notes.md": "# Notes"], open: ["Notes"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let paper = write.paper
+        expect(!paper.header.isHidden)
+        paper.editor.showFind()
+        expect(paper.header.isHidden, "Find is unobstructed")
+        paper.editor.closeFind()
+        expect(!paper.header.isHidden)
+    }
+
+    test("empty space of the header drags the paper, and a header button does not") {
+        let (write, _, url) = try papersWrite(["Notes.md": "# Notes", "Plans.md": "# Plans"], open: ["Notes", "Plans"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let header = write.paper.header
+        let share = header.button(for: .share)
+        let onButton = share.convert(NSPoint(x: share.bounds.midX, y: share.bounds.midY), to: nil)
+        expect(!header.dragsWindow(at: onButton), "a button gets its own click")
+        let pill = header.pill
+        expect(!header.dragsWindow(at: pill.convert(NSPoint(x: pill.bounds.midX, y: pill.bounds.midY), to: nil)))
+        let gap = header.convert(NSPoint(x: header.bounds.midX, y: header.bounds.midY), to: nil)
+        expect(header.dragsWindow(at: gap), "the empty middle of the header drags")
+        expect(header.frame.maxY == write.paper.window.contentView?.bounds.maxY, "the header is at the top of the paper")
+    }
+
+    test("a save error shows in the header between the pill and the tools") {
+        let (write, _, url) = try papersWrite(["Notes.md": "# Notes"], open: ["Notes"])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let paper = write.paper
+        paper.showNotice("Could not save")
+        expectEqual(paper.header.notice.stringValue, "Could not save")
+        expect(!paper.header.notice.isHidden)
+        paper.header.layoutSubtreeIfNeeded()
+        expect(paper.header.notice.frame.maxX <= paper.header.button(for: .newDocument).frame.minX, "no overlap")
+        paper.showNotice(nil)
+        expect(paper.header.notice.isHidden)
     }
 }
 
 @MainActor
 private final class RecordingWriteHost: WriteHost {
     private(set) var broughtToFront: [NSWindow] = []
+    private(set) var ordered: [NSWindow] = []
     private(set) var closed: [NSWindow] = []
     private(set) var keyChanges: [Bool] = []
     private(set) var panels: [WritePanel] = []
     private(set) var carets: [EditorCaret] = []
 
     func bringToFront(_ window: NSWindow) { broughtToFront.append(window) }
+    func orderFront(_ window: NSWindow) { ordered.append(window) }
     func windowClosed(_ window: NSWindow) { closed.append(window) }
     func writeKeyChanged(_ isKey: Bool) { keyChanges.append(isKey) }
     func writePanelChanged(_ panel: WritePanel) { panels.append(panel) }
