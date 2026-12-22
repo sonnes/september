@@ -106,15 +106,24 @@ Presenter. It does not use `presentChunks`.
 `PresentVoiceover` speaks a beat segment by segment, and waits at each
 pause tag. `PresentAudioCache` keeps the ElevenLabs audio and its word times
 on disk, under the SHA-256 of the text, the voice, the model, and the voice
-settings. Present prepares the next 2 beats while a beat speaks. If
-ElevenLabs fails, the system voice speaks the beat, and Present goes on.
+settings. A beat fetches its audio only when it plays, and Present fetches
+no beat ahead. Only Prepare Audio fetches every beat. If ElevenLabs fails,
+the system voice speaks the beat, and Present goes on.
 
-There is one window: `PresentStageController` opens a borderless 16:9 slide
-window above the keyboard. The user can share that window in a call, or move
+Present never makes narration on its own. It opens paused on the first
+beat. The pace is Step by default: Play speaks the beats of one slide, and
+then the deck stops and shows Play again. Next and Previous stop the speech
+and stay paused, so a move never makes narration. Auto plays on across
+slides, and a move while Auto plays goes on playing from there.
+
+There is one window: `PresentStageController` opens a borderless window
+above the keyboard, with a 16:9 slide on top and a bar of controls below it. The user can share that window in a call, or move
 it to a projector and make it full screen. The keyboard is the presenter
 view. The Write tab of My Panel shows the keys of `write-present.json`, and
-the input bar shows the beat that speaks, with no tags. The controls of the
-window rest hidden and fade in with the pointer. They stay in the
+the input bar shows the beat that speaks, with no tags. The bar always
+shows and never covers the slide: the place and the cached audio on the
+left, Previous, Play or Pause, Next, and Replay in the middle, and
+Subtitles, the pace, and Close on the right. Each button is in the
 accessibility tree for Switch Control and Voice Control. Esc, Command-W,
 Command-., Shift-Command-Return, and Close stop the speech and bring the
 papers back.

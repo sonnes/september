@@ -92,11 +92,12 @@ func presentStageTests() async {
         expectEqual(key("s", code: 1, .command), nil, "Command-S is not Subtitles")
     }
 
-    test("the slide window is 16:9, in the middle of the space above the keyboard") {
+    test("the slide window is a 16:9 slide over the bar, in the middle of the space above the keyboard") {
         let area = CGRect(x: 0, y: 300, width: 1600, height: 700)
         let frame = PresentStageController.frame(in: area)
         expect(area.contains(frame))
-        expectEqual((frame.width / frame.height * 9).rounded(), 16)
+        let slideHeight = frame.height - Metrics.Present.barDockHeight
+        expectEqual((frame.width / slideHeight * 9).rounded(), 16)
         expectEqual(frame.midX, area.midX)
         expectEqual(frame.midY, area.midY)
         let small = PresentStageController.frame(in: CGRect(x: 0, y: 0, width: 300, height: 120))
@@ -105,25 +106,43 @@ func presentStageTests() async {
 
     // The window
 
-    await asyncTest("the controls rest hidden but stay accessible, and each acts on AXPress") {
+    await asyncTest("the controls always show below the slide, and each acts on AXPress") {
         let voice = FakeVoice()
         voice.holds = true
         let deck = PresentDeck(content: PresentDeckParser.parse(deckText), voice: voice)
         let stage = PresentStageController(deck: deck, host: nil)
+        stage.show(in: CGRect(x: 0, y: 0, width: 1600, height: 900))
         expect(!stage.window.styleMask.contains(.titled), "the slide window has no title bar")
         expect(stage.window.collectionBehavior.contains(.participatesInCycle))
-        expectEqual(stage.bar.alphaValue, 0, "no chrome at rest")
+        expectEqual(stage.bar.alphaValue, 1, "the controls show at rest")
+        expect(!stage.slideView.frame.intersects(stage.bar.frame), "the bar never covers the slide")
+        expect(stage.bar.frame.maxY <= stage.slideView.frame.minY, "the bar is below the slide")
+        expectEqual(stage.bar.frame.height, Metrics.Present.barDockHeight)
+        expectEqual(stage.bar.frame.width, stage.window.contentView?.bounds.width)
+        expectEqual((stage.slideView.frame.width / stage.slideView.frame.height * 9).rounded(), 16)
+        expect(stage.bar.mouseDownCanMoveWindow, "a drag on the empty bar moves the window")
+        expect(stage.bar.buttons.allSatisfy { !$0.mouseDownCanMoveWindow })
+        expectEqual(stage.bar.button(.togglePlay).accessibilityLabel(), "Play")
         let labels = stage.bar.buttons.map { $0.accessibilityLabel() ?? "" }
-        for label in ["Previous", "Speak", "Replay", "Next", "Subtitles", "Pace", "Close"] {
+        for label in ["Previous", "Play", "Replay", "Next", "Subtitles", "Pace", "Close"] {
             expect(labels.contains { $0.hasPrefix(label) }, "\(label) is a spoken button")
         }
         expect(stage.bar.buttons.allSatisfy { $0.accessibilityRole() == .button })
         expect(stage.bar.button(.nextBeat).accessibilityPerformPress())
         expectEqual(deck.slideIndex, 1)
+        expectEqual(voice.spoken, [], "Next makes no narration")
         expect(stage.bar.button(.togglePlay).accessibilityPerformPress())
         await voice.waitUntilSpoken(1)
         expectEqual(voice.spoken, ["Here is the plan."])
-        stage.perform(.toggleSubtitles)
+        expectEqual(stage.bar.button(.togglePlay).accessibilityLabel(), "Pause")
+        expect(stage.bar.button(.replay).accessibilityPerformPress())
+        await voice.waitUntilSpoken(2)
+        expect(stage.bar.button(.previousBeat).accessibilityPerformPress())
+        expectEqual(deck.slideIndex, 0)
+        expect(!deck.isPlaying, "Previous pauses in Step")
+        expect(stage.bar.button(.togglePace).accessibilityPerformPress())
+        expectEqual(deck.pace, .auto)
+        expect(stage.bar.button(.toggleSubtitles).accessibilityPerformPress())
         expect(deck.showsSubtitles)
         var closes = 0
         stage.onClose = { closes += 1 }
@@ -144,25 +163,27 @@ func presentStageTests() async {
         expect(stage.rim.hitTest(CGPoint(x: bounds.midX, y: bounds.maxY - 1)) === stage.rim, "top edge")
         expect(stage.rim.hitTest(CGPoint(x: bounds.minX + 1, y: bounds.minY + 1)) === stage.rim, "corner")
         expect(stage.rim.hitTest(CGPoint(x: bounds.midX, y: bounds.midY)) == nil, "the slide gets the middle")
+        expect(stage.bar.frame.width > 0)
         for button in stage.bar.buttons {
             let point = stage.bar.convert(CGPoint(x: button.frame.midX, y: button.frame.midY), to: stage.window.contentView)
             expect(stage.rim.hitTest(point) == nil, "\(button.accessibilityLabel() ?? "") gets its click")
         }
     }
 
-    test("each slide renders with no window on the screen, in light and dark") {
+    test("each slide renders with its bar below it, with no window on the screen, in light and dark") {
         for name in [NSAppearance.Name.aqua, .darkAqua] {
             for slide in 0..<4 {
                 let rep = PresentStageController.renderSnapshot(
                     deckText, slideIndex: slide, subtitles: slide == 1, activeWord: 0, appearance: NSAppearance(named: name))
-                expectEqual(rep?.size, CGSize(width: 960, height: 540), "slide \(slide) in \(name)")
+                expectEqual(
+                    rep?.size, CGSize(width: 960, height: 540 + Metrics.Present.barDockHeight), "slide \(slide) in \(name)")
             }
         }
     }
 
     // Write
 
-    await asyncTest("Present hides the papers, opens the slide window, speaks the first beat, and mirrors it in the bar") {
+    await asyncTest("Present hides the papers, opens the slide window on the first beat with no sound, and mirrors it in the bar") {
         let url = try folder(["Talk.md": deckText])
         defer { try? FileManager.default.removeItem(at: url) }
         let voice = FakeVoice()
@@ -172,12 +193,20 @@ func presentStageTests() async {
         let write = WriteController(host: host, library: DocumentLibrary(folder: url), voice: voice)
         write.start()
         write.paper.press(.present)
-        await voice.waitUntilSpoken(1)
+        for _ in 0..<5 { await Task.yield() }
         expect(write.isPresenting)
         expectEqual(write.panel, .present)
         expectEqual(host.panels.last, .present)
         let stage = try expectValue(write.stage)
         expect(host.broughtToFront.contains { $0 === stage.window })
+        expect(!stage.deck.isPlaying, "Present opens paused")
+        expectEqual(stage.deck.slideIndex, 0)
+        expectEqual(stage.deck.beatIndex, 0)
+        expectEqual(voice.spoken, [], "Present makes no narration until Play")
+        expectEqual(voice.prefetched, [])
+        expectEqual(write.caret, EditorCaret(text: "Welcome back. Let's begin.", caret: 0, length: 0))
+        stage.perform(.togglePlay)
+        await voice.waitUntilSpoken(1)
         expectEqual(voice.spoken, ["Welcome back. Let's begin."])
         expectEqual(write.caret, EditorCaret(text: "Welcome back. Let's begin.", caret: 0, length: 7))
         expect(!write.replace("We", beforeCaretWith: "Welcome"), "the bar types nothing into a slide")
@@ -200,7 +229,7 @@ func presentStageTests() async {
         let write = WriteController(host: host, library: DocumentLibrary(folder: url), voice: voice)
         write.start()
         write.perform(.present)
-        await voice.waitUntilSpoken(1)
+        for _ in 0..<5 { await Task.yield() }
         let stage = try expectValue(write.stage)
         let papers = write.papers.map(\.window)
         let fronts = host.broughtToFront.count
@@ -227,7 +256,8 @@ func presentStageTests() async {
         let write = WriteController(host: StageHost(), library: DocumentLibrary(folder: url), voice: voice)
         write.start()
         write.perform(.present)
-        await voice.waitUntilSpoken(1)
+        for _ in 0..<5 { await Task.yield() }
+        expectEqual(voice.spoken, [])
         expectEqual(write.caret.text, "Only a Title")
         write.perform(.present)
         expect(!write.isPresenting, "Present again goes back to the paper")

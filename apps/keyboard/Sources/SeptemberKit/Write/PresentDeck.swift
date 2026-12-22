@@ -5,7 +5,7 @@ import Foundation
 public enum PresentPace: Equatable, Sendable {
     /// Each beat, then each slide, until the end of the deck.
     case auto
-    /// The beats of one slide, then a wait for Next.
+    /// The beats of one slide, then a stop. Next moves with no sound.
     case step
 }
 
@@ -15,14 +15,12 @@ public enum PresentPace: Equatable, Sendable {
 public final class PresentDeck: ObservableObject {
     /// The seconds that Auto shows a slide with no beat.
     public static let defaultSilentSlideDuration = 2.2
-    /// The beats that the voice fetches ahead of the current beat.
-    static let lookahead = 2
 
     @Published public private(set) var content: PresentDeckContent
     @Published public private(set) var slideIndex = 0
     @Published public private(set) var beatIndex = 0
     @Published public private(set) var isPlaying = false
-    @Published public var pace: PresentPace = .auto
+    @Published public var pace: PresentPace = .step
     @Published public var showsSubtitles = false
     /// The word that the voice says, in `currentBeat.cleanText`, or in the
     /// fallback text of a slide with no beat.
@@ -115,7 +113,12 @@ public final class PresentDeck: ObservableObject {
     public func previousSlide() { show(slide: max(slideIndex - 1, 0)) }
     public func firstSlide() { show(slide: 0) }
     public func lastSlide() { show(slide: slides.count - 1) }
-    public func replayBeat() { move {} }
+    /// Speaks the current beat again, from the start.
+    public func replayBeat() {
+        cancelPlayback()
+        isPlaying = true
+        startPlayback()
+    }
 
     public func toggleSubtitles() { showsSubtitles.toggle() }
     public func togglePace() { pace = pace == .auto ? .step : .auto }
@@ -125,7 +128,8 @@ public final class PresentDeck: ObservableObject {
 
     // MARK: - Audio
 
-    /// Fetches each beat that is not ready, in order.
+    /// Fetches each beat that is not ready, in order. Only the user asks
+    /// for this: a beat that plays fetches no other beat.
     public func prepareAll() {
         guard preparation == nil else { return }
         isPreparing = true
@@ -160,12 +164,13 @@ public final class PresentDeck: ObservableObject {
         }
     }
 
-    /// Stops the speech, moves, and plays on from there if the deck played.
+    /// Stops the speech and moves. Auto plays on from there if the deck
+    /// played. Step stays paused, so a move never starts the voice.
     private func move(_ change: () -> Void) {
-        let playing = isPlaying
+        let playing = isPlaying && pace == .auto
         cancelPlayback()
         change()
-        if playing { startPlayback() }
+        if playing { startPlayback() } else { isPlaying = false }
     }
 
     private func cancelPlayback() {
@@ -190,8 +195,8 @@ public final class PresentDeck: ObservableObject {
         while generation == number, !Task.isCancelled {
             do {
                 if let beat = currentBeat {
-                    prefetchAhead()
                     try await voice.speak(beat, onWord: word(for: number))
+                    refreshCacheStatus()
                 } else if chosen, !currentSlide.fallbackSpeechText.isEmpty {
                     try await voice.speakFallback(currentSlide.fallbackSpeechText, onWord: word(for: number))
                 } else {
@@ -218,12 +223,11 @@ public final class PresentDeck: ObservableObject {
             beatIndex += 1
             return true
         }
-        guard slideIndex + 1 < slides.count else {
+        // Step stops at the end of the slide, so Next moves with no sound.
+        guard slideIndex + 1 < slides.count, pace == .auto else {
             isPlaying = false
             return false
         }
-        // Step waits at the end of the slide, still playing, for Next.
-        guard pace == .auto else { return false }
         slideIndex += 1
         beatIndex = 0
         return true
@@ -233,29 +237,6 @@ public final class PresentDeck: ObservableObject {
         { [weak self] range in
             guard let self, self.generation == number else { return }
             self.activeWordRange = range
-        }
-    }
-
-    /// Fetches the next beats of the deck while the current beat plays.
-    private func prefetchAhead() {
-        var ahead: [PresentBeat] = []
-        var slide = slideIndex, beat = beatIndex + 1
-        while ahead.count < Self.lookahead, slide < slides.count {
-            if beat < slides[slide].beats.count {
-                ahead.append(slides[slide].beats[beat])
-                beat += 1
-            } else {
-                slide += 1
-                beat = 0
-            }
-        }
-        guard !ahead.isEmpty else { return }
-        Task { [weak self] in
-            for beat in ahead {
-                guard let self else { return }
-                if !self.voice.isBeatCached(beat) { await self.voice.prefetch(beat) }
-            }
-            self?.refreshCacheStatus()
         }
     }
 }

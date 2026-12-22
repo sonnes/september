@@ -19,8 +19,10 @@ extension Tokens {
         light: RGBA(hex8: 0x1C1C22E0), dark: RGBA(hex8: 0x000000C8))
     public static let presentSubtitleText = ThemeColor(light: RGBA(hex: 0xF7F7FA), dark: RGBA(hex: 0xF0F0F5))
     public static let presentSubtitleWord = accent.opacity(0.55)
-    /// The floating bar of controls that shows while the pointer is on the slide.
+    /// The bar of controls below the slide, its top rule, and the fill of
+    /// a button under the pointer and of Play.
     public static let presentBar = panelBackground
-    public static let presentBarStroke = panelStroke
+    public static let presentBarRule = presentRule
     public static let presentBarHover = keyText.opacity(0.08)
+    public static let presentBarPrimary = keyText.opacity(0.06)
 }

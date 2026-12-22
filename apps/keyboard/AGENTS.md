@@ -185,15 +185,21 @@ only what needs a running app — the panel, the event sink, the menu bar.
 - Present keys never use Control-Left or Control-Right. macOS takes them to
   move between spaces before any app sees them, so a press of the keyboard
   would switch the space. `write-present.json` uses Command-[ and Command-].
-- The bar of the slide window rests with `alphaValue` 0, never `isHidden`,
-  so the accessibility tree keeps its buttons. Each button acts on the
-  mouse up and on `AXPress`.
+- The slide window has two parts that never overlap: the slide on top, and
+  the bar of controls below it, `Metrics.Present.barDockHeight` tall.
+  `PresentStageController.frame(in:)` gives a 16:9 slide plus the bar. The
+  bar always shows. Each button acts on the mouse up and on `AXPress`.
+- Present never makes narration on its own. It opens paused, and a beat
+  fetches its audio only when it plays. Only `prepareAll` fetches ahead.
+  `PresentDeck.pace` is `.step` by default: playback stops at the end of a
+  slide, and a move in Step stops the speech and stays paused. Only Auto
+  plays on across slides.
 - The tests never reach ElevenLabs or the speakers for Present. They give
   `WriteController` and `PresentDeck` a `FakeVoice`. `WriteController`
   defaults to `SilentPresentVoice`, and only `AppDelegate` passes a live
   `PresentVoiceover`.
-- `PresentStageController.renderSnapshot` draws a slide with no window on
-  the screen. `WriteLab --snapshot --present` and
+- `PresentStageController.renderSnapshot` draws the slide and the bar
+  below it with no window on the screen. `WriteLab --snapshot --present` and
   `Keyboard --snapshot --write --paper <md> --present` use it.
 
 - The bundled app relocates itself to `~/Library/Input Methods` at start

@@ -10,6 +10,7 @@ extension Metrics {
         public static let aspect: CGFloat = 16.0 / 9.0
         /// The window takes this part of the space above the keyboard.
         public static let fill: CGFloat = 0.9
+        /// The smallest slide. The window adds the bar below it.
         public static let minimumSize = CGSize(width: 480, height: 270)
         public static let cornerRadius: CGFloat = Detached.cornerRadius
 
@@ -46,8 +47,6 @@ extension Metrics {
         public static let lineHeight: CGFloat = 1.22
         /// A slide whose text is too tall shrinks its text to this scale at most.
         public static let smallestFit: CGFloat = 0.55
-        public static let slideNumber: CGFloat = 13
-        public static let slideNumberInset: CGFloat = 20
 
         /// The subtitles at the bottom of a slide.
         public static let subtitles: CGFloat = 22
@@ -57,17 +56,19 @@ extension Metrics {
         public static let subtitleWordPadding = CGSize(width: 4, height: 1)
         public static let subtitleWordCornerRadius: CGFloat = 5
 
-        /// The bar of controls at the top of the window. Its sizes are points.
-        public static let barHeight: CGFloat = 40
-        public static let barInset: CGFloat = 12
-        public static let barPadding: CGFloat = 6
-        public static let barSpacing: CGFloat = 2
-        public static let barCornerRadius: CGFloat = 12
-        public static let barButtonSize: CGFloat = 28
+        /// The bar of controls below the slide. Its sizes are points.
+        public static let barDockHeight: CGFloat = 52
+        public static let barRule: CGFloat = 1
+        public static let barPadding: CGFloat = 14
+        public static let barSpacing: CGFloat = 4
+        /// The space between the groups of the bar: the place, the playback,
+        /// and the options.
+        public static let barGroupGap: CGFloat = 16
+        public static let barButtonSize: CGFloat = 30
         public static let barSymbolSize: CGFloat = 13
-        public static let barPillPadding: CGFloat = 10
-        public static let barPillHeight: CGFloat = 28
-        /// The bar fades in and out in this time.
-        public static let barFade: TimeInterval = 0.18
+        public static let barPillPadding: CGFloat = 12
+        public static let barPillHeight: CGFloat = 30
+        /// The space between the symbol and the text of a pill.
+        public static let barPillGap: CGFloat = 6
     }
 }

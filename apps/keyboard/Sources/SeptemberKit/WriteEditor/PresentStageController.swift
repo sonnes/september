@@ -56,11 +56,11 @@ public enum PresentStageCommand: Equatable, Sendable {
 /// keyboard, with no teleprompter window. The user can share the window in
 /// a call, or drag it to a projector and make it full screen.
 ///
-/// At rest the window shows only the slide. With the pointer on the window,
-/// a quiet bar of controls fades in at the top. The bar is always in the
-/// accessibility tree, so Switch Control and Voice Control reach it with no
-/// pointer. The keyboard mirrors the spoken line in its input bar, and its
-/// Present panel presses the keys of the window.
+/// The window has two parts: the 16:9 slide on top, and below it a bar of
+/// controls that always shows. The bar never covers the slide. Present
+/// opens paused, and nothing speaks until Play. The keyboard mirrors the
+/// spoken line in its input bar, and its Present panel presses the keys of
+/// the window.
 @MainActor
 public final class PresentStageController: NSObject, NSWindowDelegate {
     typealias P = Metrics.Present
@@ -95,8 +95,6 @@ public final class PresentStageController: NSObject, NSWindowDelegate {
         window.onCommand = { [weak self] command in self?.perform(command) }
 
         let root = PresentStageRootView()
-        root.onHover = { [weak self] inside in self?.setBarShown(inside) }
-        slideView.autoresizingMask = [.width, .height]
         root.addSubview(slideView)
         root.addSubview(bar)
         rim.autoresizingMask = [.width, .height]
@@ -104,7 +102,6 @@ public final class PresentStageController: NSObject, NSWindowDelegate {
         root.addSubview(rim)
         root.onLayout = { [weak self] in self?.layout() }
         window.contentView = root
-        bar.alphaValue = 0
         bar.onCommand = { [weak self] command in self?.perform(command) }
 
         watch = deck.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
@@ -113,13 +110,15 @@ public final class PresentStageController: NSObject, NSWindowDelegate {
         refresh()
     }
 
-    /// The window: 16:9, as large as `fill` of `area` allows, in the middle
-    /// of `area`, and never smaller than `minimumSize`.
+    /// The window: a 16:9 slide with the bar below it, as large as `fill`
+    /// of `area` allows, in the middle of `area`. The slide is never smaller
+    /// than `minimumSize`.
     public static func frame(in area: CGRect) -> CGRect {
-        var width = min(area.width * P.fill, area.height * P.fill * P.aspect)
-        width = max(width, P.minimumSize.width)
-        let height = width / P.aspect
-        return CGRect(x: area.midX - width / 2, y: area.midY - height / 2, width: width, height: height).integral
+        var width = min(area.width * P.fill, (area.height * P.fill - P.barDockHeight) * P.aspect)
+        // Even sides keep the window in the middle of `area` on whole points.
+        width = (max(width, P.minimumSize.width) / 2).rounded(.down) * 2
+        let height = (width / P.aspect / 2).rounded() * 2 + P.barDockHeight
+        return CGRect(x: (area.midX - width / 2).rounded(), y: (area.midY - height / 2).rounded(), width: width, height: height)
     }
 
     /// Opens the window in the middle of `area` with the focus.
@@ -164,31 +163,24 @@ public final class PresentStageController: NSObject, NSWindowDelegate {
         onChange?()
     }
 
+    /// The bar takes the bottom of the window, and the slide the rest.
     private func layout() {
         guard let root = window.contentView else { return }
-        slideView.frame = root.bounds
+        let (dock, slide) = root.bounds.divided(atDistance: min(P.barDockHeight, root.bounds.height), from: .minYEdge)
+        bar.frame = dock
+        bar.layoutSubtreeIfNeeded()
+        slideView.frame = slide
         rim.frame = root.bounds
-        let size = bar.fittingSize
-        bar.frame = CGRect(
-            x: (root.bounds.width - size.width) / 2, y: root.bounds.height - P.barInset - size.height,
-            width: size.width, height: size.height
-        ).integral
-    }
-
-    private func setBarShown(_ shown: Bool) {
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : P.barFade
-            bar.animator().alphaValue = shown ? 1 : 0
-        }
     }
 
     // MARK: - Snapshot
 
-    /// Draws slide `slideIndex` of `markdown` with no window on the screen,
-    /// with `activeWord` as the index of the spoken word of the beat.
+    /// Draws the window at slide `slideIndex` of `markdown`, the slide and
+    /// the bar below it, with no window on the screen, with `activeWord` as
+    /// the index of the spoken word of the beat.
     public static func renderSnapshot(
         _ markdown: String, slideIndex: Int = 0, subtitles: Bool = false, activeWord: Int? = nil,
-        size: CGSize = CGSize(width: 960, height: 540), appearance: NSAppearance? = nil
+        size: CGSize = CGSize(width: 960, height: 540 + Metrics.Present.barDockHeight), appearance: NSAppearance? = nil
     ) -> NSBitmapImageRep? {
         let deck = PresentDeck(content: PresentDeckParser.parse(markdown), voice: SilentPresentVoice())
         for _ in 0..<min(max(slideIndex, 0), deck.slides.count - 1) { deck.nextSlide() }
@@ -199,14 +191,15 @@ public final class PresentStageController: NSObject, NSWindowDelegate {
             state.activeWord = words.indices.contains(activeWord) ? words[activeWord] : nil
         }
         // The window is never on the screen. It gives the drawing a backing scale.
-        let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: true)
-        let view = PresentSlideView(frame: NSRect(origin: .zero, size: size))
-        view.appearance = appearance
-        window.contentView = view
-        view.state = state
-        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
-        view.cacheDisplay(in: view.bounds, to: rep)
+        let stage = PresentStageController(deck: deck, host: nil)
+        stage.window.setFrame(CGRect(origin: .zero, size: size), display: false)
+        guard let root = stage.window.contentView else { return nil }
+        root.appearance = appearance
+        stage.layout()
+        stage.slideView.state = state
+        root.layoutSubtreeIfNeeded()
+        guard let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds) else { return nil }
+        root.cacheDisplay(in: root.bounds, to: rep)
         return rep
     }
 
@@ -248,10 +241,8 @@ public final class PresentStageWindow: NSWindow {
     }
 }
 
-/// The content of the slide window: round corners, and the hover that
-/// shows the bar of controls.
+/// The content of the slide window: round corners over the slide and the bar.
 private final class PresentStageRootView: NSView {
-    var onHover: ((Bool) -> Void)?
     var onLayout: (() -> Void)?
 
     override init(frame: NSRect) {
@@ -269,47 +260,40 @@ private final class PresentStageRootView: NSView {
         super.setFrameSize(newSize)
         onLayout?()
     }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
-        addTrackingArea(NSTrackingArea(
-            rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
-    }
-
-    override func mouseEntered(with event: NSEvent) { onHover?(true) }
-    override func mouseExited(with event: NSEvent) { onHover?(false) }
 }
 
 // MARK: - The bar of controls
 
-/// The quiet bar at the top of the slide window: the place and the audio
-/// that is ready, and the buttons of Present.
+/// The bar below the slide. It always shows. On the left, the place and the
+/// audio that is ready (a press prepares every beat). In the middle,
+/// Previous, Play or Pause, Next, and Replay. On the right, Subtitles, the
+/// pace, and Close. A drag on its empty space moves the window.
 public final class PresentStageBar: NSView {
     typealias P = Metrics.Present
 
     public private(set) var buttons: [PresentStageButton] = []
     var onCommand: ((PresentStageCommand) -> Void)?
+    private let place = PresentStageLabel()
     private let status = PresentStageButton(command: .prepareAll, title: "")
-    private let play = PresentStageButton(command: .togglePlay, symbol: "play.fill", label: "Speak")
+    private let play = PresentStageButton(command: .togglePlay, symbol: "play.fill", title: "Play", prominent: true)
     private let pace = PresentStageButton(command: .togglePace, title: "")
+    private var leading: [PresentStageButton] { [status] }
+    private var middle: [PresentStageButton] { Array(buttons[1...4]) }
+    private var trailing: [PresentStageButton] { Array(buttons[5...]) }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        wantsLayer = true
-        layer?.cornerRadius = P.barCornerRadius
-        layer?.cornerCurve = .continuous
-        layer?.borderWidth = 1
         buttons = [
             status,
             PresentStageButton(command: .previousBeat, symbol: "backward.frame.fill", label: "Previous"),
             play,
+            PresentStageButton(command: .nextBeat, symbol: "forward.frame.fill", title: "Next", trailingSymbol: true),
             PresentStageButton(command: .replay, symbol: "arrow.counterclockwise", label: "Replay"),
-            PresentStageButton(command: .nextBeat, symbol: "forward.frame.fill", label: "Next"),
             PresentStageButton(command: .toggleSubtitles, symbol: "captions.bubble", label: "Subtitles"),
             pace,
             PresentStageButton(command: .close, symbol: "xmark", label: "Close"),
         ]
+        addSubview(place)
         for button in buttons {
             button.onPress = { [weak self, weak button] in
                 guard let button else { return }
@@ -333,42 +317,91 @@ public final class PresentStageBar: NSView {
     }
 
     func update(_ deck: PresentDeck) {
-        let place = "Slide \(deck.slideIndex + 1) / \(deck.slides.count)"
+        place.stringValue = "\(deck.slideIndex + 1) / \(deck.slides.count)"
+        place.setAccessibilityLabel("Slide \(deck.slideIndex + 1) of \(deck.slides.count)")
         let audio = deck.isPreparing ? "Preparing…" : "\(deck.cachedBeats)/\(deck.totalBeats) Cached"
-        status.setTitle("\(place) · \(audio)", label: "Prepare Audio. \(place). \(audio)")
-        play.setSymbol(deck.isPlaying ? "pause.fill" : "play.fill", label: deck.isPlaying ? "Pause" : "Speak")
+        status.setTitle(audio, label: "Prepare Audio. \(audio)")
+        let playing = deck.isPlaying
+        play.setSymbol(playing ? "pause.fill" : "play.fill", title: playing ? "Pause" : "Play")
         let paceName = deck.pace == .auto ? "Auto" : "Step"
         pace.setTitle(paceName, label: "Pace: \(paceName)")
         button(.toggleSubtitles).isOn = deck.showsSubtitles
         needsLayout = true
     }
 
-    override public var fittingSize: NSSize {
-        let widths = buttons.map(\.width)
-        let width = widths.reduce(0, +) + P.barSpacing * CGFloat(max(buttons.count - 1, 0)) + 2 * P.barPadding
-        return NSSize(width: width, height: P.barHeight)
+    /// The width of a group of buttons in a row.
+    private func width(_ group: [PresentStageButton]) -> CGFloat {
+        group.map(\.width).reduce(0, +) + P.barSpacing * CGFloat(max(group.count - 1, 0))
     }
 
-    override public func layout() {
-        super.layout()
-        var x = P.barPadding
-        for button in buttons {
+    /// Places `group` in a row from `x`.
+    private func place(_ group: [PresentStageButton], from x: CGFloat) {
+        var x = x
+        for button in group {
             let height = button.isPill ? P.barPillHeight : P.barButtonSize
-            button.frame = CGRect(x: x, y: (bounds.height - height) / 2, width: button.width, height: height)
+            button.frame = CGRect(x: x, y: ((bounds.height - height) / 2).rounded(), width: button.width, height: height)
             x += button.width + P.barSpacing
         }
     }
 
-    override public var wantsUpdateLayer: Bool { true }
+    override public var fittingSize: NSSize {
+        let place = ceil(place.intrinsicContentSize.width) + P.barSpacing
+        let width = place + width(leading) + width(middle) + width(trailing) + 2 * P.barGroupGap + 2 * P.barPadding
+        return NSSize(width: width, height: P.barDockHeight)
+    }
 
-    override public func updateLayer() {
-        layer?.backgroundColor = NSColor(Tokens.presentBar).cgColor
-        layer?.borderColor = NSColor(Tokens.presentBarStroke).cgColor
+    override public func layout() {
+        super.layout()
+        let placeSize = place.intrinsicContentSize
+        place.frame = CGRect(
+            x: P.barPadding, y: ((bounds.height - placeSize.height) / 2).rounded(),
+            width: ceil(placeSize.width), height: ceil(placeSize.height))
+        let leadingEnd = place.frame.maxX + P.barSpacing
+        place(leading, from: leadingEnd)
+        let trailingStart = bounds.width - P.barPadding - width(trailing)
+        place(trailing, from: trailingStart)
+        // The playback sits in the middle, and moves aside in a narrow window.
+        let middleWidth = width(middle)
+        let lowest = leadingEnd + width(leading) + P.barGroupGap
+        let highest = trailingStart - P.barGroupGap - middleWidth
+        place(middle, from: max(lowest, min((bounds.width - middleWidth) / 2, highest)).rounded())
+    }
+
+    override public var mouseDownCanMoveWindow: Bool { true }
+    override public var isOpaque: Bool { true }
+
+    override public func draw(_ dirtyRect: NSRect) {
+        NSColor(Tokens.presentBar).setFill()
+        bounds.fill()
+        NSColor(Tokens.presentBarRule).setFill()
+        CGRect(x: bounds.minX, y: bounds.maxY - P.barRule, width: bounds.width, height: P.barRule).fill()
     }
 }
 
-/// A button of the bar: a symbol, or a short text on a pill. It acts when
-/// the pointer goes up on it, and on `AXPress`.
+/// The place in the deck on the bar. A click goes through it to the bar,
+/// so a drag on it moves the window.
+final class PresentStageLabel: NSTextField {
+    init() {
+        super.init(frame: .zero)
+        isEditable = false
+        isSelectable = false
+        isBordered = false
+        drawsBackground = false
+        usesSingleLineMode = true
+        cell?.wraps = false
+        cell?.lineBreakMode = .byClipping
+        font = Typography.presentBarLabel
+        textColor = NSColor(Tokens.presentMuted)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// A button of the bar: a symbol, a short text on a pill, or both. It acts
+/// when the pointer goes up on it, and on `AXPress`.
 public final class PresentStageButton: NSView {
     typealias P = Metrics.Present
 
@@ -377,6 +410,9 @@ public final class PresentStageButton: NSView {
     private let image = NSImageView()
     private let text = NSTextField(labelWithString: "")
     let isPill: Bool
+    private let hasSymbol: Bool
+    private let trailingSymbol: Bool
+    private let prominent: Bool
     private var hovered = false {
         didSet { needsDisplay = true }
     }
@@ -384,35 +420,41 @@ public final class PresentStageButton: NSView {
         didSet { image.contentTintColor = NSColor(isOn ? Tokens.presentAccent : Tokens.presentInk) }
     }
 
+    /// A round button with only a symbol.
     init(command: PresentStageCommand, symbol: String, label: String) {
         self.command = command
         isPill = false
+        hasSymbol = true
+        trailingSymbol = false
+        prominent = false
         super.init(frame: .zero)
-        image.symbolConfiguration = .init(pointSize: P.barSymbolSize, weight: .semibold)
-        image.contentTintColor = NSColor(Tokens.presentInk)
-        addSubview(image)
         setUp()
         setSymbol(symbol, label: label)
     }
 
-    init(command: PresentStageCommand, title: String) {
+    /// A pill with a text, and a symbol before or after it.
+    init(command: PresentStageCommand, symbol: String? = nil, title: String, trailingSymbol: Bool = false, prominent: Bool = false) {
         self.command = command
         isPill = true
+        hasSymbol = symbol != nil
+        self.trailingSymbol = trailingSymbol
+        self.prominent = prominent
         super.init(frame: .zero)
-        text.font = Typography.presentBarLabel
-        text.textColor = NSColor(Tokens.presentInk)
-        text.alignment = .center
-        addSubview(text)
         setUp()
-        setTitle(title, label: title)
+        if let symbol { setSymbol(symbol, title: title) } else { setTitle(title, label: title) }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     private func setUp() {
-        wantsLayer = true
-        layer?.cornerRadius = (isPill ? P.barPillHeight : P.barButtonSize) / 2
+        image.symbolConfiguration = .init(pointSize: P.barSymbolSize, weight: .semibold)
+        image.contentTintColor = NSColor(Tokens.presentInk)
+        text.font = Typography.presentBarLabel
+        text.textColor = NSColor(Tokens.presentInk)
+        text.alignment = .center
+        if hasSymbol { addSubview(image) }
+        if isPill { addSubview(text) }
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
     }
@@ -423,27 +465,65 @@ public final class PresentStageButton: NSView {
         toolTip = label
     }
 
+    /// A symbol and a text that says the same, as on Play and Next.
+    func setSymbol(_ symbol: String, title: String) {
+        text.stringValue = title
+        setSymbol(symbol, label: title)
+        needsLayout = true
+    }
+
     func setTitle(_ title: String, label: String) {
         text.stringValue = title
         setAccessibilityLabel(label)
         toolTip = label
+        needsLayout = true
     }
 
+    private var symbolWidth: CGFloat { hasSymbol ? P.barSymbolSize + 2 : 0 }
+
     var width: CGFloat {
-        isPill ? ceil(text.intrinsicContentSize.width) + 2 * P.barPillPadding : P.barButtonSize
+        guard isPill else { return P.barButtonSize }
+        let gap = hasSymbol ? symbolWidth + P.barPillGap : 0
+        return ceil(text.intrinsicContentSize.width) + gap + 2 * P.barPillPadding
     }
 
     override public func layout() {
         super.layout()
-        image.frame = bounds
+        guard isPill else {
+            image.frame = bounds
+            return
+        }
         let height = text.intrinsicContentSize.height
-        text.frame = CGRect(x: 0, y: (bounds.height - height) / 2, width: bounds.width, height: height)
+        let textWidth = ceil(text.intrinsicContentSize.width)
+        guard hasSymbol else {
+            text.frame = CGRect(x: 0, y: (bounds.height - height) / 2, width: bounds.width, height: height)
+            return
+        }
+        var x = P.barPillPadding
+        let symbol = CGRect(x: 0, y: 0, width: symbolWidth, height: bounds.height)
+        let label = CGRect(x: 0, y: ((bounds.height - height) / 2).rounded(), width: textWidth, height: height)
+        if trailingSymbol {
+            text.frame = label.offsetBy(dx: x, dy: 0)
+            x += textWidth + P.barPillGap
+            image.frame = symbol.offsetBy(dx: x, dy: 0)
+        } else {
+            image.frame = symbol.offsetBy(dx: x, dy: 0)
+            x += symbolWidth + P.barPillGap
+            text.frame = label.offsetBy(dx: x, dy: 0)
+        }
     }
 
-    override public var wantsUpdateLayer: Bool { true }
-
-    override public func updateLayer() {
-        layer?.backgroundColor = hovered ? NSColor(Tokens.presentBarHover).cgColor : NSColor.clear.cgColor
+    override public func draw(_ dirtyRect: NSRect) {
+        let radius = bounds.height / 2
+        let shape = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+        if prominent {
+            NSColor(Tokens.presentBarPrimary).setFill()
+            shape.fill()
+        }
+        if hovered {
+            NSColor(Tokens.presentBarHover).setFill()
+            shape.fill()
+        }
     }
 
     override public func updateTrackingAreas() {

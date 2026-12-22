@@ -2,7 +2,7 @@
   "title": "Present",
   "columns": 2,
   "buttons": [
-    { "id": "speak-pause", "label": "Speak / Pause", "symbol": "playpause.fill",
+    { "id": "speak-pause", "label": "Play / Pause", "symbol": "playpause.fill",
       "action": { "type": "shortcut", "modifiers": ["command"], "key": "return" } },
     { "id": "replay", "label": "Replay", "symbol": "arrow.counterclockwise",
       "action": { "type": "shortcut", "modifiers": ["command"], "key": "r" } },

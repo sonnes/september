@@ -15,11 +15,11 @@ extension Typography {
         return NSFont(descriptor: serif, size: size) ?? system
     }
     public static func presentCode(_ size: CGFloat) -> NSFont { .monospacedSystemFont(ofSize: size, weight: .regular) }
-    /// The number of the slide, and the label of a code card.
+    /// The label of a code card.
     public static func presentCaption(_ size: CGFloat) -> NSFont { .monospacedDigitSystemFont(ofSize: size, weight: .medium) }
     /// The subtitles: SF Pro, medium, for reading at a distance.
     public static func presentSubtitles(_ size: CGFloat) -> NSFont { .systemFont(ofSize: size, weight: .medium) }
 
-    /// The status pill and the pace of the bar of controls.
+    /// The place, the pills, and the pace of the bar of controls.
     public static var presentBarLabel: NSFont { .monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold) }
 }

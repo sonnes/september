@@ -86,7 +86,6 @@ public final class PresentSlideView: NSView {
         case .quote: drawQuote(state.slide, in: content, scale: scale)
         case .statement: drawStatement(state.spokenText, in: content, scale: scale)
         }
-        if state.count > 1 { drawNumber(state, scale: scale) }
     }
 
     // MARK: - Layouts
@@ -185,13 +184,6 @@ public final class PresentSlideView: NSView {
         } draw: { elements, _ in
             self.stack(elements, gap: 0, in: frame, centered: true)
         }
-    }
-
-    private func drawNumber(_ state: PresentSlideState, scale: CGFloat) {
-        let number = text("\(state.index + 1) / \(state.count)", Typography.presentCaption(P.slideNumber * scale), Tokens.presentMuted)
-        let size = number.size()
-        let inset = P.slideNumberInset * scale
-        number.draw(at: CGPoint(x: bounds.maxX - inset - size.width, y: bounds.maxY - inset - size.height))
     }
 
     // MARK: - Subtitles

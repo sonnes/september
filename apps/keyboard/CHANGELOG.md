@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Write
+
+- The controls of Present always show in a bar below the slide, and never cover it. Play and Next have labels, and the place (`1 / 3`) is at the left of the bar.
+- Present makes no narration on its own. It opens paused, and speaks only after Play. A beat fetches its audio only when it plays, and only Prepare Audio fetches ahead.
+- Step is the default pace. Play speaks the beats of one slide, and then stops. Next and Previous stop the speech and move with no sound. Auto still plays on across slides.
+
 ## 0.10.0
 
 ### Write

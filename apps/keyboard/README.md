@@ -499,13 +499,13 @@ spoken paragraph. A click on it, or Option-Return in the paragraph, speaks
 that beat, and a second press stops it. The Write panel has Voice Tag (`[`),
 Slide Break (`---`), and Present.
 
-Present opens one borderless 16:9 window above the keyboard. The papers hide
-and stay open. The slide has no chrome at rest. With the pointer on the
-window, a bar fades in at its top: the place and the cached audio (a press
-prepares the audio of every beat), Previous, Speak or Pause, Replay, Next,
-Subtitles, Pace (Auto or Step), and Close. The bar is in the accessibility
-tree even while it is hidden, so Switch Control and Voice Control reach it.
-A drag on the slide moves the window, and a drag of its edges resizes it.
+Present opens one borderless window above the keyboard: a 16:9 slide, and
+below it a bar of controls that always shows. The papers hide and stay open.
+The bar never covers the slide. On its left are the place (`1 / 3`) and the
+cached audio (a press prepares the audio of every beat). In its middle are
+Previous, Play or Pause, Next, and Replay. On its right are Subtitles, Pace
+(Step or Auto), and Close. A drag on the slide or on the empty bar moves the
+window, and a drag of its edges resizes it.
 Control-Command-F makes it full screen, so it can go to a projector or a
 shared screen in a call.
 
@@ -517,7 +517,7 @@ window:
 
 | Key | Action |
 |---|---|
-| Space, Command-Return | Speak or Pause |
+| Space, Command-Return | Play or Pause |
 | Right, Command-] | Next beat |
 | Left, Command-[ | Previous beat |
 | Down, Command-Down | Next slide |
@@ -530,15 +530,22 @@ window:
 | Control-Command-F | Full screen |
 | Esc, Command-W, Command-., Shift-Command-Return | Back to the paper |
 
-Auto pace goes on to the next slide after the last beat. Step pace waits at
-the end of each slide. A slide with no beat speaks its words when you choose
-it, and auto pace waits 2.2 seconds on it.
+Present opens paused on the first slide, and makes no narration until you
+press Play. Step pace is the default: Play speaks the beats of the slide,
+and at the end of the slide Play shows again. Next, Previous, and the other
+moves stop the speech and stay paused, so a move never makes narration.
+Auto pace goes on to the next slide after the last beat, and a move while it
+plays goes on playing from there. Replay speaks the beat again. A slide with
+no beat speaks its words when you press Play on it, and auto pace waits 2.2
+seconds on it.
 
 ElevenLabs audio is cached in `~/Library/Caches/app.september.keyboard/present-audio`,
 one MP3 and one JSON of word times for each segment. The key is the SHA-256 of
 the text, the voice, the model, and the voice settings, so a second run plays
-with no request. Present prepares the next 2 beats while a beat speaks. If
-ElevenLabs fails, the system voice speaks the beat, and Present goes on.
+with no request. Present fetches the audio of a beat only when the beat
+plays. It fetches no beat ahead. Prepare Audio, or Shift-Command-A, fetches
+every beat at once. If ElevenLabs fails, the system voice speaks the beat,
+and Present goes on.
 
 Settings opens the Settings window. Both windows take focus. The menu bar item
 also opens them. After a press through `AXPress`, macOS refuses to activate

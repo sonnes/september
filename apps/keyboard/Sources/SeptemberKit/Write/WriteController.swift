@@ -438,7 +438,8 @@ public final class WriteController: WriteReading, TextInserting {
     // MARK: - Present
 
     /// Opens the active paper as slides in one window above the keyboard,
-    /// and speaks from the first beat. The papers hide, and stay open.
+    /// paused on the first beat. Nothing speaks until Play. The papers hide,
+    /// and stay open.
     private func present() {
         guard !desk.isOpen, !isPresenting, !papers.isEmpty else { return }
         save()
@@ -457,7 +458,6 @@ public final class WriteController: WriteReading, TextInserting {
         }
         stage.show(in: deskArea.0)
         host?.writePanelChanged(.present)
-        deck.togglePlay()
         host?.writeCaretMoved(caret)
     }
 

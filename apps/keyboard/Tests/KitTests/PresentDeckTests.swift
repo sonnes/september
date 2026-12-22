@@ -28,12 +28,12 @@ private func deck(_ markdown: String = sample, voice: FakeVoice = FakeVoice(), s
 
 @MainActor
 func presentDeckTests() async {
-    test("a deck starts on the first beat, paused, on Auto with no subtitles") {
+    test("a deck starts on the first beat, paused, on Step with no subtitles") {
         let deck = deck()
         expectEqual(deck.slideIndex, 0)
         expectEqual(deck.beatIndex, 0)
         expect(!deck.isPlaying)
-        expectEqual(deck.pace, .auto)
+        expectEqual(deck.pace, .step)
         expect(!deck.showsSubtitles)
         expectEqual(deck.currentBeat?.cleanText, "First.")
         expectEqual(deck.totalBeats, 3)
@@ -44,6 +44,7 @@ func presentDeckTests() async {
         let voice = FakeVoice()
         let sleeper = FakeSleeper()
         let deck = deck(voice: voice, sleeper: sleeper)
+        deck.pace = .auto
         deck.togglePlay()
         expect(deck.isPlaying)
         await deck.waitForPlayback()
@@ -53,33 +54,70 @@ func presentDeckTests() async {
         expect(!deck.isPlaying)
     }
 
-    await asyncTest("a beat that starts fetches the next two beats") {
+    await asyncTest("a beat that plays fetches no other beat") {
+        let voice = FakeVoice()
+        voice.holds = true
+        let deck = deck(voice: voice)
+        deck.pace = .auto
+        deck.togglePlay()
+        await voice.waitUntilSpoken(1)
+        for _ in 0..<5 { await Task.yield() }
+        expectEqual(voice.prefetched, [], "only Prepare Audio fetches ahead")
+        voice.finish()
+        await voice.waitUntilSpoken(2)
+        for _ in 0..<5 { await Task.yield() }
+        expectEqual(voice.prefetched, [])
+        deck.stop()
+        expect(!deck.isPlaying)
+    }
+
+    await asyncTest("Step plays the beats of one slide, then stops, and Next moves on with no sound") {
+        let voice = FakeVoice()
+        let deck = deck(voice: voice)
+        deck.togglePlay()
+        expect(deck.isPlaying)
+        await deck.waitForPlayback()
+        expectEqual(voice.spoken, ["First.", "Second."])
+        expectEqual(deck.slideIndex, 0)
+        expect(!deck.isPlaying, "Play shows again at the end of the slide")
+        deck.nextBeat()
+        await deck.waitForPlayback()
+        expectEqual(deck.slideIndex, 1)
+        expect(!deck.isPlaying)
+        deck.nextSlide()
+        await deck.waitForPlayback()
+        expectEqual(deck.slideIndex, 2)
+        expectEqual(voice.spoken, ["First.", "Second."], "Next makes no narration")
+        expectEqual(voice.prefetched, [])
+        deck.togglePlay()
+        await deck.waitForPlayback()
+        expectEqual(voice.spoken, ["First.", "Second.", "Three\nonly a list"])
+        expect(!deck.isPlaying)
+    }
+
+    await asyncTest("Step: Next while a beat speaks stops the speech and moves with no sound") {
         let voice = FakeVoice()
         voice.holds = true
         let deck = deck(voice: voice)
         deck.togglePlay()
         await voice.waitUntilSpoken(1)
+        deck.nextBeat()
         for _ in 0..<5 { await Task.yield() }
-        expectEqual(voice.prefetched, ["Second.", "Third."])
-        deck.stop()
-        expect(!deck.isPlaying)
-    }
-
-    await asyncTest("Step plays the beats of one slide, then waits for Next") {
-        let voice = FakeVoice()
-        let deck = deck(voice: voice)
-        deck.pace = .step
+        expectEqual(deck.beatIndex, 1)
+        expect(!deck.isPlaying, "Next pauses in Step")
+        expect(voice.stops >= 1, "the speech stops at once")
+        expectEqual(voice.spoken, ["First."])
         deck.togglePlay()
-        await deck.waitForPlayback()
-        expectEqual(voice.spoken, ["First.", "Second."])
-        expectEqual(deck.slideIndex, 0)
+        await voice.waitUntilSpoken(2)
         deck.nextSlide()
-        await deck.waitForPlayback()
-        expectEqual(voice.spoken, ["First.", "Second.", "Third."])
+        for _ in 0..<5 { await Task.yield() }
         expectEqual(deck.slideIndex, 1)
+        expect(!deck.isPlaying)
+        expectEqual(voice.spoken, ["First.", "Second."])
+        expectEqual(voice.prefetched, [])
     }
 
-    await asyncTest("Next while paused moves without a sound, and Next while playing continues there") {
+    await asyncTest("Next while paused moves without a sound, and Auto Next while playing continues there") {
         let voice = FakeVoice()
         voice.holds = true
         let deck = deck(voice: voice)
@@ -95,6 +133,7 @@ func presentDeckTests() async {
         deck.firstSlide()
         expectEqual(voice.spoken, [])
 
+        deck.pace = .auto
         deck.togglePlay()
         await voice.waitUntilSpoken(1)
         deck.nextSlide()
@@ -106,6 +145,19 @@ func presentDeckTests() async {
         expectEqual(voice.spoken.last, "Third.")
         deck.togglePlay()
         expect(!deck.isPlaying)
+    }
+
+    await asyncTest("Replay speaks the beat again") {
+        let voice = FakeVoice()
+        voice.holds = true
+        let deck = deck(voice: voice)
+        deck.replayBeat()
+        await voice.waitUntilSpoken(1)
+        expect(deck.isPlaying, "Replay is a request to speak")
+        deck.replayBeat()
+        await voice.waitUntilSpoken(2)
+        expectEqual(voice.spoken, ["First.", "First."])
+        deck.stop()
     }
 
     await asyncTest("Speak on a slide with no beat reads the slide") {
@@ -150,8 +202,8 @@ func presentDeckTests() async {
         deck.toggleSubtitles()
         expect(deck.showsSubtitles)
         deck.togglePace()
-        expectEqual(deck.pace, .step)
-        deck.togglePace()
         expectEqual(deck.pace, .auto)
+        deck.togglePace()
+        expectEqual(deck.pace, .step)
     }
 }
