@@ -73,4 +73,16 @@ func writeMarkdownTests() {
         expectEqual(WriteInline.link(in: line, at: 2), nil)
         expectEqual(WriteInline.link(in: "mail mailto:a@b.com" as NSString, at: 8), .url("mailto:a@b.com"))
     }
+
+    test("an audio tag is an inline mark, outside code, links, and task boxes") {
+        let spans = WriteInline.spans(in: "Hi [warmly] `[x]` [[A]] [a](b) [pause 1s]" as NSString)
+        let tags = spans.filter {
+            if case .audioTag = $0.kind { return true }
+            return false
+        }
+        expectEqual(tags.map(\.kind), [.audioTag(label: "warmly", isPause: false), .audioTag(label: "pause 1s", isPause: true)])
+        expectEqual(tags.first?.range, NSRange(location: 3, length: 8))
+        expectEqual(tags.first?.content, NSRange(location: 4, length: 6))
+        expect(!WriteInline.spans(in: "- [ ] task" as NSString).contains { $0.kind == .audioTag(label: " ", isPause: false) })
+    }
 }

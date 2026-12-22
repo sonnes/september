@@ -1,10 +1,10 @@
 import Foundation
 
-/// The panels shipped with the app: the Text and System keypads, and the two
-/// panels of Write.
+/// The panels shipped with the app: the Text and System keypads, and the
+/// three panels of Write.
 ///
-/// File names are the identity: `text.json`, `system.json`, `write.json`, and
-/// `write-documents.json`.
+/// File names are the identity: `text.json`, `system.json`, `write.json`,
+/// `write-documents.json`, and `write-present.json`.
 public struct PanelStore: Sendable {
     public let text: PanelDefinition
     public let system: PanelDefinition
@@ -12,17 +12,21 @@ public struct PanelStore: Sendable {
     public let write: PanelDefinition
     /// The keys of the Write desk.
     public let writeDocuments: PanelDefinition
+    /// The keys of Present: play, move, and go back to the paper.
+    public let writePresent: PanelDefinition
 
     public init(
         text: PanelDefinition,
         system: PanelDefinition,
         write: PanelDefinition,
-        writeDocuments: PanelDefinition
+        writeDocuments: PanelDefinition,
+        writePresent: PanelDefinition
     ) {
         self.text = text
         self.system = system
         self.write = write
         self.writeDocuments = writeDocuments
+        self.writePresent = writePresent
     }
 
     /// The key combinations of the Text and System keypads.
@@ -36,11 +40,12 @@ public struct PanelStore: Sendable {
                 })
     }
 
-    /// The keys of the paper or the desk of Write.
+    /// The keys of the paper, the desk, or Present of Write.
     public func writePanel(for panel: WritePanel) -> PanelDefinition {
         switch panel {
         case .paper: write
         case .desk: writeDocuments
+        case .present: writePresent
         }
     }
 
@@ -64,7 +69,8 @@ public struct PanelStore: Sendable {
             text: try load("text"),
             system: try load("system"),
             write: try load("write"),
-            writeDocuments: try load("write-documents")
+            writeDocuments: try load("write-documents"),
+            writePresent: try load("write-present")
         )
     }
 }

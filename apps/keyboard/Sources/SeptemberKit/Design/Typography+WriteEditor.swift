@@ -36,6 +36,13 @@ extension Typography {
     public static var writeFindMatches: NSFont { .monospacedDigitSystemFont(ofSize: 12, weight: .regular) }
     /// A title in the list of a `[[` link.
     public static var writeCompletion: NSFont { .systemFont(ofSize: 13) }
+    /// The hint of an audio tag in the list of a `[`.
+    public static var writeCompletionHint: NSFont { .systemFont(ofSize: 11.5) }
+
+    /// An audio tag on the paper: a smaller, medium sans-serif in its pill.
+    public static var writeAudioTag: NSFont {
+        .systemFont(ofSize: WriteSize.audioTagScale * WriteSize.textSize, weight: .medium)
+    }
 
     /// The save error at the top of the paper.
     public static var writeNotice: NSFont { .systemFont(ofSize: 11) }

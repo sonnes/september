@@ -474,6 +474,72 @@ shows the file in `~/Documents/September`. Each card is a button, and its
 spoken label is the title, the date, and the first line. The lines of a card
 have no Markdown marks. `MarkdownText` holds the rule.
 
+### Present
+
+Present turns the active paper into slides in the manner of iA Presenter, and
+speaks them with the voice of the keyboard. Press Present in the header of
+the paper, Shift-Command-Return, or the Present key of the Write panel.
+
+The note is the script:
+
+- A rule (`---`) starts a slide. With no rule, each `#` and `##` heading starts
+  a slide. With neither, the note is one slide.
+- Headings, lists, quotes, tables, and code show on the slide.
+- A flush-left paragraph is the voiceover. Each paragraph is a beat, and the
+  audience never sees it.
+- A line that starts with `//` is a note to yourself. Present skips it.
+- An audio tag such as `[warmly]` or `[chuckles]` directs Eleven v3, and
+  `[pause 1s]` waits. Other voices skip the tags. `AudioTags` holds the rules.
+
+On the paper, an audio tag shows as a pill, a pause as a teal pill, and a
+`//` line in muted italic. `[` at the start of a word lists the tags of
+`AudioTagCatalog`, and Backspace after a tag deletes the whole tag. With a
+rule or a tag in the note, a small voice mark sits in the margin of each
+spoken paragraph. A click on it, or Option-Return in the paragraph, speaks
+that beat, and a second press stops it. The Write panel has Voice Tag (`[`),
+Slide Break (`---`), and Present.
+
+Present opens one borderless 16:9 window above the keyboard. The papers hide
+and stay open. The slide has no chrome at rest. With the pointer on the
+window, a bar fades in at its top: the place and the cached audio (a press
+prepares the audio of every beat), Previous, Speak or Pause, Replay, Next,
+Subtitles, Pace (Auto or Step), and Close. The bar is in the accessibility
+tree even while it is hidden, so Switch Control and Voice Control reach it.
+A drag on the slide moves the window, and a drag of its edges resizes it.
+Control-Command-F makes it full screen, so it can go to a projector or a
+shared screen in a call.
+
+While Present runs, the Write tab of My Panel shows the Present keys, and the
+input bar shows the beat that speaks, with no tags, and the spoken word
+selected. The Write button of the keyboard brings the slide window back to
+the front, and the papers stay hidden until Present ends. The keys of the
+window:
+
+| Key | Action |
+|---|---|
+| Space, Command-Return | Speak or Pause |
+| Right, Command-] | Next beat |
+| Left, Command-[ | Previous beat |
+| Down, Command-Down | Next slide |
+| Up, Command-Up | Previous slide |
+| Home, End | First or last slide |
+| R, Command-R | Replay the beat |
+| S, Shift-Command-S | Subtitles |
+| P, Shift-Command-P | Pace: Auto or Step |
+| Shift-Command-A | Prepare the audio |
+| Control-Command-F | Full screen |
+| Esc, Command-W, Command-., Shift-Command-Return | Back to the paper |
+
+Auto pace goes on to the next slide after the last beat. Step pace waits at
+the end of each slide. A slide with no beat speaks its words when you choose
+it, and auto pace waits 2.2 seconds on it.
+
+ElevenLabs audio is cached in `~/Library/Caches/app.september.keyboard/present-audio`,
+one MP3 and one JSON of word times for each segment. The key is the SHA-256 of
+the text, the voice, the model, and the voice settings, so a second run plays
+with no request. Present prepares the next 2 beats while a beat speaks. If
+ElevenLabs fails, the system voice speaks the beat, and Present goes on.
+
 Settings opens the Settings window. Both windows take focus. The menu bar item
 also opens them. After a press through `AXPress`, macOS refuses to activate
 the keyboard. Then the window shows on top of the app in front, and it takes
@@ -640,6 +706,7 @@ swift run Keyboard --snapshot out.png --talk --typed "Can we"           # the Ta
 swift run Keyboard --snapshot out.png --talk --spoken 4                 # Speak stops on word 4, counted from 0
 swift run Keyboard --snapshot out.png --write --paper story.md         # the Write paper open above the keyboard
 swift run Keyboard --snapshot out.png --write --paper a.md --paper b.md # two Write papers in the cascade
+swift run Keyboard --snapshot out.png --write --paper talk.md --present --slide 2 [--subtitles] # Present above the keyboard
 ```
 
 ### Media of the keyboard page
@@ -671,6 +738,7 @@ swift run WriteLab --desk                               # also opens the desk of
 swift run WriteLab --folder /tmp/notes                  # another folder of documents
 swift run WriteLab --snapshot out.png [--dark]          # render the sample document and quit
 swift run WriteLab --snapshot out.png --file notes.md   # render a file and quit
+swift run WriteLab --snapshot out.png --file talk.md --present --slide 2 [--subtitles] [--dark]  # render slide 2 of Present
 swift run WriteLab --debug                              # print the paper frames each second, and draw the paper to /tmp/writelab-<n>.png
 ```
 

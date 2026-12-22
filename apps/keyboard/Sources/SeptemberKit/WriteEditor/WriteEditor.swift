@@ -49,6 +49,9 @@ public final class WriteEditor: NSObject, WriteEditing, TextInserting {
     public var onOverlayKey: ((WriteOverlayKey) -> Bool)?
     /// The user clicked the text.
     public var onTextClick: (() -> Void)?
+    /// The user asked to hear a spoken paragraph: a press on its voice mark,
+    /// or Option-Return in it. The value is the Markdown of the paragraph.
+    public var onPreviewBeat: ((String) -> Void)?
     /// The titles of the documents, for a `[[` link.
     public var documentTitles: () -> [String] = { [] }
     /// The clipboard of Paste and of Command-K.
@@ -71,6 +74,8 @@ public final class WriteEditor: NSObject, WriteEditing, TextInserting {
     private var isNewDocument = false
     private var loading = false
     private var lastCaret: EditorCaret?
+    /// True when the last edit left the note with voice marks.
+    private var showedVoiceMarks = false
     /// The lines below an edit that the styler styled again for a fence.
     private var restyled: NSRange?
 
@@ -495,12 +500,28 @@ public final class WriteEditor: NSObject, WriteEditing, TextInserting {
             x: view.bounds.width - M.findInset - size.width, y: M.findInset, width: size.width, height: M.findHeight)
     }
 
-    // MARK: - [[ links
+    // MARK: - Beats
 
-    /// The titles that the list of a `[[` link shows.
+    /// Speaks the spoken paragraph at `location`. It gives false when the
+    /// line is no spoken paragraph.
+    func previewBeat(at location: Int) -> Bool {
+        guard let paragraph = layoutManager.spokenParagraph(at: location) else { return false }
+        previewBeat(paragraph)
+        return true
+    }
+
+    func previewBeat(_ paragraph: NSRange) {
+        onPreviewBeat?((storage.string as NSString).substring(with: paragraph))
+    }
+
+    // MARK: - [[ links and [ audio tags
+
+    /// The titles of a `[[` link, or the tags of a `[`, that the list shows.
     public private(set) var completions: [String] = []
     /// The selected title of the list.
     public private(set) var selectedCompletion: Int?
+    /// What the list completes, or nil while it is hidden.
+    public private(set) var completionMode: WriteCompletionMode?
     private var token: WriteCompletion.Token?
     /// The `[[` where the user pressed Esc. The list stays hidden until the
     /// caret leaves it.
@@ -517,23 +538,29 @@ public final class WriteEditor: NSObject, WriteEditing, TextInserting {
     func commitCompletion() -> Bool {
         guard let token, let index = selectedCompletion, completions.indices.contains(index) else { return false }
         let title = completions[index]
+        let mode = completionMode
         hideCompletion()
-        textView.apply(WriteCompletion.complete(token, title: title, in: storage.string as NSString))
+        let text = storage.string as NSString
+        textView.apply(
+            mode == .audioTag
+                ? WriteCompletion.completeAudioTag(token, tag: title, in: text)
+                : WriteCompletion.complete(token, title: title, in: text))
         return true
     }
 
     func moveCompletion(by offset: Int) -> Bool {
         guard !completions.isEmpty else { return false }
         selectedCompletion = ((selectedCompletion ?? 0) + offset + completions.count) % completions.count
-        completionList.show(completions, selected: selectedCompletion ?? 0)
+        showCompletionRows()
         return true
     }
 
     private func updateCompletion() {
         let selection = textView.selectedRange()
-        guard selection.length == 0,
-            let found = WriteCompletion.token(in: storage.string as NSString, caret: selection.location)
-        else {
+        let text = storage.string as NSString
+        let wiki = selection.length == 0 ? WriteCompletion.token(in: text, caret: selection.location) : nil
+        let tag = selection.length == 0 && wiki == nil ? WriteCompletion.audioTagToken(in: text, caret: selection.location) : nil
+        guard let found = wiki ?? tag else {
             dismissedToken = nil
             hideCompletion()
             return
@@ -542,22 +569,38 @@ public final class WriteEditor: NSObject, WriteEditing, TextInserting {
             hideCompletion()
             return
         }
-        let titles = WriteCompletion.matches(documentTitles(), query: found.query)
+        let mode: WriteCompletionMode = wiki != nil ? .wiki : .audioTag
+        let items =
+            mode == .wiki
+            ? WriteCompletion.matches(documentTitles(), query: found.query)
+            : AudioTagCatalog.matches(prefix: found.query).map(\.tag)
         token = found
-        guard !titles.isEmpty else {
+        guard !items.isEmpty else {
             hideCompletion()
             return
         }
-        if titles != completions { selectedCompletion = 0 }
-        completions = titles
-        completionList.show(titles, selected: selectedCompletion ?? 0)
+        if items != completions || mode != completionMode { selectedCompletion = 0 }
+        completions = items
+        completionMode = mode
+        showCompletionRows()
         isCompletionShown = true
         placeCompletion()
+    }
+
+    /// The rows of the list: a title, or a tag with the hint of its preset.
+    private func showCompletionRows() {
+        let rows: [WriteCompletionList.Item] = completions.map { item in
+            guard completionMode == .audioTag else { return WriteCompletionList.Item(title: item, hint: nil) }
+            return WriteCompletionList.Item(
+                title: "[\(item)]", hint: AudioTagCatalog.presets.first { $0.tag == item }?.hint)
+        }
+        completionList.show(rows, selected: selectedCompletion ?? 0, mode: completionMode ?? .wiki)
     }
 
     private func hideCompletion() {
         completions = []
         selectedCompletion = nil
+        completionMode = nil
         token = nil
         isCompletionShown = false
         completionPanel.parent?.removeChildWindow(completionPanel)
@@ -683,6 +726,11 @@ extension WriteEditor: NSTextViewDelegate {
             layoutManager.invalidateDisplay(forCharacterRange: range)
         }
         isNewDocument = false
+        let marks = layoutManager.showsVoiceMarks
+        if marks != showedVoiceMarks {
+            showedVoiceMarks = marks
+            layoutManager.invalidateDisplay(forCharacterRange: NSRange(location: 0, length: storage.length))
+        }
         measure()
         if isFindOpen { runFind(from: textView.selectedRange().location) }
         onTextChange?()
@@ -701,6 +749,14 @@ extension WriteEditor: NSTextViewDelegate {
         textView.caretOverlay.update()
         reportCaret()
     }
+}
+
+/// What the list of the paper completes.
+public enum WriteCompletionMode: Equatable, Sendable {
+    /// The title of a document after `[[`.
+    case wiki
+    /// An audio tag after `[`.
+    case audioTag
 }
 
 /// A key on the text that a panel of the paper can take.

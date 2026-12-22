@@ -29,6 +29,21 @@ extension Metrics {
         /// The space between inline code and its pill.
         public static let inlineCodePadding = CGSize(width: 3, height: 1)
         public static let inlineCodeCornerRadius: CGFloat = 4
+        /// The text size of an audio tag, in `em`.
+        public static let audioTagScale: CGFloat = 0.78
+        /// The space between an audio tag and its pill.
+        public static let audioTagPadding = CGSize(width: 4, height: 2)
+        public static let audioTagCornerRadius: CGFloat = 7
+        /// The voice mark in the gutter of a spoken paragraph: three bars,
+        /// as heights in `em` of body text, right of the gutter middle.
+        public static let voiceMarkBars: [CGFloat] = [0.32, 0.62, 0.44]
+        public static let voiceMarkBarWidth: CGFloat = 2
+        public static let voiceMarkBarGap: CGFloat = 2
+        /// The space between the voice mark and the prose.
+        public static let voiceMarkGap: CGFloat = 16
+        /// The space around the voice mark that a click still hits.
+        public static let voiceMarkHitSlop: CGFloat = 6
+        public static let voiceMarkOpacity: Double = 0.6
         /// The width of the gutter at the left of the prose, where the marks
         /// of the headings, the lists, and the quotes hang.
         public static let gutterWidth: CGFloat = 48

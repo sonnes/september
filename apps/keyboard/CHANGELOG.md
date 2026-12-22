@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Write
+
+- Present turns the active paper into slides in the manner of iA Presenter, spoken in your voice. A rule (`---`) starts a slide, and headings, lists, quotes, tables, and code show on it. Each flush-left paragraph is a beat of voiceover that the audience does not see. A `//` line is a note to yourself.
+- Present opens one clean 16:9 window above the keyboard. A bar of controls fades in only with the pointer on the window, and stays in reach of Switch Control and Voice Control. Subtitles with the spoken word highlighted are optional.
+- While Present runs, My Panel shows the Present keys, and the input bar shows the line that speaks.
+- Audio tags such as `[warmly]`, `[chuckles]`, and `[pause 1s]` direct Eleven v3. On the paper they show as pills, and `[` lists them. Other voices skip the tags.
+- A voice mark in the margin of a spoken paragraph, or Option-Return in it, speaks that beat.
+- The Write panel has Voice Tag, Slide Break, and Present.
+
+### Speech
+
+- ElevenLabs audio of Present is cached on disk by the text and the voice settings, so a second run plays at once. Present prepares the next 2 beats while one speaks, and Prepare Audio fetches all of them. If ElevenLabs fails, the system voice speaks the beat.
+
 ## 0.9.0
 
 ### Write

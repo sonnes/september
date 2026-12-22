@@ -128,6 +128,8 @@ public struct WriteSpan: Equatable, Sendable {
         case code
         case link(url: String)
         case wiki(target: String)
+        /// A direction to the voice, such as `[warmly]`, or a pause tag.
+        case audioTag(label: String, isPause: Bool)
     }
 
     public let kind: Kind
@@ -144,7 +146,7 @@ public struct WriteSpan: Equatable, Sendable {
 }
 
 /// The inline marks of one line: bold, italic, strikethrough, code, links,
-/// and `[[` links to documents.
+/// `[[` links to documents, and audio tags.
 public enum WriteInline {
     /// The marks of `line`, in the order of their start. Marks inside code
     /// are text.
@@ -184,6 +186,12 @@ public enum WriteInline {
         taken += bold.flatMap { [NSRange(location: $0.range.location, length: 2), NSRange(location: $0.content.upperBound, length: 2)] }
         add(Pattern.italicStar, contentGroup: 1, keepsTaken: false) { _ in .italic }
         add(Pattern.italicUnderscore, contentGroup: 1, keepsTaken: false) { _ in .italic }
+        // `AudioTags` leaves out task boxes, links, and code by itself.
+        for tag in AudioTags.tags(in: line) where free(tag.range) {
+            spans.append(WriteSpan(
+                kind: .audioTag(label: tag.label, isPause: tag.isPause), range: tag.range,
+                content: NSRange(location: tag.range.location + 1, length: tag.range.length - 2)))
+        }
         return spans.sorted { $0.range.location < $1.range.location }
     }
 

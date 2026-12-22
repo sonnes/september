@@ -62,6 +62,9 @@ final class WriteLayoutManager: NSLayoutManager {
             case .task(let checked):
                 guard let box = taskBox(forLineAt: paragraph.location) else { continue }
                 drawCheckbox(box.offsetBy(dx: origin.x, dy: origin.y), checked: checked)
+            case .body:
+                guard textContainers.count == 1, let mark = voiceMark(forLineAt: paragraph.location) else { continue }
+                drawVoiceMark(mark.offsetBy(dx: origin.x, dy: origin.y))
             default:
                 break
             }
@@ -85,6 +88,104 @@ final class WriteLayoutManager: NSLayoutManager {
                 NSColor(Tokens.writeCodeTint).setFill()
                 NSBezierPath(roundedRect: pill, xRadius: M.inlineCodeCornerRadius, yRadius: M.inlineCodeCornerRadius).fill()
             }
+        }
+
+        storage.enumerateAttribute(.writeAudioTag, in: characters) { value, range, _ in
+            guard let isPause = value as? Bool else { return }
+            let glyphs = NSIntersectionRange(glyphRange(forCharacterRange: range, actualCharacterRange: nil), page)
+            guard glyphs.length > 0 else { return }
+            enumerateLineFragments(forGlyphRange: glyphs) { _, _, _, lineGlyphs, _ in
+                let part = NSIntersectionRange(glyphs, lineGlyphs)
+                guard part.length > 0 else { return }
+                let rect = self.boundingRect(forGlyphRange: part, in: container)
+                let font = Typography.writeAudioTag
+                let height = font.ascender - font.descender + 2 * M.audioTagPadding.height
+                let pill = CGRect(
+                    x: rect.minX - M.audioTagPadding.width, y: rect.midY - height / 2,
+                    width: rect.width + 2 * M.audioTagPadding.width, height: height
+                ).offsetBy(dx: origin.x, dy: origin.y)
+                NSColor(isPause ? Tokens.writePauseTagTint : Tokens.writeAudioTagTint).setFill()
+                NSBezierPath(roundedRect: pill, xRadius: M.audioTagCornerRadius, yRadius: M.audioTagCornerRadius).fill()
+            }
+        }
+    }
+
+    // MARK: - Voice marks
+
+    /// True when the text reads as a deck: it has a rule or an audio tag.
+    /// Only then do the spoken paragraphs show their voice marks.
+    var showsVoiceMarks: Bool {
+        guard let storage = textStorage, storage.length > 0 else { return false }
+        var found = false
+        let whole = NSRange(location: 0, length: storage.length)
+        storage.enumerateAttribute(.writeAudioTag, in: whole) { value, _, stop in
+            if value != nil {
+                found = true
+                stop.pointee = true
+            }
+        }
+        guard !found else { return true }
+        storage.enumerateAttribute(.writeLine, in: whole) { value, _, stop in
+            if (value as? WriteLineInfo)?.line.kind == .rule {
+                found = true
+                stop.pointee = true
+            }
+        }
+        return found
+    }
+
+    /// The spoken paragraph that holds `location`: its flush-left lines
+    /// with no line break at the end, or nil for any other line.
+    func spokenParagraph(at location: Int) -> NSRange? {
+        guard let storage = textStorage, location <= storage.length, storage.length > 0 else { return nil }
+        let text = storage.string as NSString
+        func isSpoken(_ at: Int) -> Bool {
+            (storage.attribute(.writeLine, at: at, effectiveRange: nil) as? WriteLineInfo)?.isSpoken == true
+        }
+        let start = text.paragraphRange(for: NSRange(location: min(location, storage.length - 1), length: 0))
+        guard isSpoken(start.location) else { return nil }
+        var first = start
+        while first.location > 0 {
+            let previous = text.paragraphRange(for: NSRange(location: first.location - 1, length: 0))
+            guard isSpoken(previous.location) else { break }
+            first = previous
+        }
+        var last = start
+        while last.upperBound < text.length, isSpoken(last.upperBound) {
+            last = text.paragraphRange(for: NSRange(location: last.upperBound, length: 0))
+        }
+        var end = last.upperBound
+        while end > first.location, [10, 13].contains(text.character(at: end - 1)) { end -= 1 }
+        return NSRange(location: first.location, length: end - first.location)
+    }
+
+    /// The voice mark in the gutter of the first line of the spoken
+    /// paragraph at `location`, in the coordinates of the text container.
+    /// Only a note that reads as a deck has voice marks.
+    func voiceMark(forLineAt location: Int) -> CGRect? {
+        guard let paragraph = spokenParagraph(at: location),
+            (textStorage?.string as NSString?)?.paragraphRange(for: NSRange(location: location, length: 0)).location
+                == paragraph.location,
+            let info = textStorage?.attribute(.writeLine, at: paragraph.location, effectiveRange: nil) as? WriteLineInfo,
+            showsVoiceMarks
+        else { return nil }
+        let glyph = glyphIndexForCharacter(at: paragraph.location)
+        let line = lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+        let size = M.textSize
+        let heights = M.voiceMarkBars.map { $0 * size }
+        let width = CGFloat(heights.count) * M.voiceMarkBarWidth + CGFloat(heights.count - 1) * M.voiceMarkBarGap
+        let height = heights.max() ?? 0
+        return CGRect(x: info.proseX - M.voiceMarkGap - width, y: line.midY - height / 2, width: width, height: height)
+    }
+
+    private func drawVoiceMark(_ mark: CGRect) {
+        NSColor(Tokens.writeVoiceMark).setFill()
+        for (index, bar) in M.voiceMarkBars.enumerated() {
+            let height = bar * M.textSize
+            let rect = CGRect(
+                x: mark.minX + CGFloat(index) * (M.voiceMarkBarWidth + M.voiceMarkBarGap), y: mark.midY - height / 2,
+                width: M.voiceMarkBarWidth, height: height)
+            NSBezierPath(roundedRect: rect, xRadius: M.voiceMarkBarWidth / 2, yRadius: M.voiceMarkBarWidth / 2).fill()
         }
     }
 

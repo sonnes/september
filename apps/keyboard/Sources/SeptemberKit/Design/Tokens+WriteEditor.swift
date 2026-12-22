@@ -21,4 +21,16 @@ extension Tokens {
     /// The pill with the place of the paper, and its hover fill.
     public static let writePill = keyText.opacity(0.055)
     public static let writePillHover = accent.opacity(0.12)
+    /// The pill of an audio tag, such as `[warmly]`, and its text: a quiet violet.
+    public static let writeAudioTagTint = ThemeColor(
+        light: RGBA(hex8: 0x6E56CF1F), dark: RGBA(hex8: 0x9E8CFC2E))
+    public static let writeAudioTagText = ThemeColor(
+        light: RGBA(hex: 0x5B45B8), dark: RGBA(hex: 0xB9AEFF))
+    /// The pill of a pause tag, such as `[pause 1s]`, and its text: a calm teal.
+    public static let writePauseTagTint = ThemeColor(
+        light: RGBA(hex8: 0x0F766E1A), dark: RGBA(hex8: 0x5EEAD426))
+    public static let writePauseTagText = ThemeColor(
+        light: RGBA(hex: 0x0F6B64), dark: RGBA(hex: 0x7DD8CF))
+    /// The voice mark in the gutter beside a spoken paragraph of a deck.
+    public static let writeVoiceMark = writeAudioTagText.opacity(Metrics.WriteEditor.voiceMarkOpacity)
 }

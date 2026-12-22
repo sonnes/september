@@ -12,6 +12,9 @@ import SwiftUI
 //   WriteLab --folder <path>    the folder of documents
 //   WriteLab --snapshot <png> [--dark] [--file <md>]
 //                               renders the paper to a PNG and quits
+//   WriteLab --snapshot <png> [--dark] [--file <md>] --present [--slide <n>] [--subtitles]
+//                               renders slide n (from 1) of Present to a PNG
+//                               and quits
 //   WriteLab --export-images <folder> [--dark] [--file <md>]
 //                               writes the 4:5 share cards of the document
 //                               as PNG files, prints their paths, and quits
@@ -31,7 +34,12 @@ let app = NSApplication.shared
 if let output = argument(after: "--snapshot") {
     let ok = MainActor.assumeIsolated {
         let markdown = argument(after: "--file").flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? LabSample.text
-        return LabSnapshot.render(markdown, to: URL(fileURLWithPath: output), dark: arguments.contains("--dark"))
+        let url = URL(fileURLWithPath: output)
+        let dark = arguments.contains("--dark")
+        guard arguments.contains("--present") else { return LabSnapshot.render(markdown, to: url, dark: dark) }
+        let slide = (argument(after: "--slide").flatMap(Int.init) ?? 1) - 1
+        return LabSnapshot.renderSlide(
+            markdown, slide: slide, subtitles: arguments.contains("--subtitles"), to: url, dark: dark)
     }
     exit(ok ? 0 : 1)
 }
@@ -310,6 +318,16 @@ enum LabSnapshot {
     static func render(_ markdown: String, to url: URL, dark: Bool) -> Bool {
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         guard let rep = WritePaperController.renderSheet(markdown, width: 595, appearance: appearance),
+            let data = rep.representation(using: .png, properties: [:])
+        else { return false }
+        return (try? data.write(to: url)) != nil
+    }
+
+    /// Renders one slide of Present, with the first word as the spoken word.
+    static func renderSlide(_ markdown: String, slide: Int, subtitles: Bool, to url: URL, dark: Bool) -> Bool {
+        let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        guard let rep = PresentStageController.renderSnapshot(
+                markdown, slideIndex: slide, subtitles: subtitles, activeWord: 0, appearance: appearance),
             let data = rep.representation(using: .png, properties: [:])
         else { return false }
         return (try? data.write(to: url)) != nil

@@ -38,15 +38,15 @@ Run them from `apps/keyboard/`, or `make mac-test` / `mac-run` / `mac-dev` /
 | `Sources/SeptemberKit/Panels` | panel model, JSON loading, the grid of Mine and the Write panels (`PanelLayout`), the shortcut suggestions |
 | `Sources/SeptemberKit/Predictions` | sentence predictions (Apple Intelligence), word completions, and `PredictionTrace` (the last request, for the Debug panel) |
 | `Sources/SeptemberKit/ScreenContext` | `ScreenContext`, the rule of each app (`ContextRule`), and `ScreenContextExtractor` |
-| `Sources/SeptemberKit/Speech` | `Speaker`, the macOS voices, ElevenLabs, Core Audio sound outputs, the Keychain store |
+| `Sources/SeptemberKit/Speech` | `Speaker`, the macOS voices, ElevenLabs, Core Audio sound outputs, the Keychain store, the audio tags of Eleven v3 (`AudioTags`, `AudioTagCatalog`), and the voiceover of Present (`PresentVoiceover`, `PresentAudioCache`, `ElevenLabsPlayer`) |
 | `Sources/SeptemberKit/Storage` | `KeyboardDatabase` (`keyboard.sqlite` and its migrations), `SentenceHistory` (the sentences that the user sent), `TextLog` (the dated texts of the Said list and the clipboard history), and `RecordBrowser` (the read-only rows of the Records tab) |
 | `Sources/SeptemberKit/Talk` | Talk mode, the Said list, the Phrases panel |
 | `Sources/SeptemberKit/UserPanel` | My Panel, private text, the Accessibility Keyboard import |
 | `Sources/SeptemberKit/Settings` | the Settings pages and `KeyboardSettings` |
-| `Sources/SeptemberKit/Write` | the document library, `WriteModel` (the open documents, each with its own editor and delayed save), `WriteController` (joins the documents, the open papers, Share, and the desk), `WriteDesk` (the cards, the Find query, and the selected card), `EditorCaret`, the Markdown of a line (`WriteLine`, `WriteInline`), the editing rules (`WriteRules`, `WriteCompletion`, `WriteFind`), `WriteLink`, and `MarkdownText` (the plain text of a card) |
-| `Sources/SeptemberKit/WriteEditor` | the native Markdown editor (`WriteEditor`, `WriteTextView`, `WriteStyler`, `WriteLayoutManager`, `WriteCaretOverlay`, `WriteFindBar`, `WriteCompletionList`, `WritePaste`), the Write paper with round corners, its header, and the cascade of open papers (`WritePaperController`, `WritePaperHeader`, `WritePaper`, `WriteMotionDriver`), the 4:5 share images and the share panel (`WriteShareImages`, `WriteSharePanel`), and the desk of document cards (`WriteDeskController`, `WriteDeskLayout`, `WriteCardView`) |
+| `Sources/SeptemberKit/Write` | the document library, `WriteModel` (the open documents, each with its own editor and delayed save), `WriteController` (joins the documents, the open papers, Share, and the desk), `WriteDesk` (the cards, the Find query, and the selected card), `EditorCaret`, the Markdown of a line (`WriteLine`, `WriteInline`), the editing rules (`WriteRules`, `WriteCompletion`, `WriteFind`), `WriteLink`, `MarkdownText` (the plain text of a card), and the slides of Present (`PresentDeckParser`, `PresentDeck`) |
+| `Sources/SeptemberKit/WriteEditor` | the native Markdown editor (`WriteEditor`, `WriteTextView`, `WriteStyler`, `WriteLayoutManager`, `WriteCaretOverlay`, `WriteFindBar`, `WriteCompletionList`, `WritePaste`), the Write paper with round corners, its header, and the cascade of open papers (`WritePaperController`, `WritePaperHeader`, `WritePaper`, `WriteMotionDriver`), the 4:5 share images and the share panel (`WriteShareImages`, `WriteSharePanel`), the desk of document cards (`WriteDeskController`, `WriteDeskLayout`, `WriteCardView`), and the slide window of Present (`PresentStageController`, `PresentSlideView`) |
 | `Sources/SeptemberKit/Views` | keys, shortcut buttons, panels, the keyboard screen, and the views of each part |
-| `Sources/SeptemberKit/Resources/Panels` | `text`/`system`/`phrases`/`write`/`write-documents.json` |
+| `Sources/SeptemberKit/Resources/Panels` | `text`/`system`/`phrases`/`write`/`write-documents`/`write-present.json` |
 | `Sources/SeptemberKit/Resources/Accents` | the accents of a held letter, by language (`en.json`) |
 | `Sources/SeptemberKit/Resources/Context` | the rule of each app for the text on screen (`<bundle id>.json`) |
 | `Sources/Keyboard` | app shell, `FloatingPanel`, `CGEventSink`, `FocusWatcher`, `OtherInputMonitor`, `SystemPasteboard`, `MenuBarReader`, `AXFrontAppReader` (the menu and the text on screen for the session), `AXTreeReader`, `AXFocus` (the focus path, the password check, `AXManualAccessibility`, and the walk of the menu bar), `AXWindowMover` (moves the focused window for the window buttons), the Settings window, snapshots |
@@ -172,6 +172,29 @@ only what needs a running app — the panel, the event sink, the menu bar.
   warnings any other way.
 
 ## Gotchas
+
+- Present has one window: the borderless slide window of
+  `PresentStageController`, above the keyboard. There is no teleprompter
+  window. The keyboard is the presenter view: the Write tab of My Panel shows
+  `write-present.json`, and `WriteController.caret` gives the beat that
+  speaks to the input bar. While Present runs, `replace` gives false, and
+  `visibleWindows` lists the slide window first. The papers hide with
+  `orderOut` and stay in `papers`.
+  `show` brings the slide window to the front, and `cyclePapers` does
+  nothing, so no paper comes back under a running Present.
+- Present keys never use Control-Left or Control-Right. macOS takes them to
+  move between spaces before any app sees them, so a press of the keyboard
+  would switch the space. `write-present.json` uses Command-[ and Command-].
+- The bar of the slide window rests with `alphaValue` 0, never `isHidden`,
+  so the accessibility tree keeps its buttons. Each button acts on the
+  mouse up and on `AXPress`.
+- The tests never reach ElevenLabs or the speakers for Present. They give
+  `WriteController` and `PresentDeck` a `FakeVoice`. `WriteController`
+  defaults to `SilentPresentVoice`, and only `AppDelegate` passes a live
+  `PresentVoiceover`.
+- `PresentStageController.renderSnapshot` draws a slide with no window on
+  the screen. `WriteLab --snapshot --present` and
+  `Keyboard --snapshot --write --paper <md> --present` use it.
 
 - The bundled app relocates itself to `~/Library/Input Methods` at start
   (`InputMethod.relocateIfNeeded`) and quits the other running copies. Do not

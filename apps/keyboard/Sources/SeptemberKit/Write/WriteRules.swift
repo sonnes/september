@@ -273,7 +273,34 @@ public enum WriteCompletion {
             selection: NSRange(location: range.location + (replacement as NSString).length, length: 0))
     }
 
+    /// The open `[` of an audio tag that ends at `caret`, or nil. The `[`
+    /// starts the line or follows a space, and is not the box of a task, in
+    /// code, or the first half of a `[[` link.
+    public static func audioTagToken(in text: NSString, caret: Int) -> Token? {
+        let line = WriteRules.lineRange(in: text, at: caret)
+        let before = NSRange(location: line.location, length: caret - line.location)
+        guard before.length >= 1, let match = audioTagPattern.firstMatch(in: text as String, range: before) else { return nil }
+        let prefix = text.substring(with: NSRange(location: line.location, length: match.range.location - line.location))
+        if prefix.wholeMatch(of: #/\s*[-*+] /#) != nil { return nil }
+        if prefix.filter({ $0 == "`" }).count % 2 == 1 { return nil }
+        if WriteRules.inFence(text, before: line.location) { return nil }
+        return Token(range: match.range, query: text.substring(with: match.range(at: 1)))
+    }
+
+    /// Writes `[tag]` in the place of the token, and one space after it
+    /// unless a space follows. A `]` that the user typed after the caret
+    /// becomes part of the tag.
+    public static func completeAudioTag(_ token: Token, tag: String, in text: NSString) -> WriteEdit {
+        var range = token.range
+        if range.upperBound < text.length, text.character(at: range.upperBound) == 0x5D { range.length += 1 }
+        let spaced = range.upperBound < text.length && text.character(at: range.upperBound) == 0x20
+        let replacement = "[\(tag)]" + (spaced ? "" : " ")
+        let end = range.location + (replacement as NSString).length + (spaced ? 1 : 0)
+        return WriteEdit(range: range, replacement: replacement, selection: NSRange(location: end, length: 0))
+    }
+
     private static let pattern = try! NSRegularExpression(pattern: #"\[\[([^\[\]\n]*)$"#)
+    private static let audioTagPattern = try! NSRegularExpression(pattern: #"(?:^|(?<=[ \t]))\[([^\[\]\n]{0,40})$"#)
 }
 
 /// Find on the Write paper.

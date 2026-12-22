@@ -1,7 +1,7 @@
 ---
 title: Audio tags and moods
 description: Eleven v3 reads directions in square brackets, such as [laughs]. Five mood keys set the tone of the suggestions, and tags come in suggestions, phrases, and the word row.
-package: core, app-ui, desktop, web
+package: core, app-ui, desktop, web, keyboard
 ---
 
 # Audio Tags and Moods
@@ -86,3 +86,26 @@ removes a tag as one word.
 
 Messages, phrase rows, and suggestion rows show each tag as a chip with the
 words of the tag.
+
+## The Keyboard (macOS)
+
+The keyboard has its own rules in Swift, in
+`apps/keyboard/Sources/SeptemberKit/Speech/AudioTags.swift`. They match the
+rules above for the voices that read tags.
+
+- `AudioTags.tags(in:)` finds a tag of 1 to 40 characters in square brackets.
+  It skips a checkbox (`[ ]`, `[x]`), a Markdown link (`[text](url)`), a
+  reference (`[a][b]`), a wiki link (`[[Title]]`), and a tag in inline code.
+- `tagsSpoken(for:)` is true for an ElevenLabs voice with `eleven_v3`.
+  `speakableText` keeps the tags for that voice. `strip` removes them for any
+  other voice and for the fallback to the system voice.
+- `[pause]` waits 0.6 seconds, and `[pause 800ms]` or `[pause 2s]` waits that
+  long, from 0.1 to 10 seconds. Eleven v3 gets no pause tag. The voiceover
+  stops for the time instead.
+- `WordTimes` skips a tag, so the word that speaks never lands on a tag.
+
+On the Write paper, a tag shows as a violet pill and a pause as a teal pill.
+The text stays plain Markdown. `[` at the start of a word lists the tags of
+`AudioTagCatalog`, and Backspace after a tag deletes the whole tag. Present
+speaks each beat of a note with its tags. See
+[Present and export a note](note-present-export.md).

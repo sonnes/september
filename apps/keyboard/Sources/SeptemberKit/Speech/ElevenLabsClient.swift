@@ -92,6 +92,11 @@ public struct ElevenLabsSpeechAudio: Sendable {
     /// MP3 bytes.
     public let audio: Data
     public let words: WordTimes
+
+    public init(audio: Data, words: WordTimes) {
+        self.audio = audio
+        self.words = words
+    }
 }
 
 /// The ElevenLabs API, as the September desktop app calls it.

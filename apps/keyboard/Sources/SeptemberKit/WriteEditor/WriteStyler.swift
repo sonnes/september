@@ -7,6 +7,9 @@ extension NSAttributedString.Key {
     static let writeInlineCode = NSAttributedString.Key("september.writeInlineCode")
     /// The `[ ]` of a task, which the layout manager draws as a checkbox.
     static let writeTaskBox = NSAttributedString.Key("september.writeTaskBox")
+    /// An audio tag, which the layout manager draws on a pill. The value is
+    /// true for a pause tag.
+    public static let writeAudioTag = NSAttributedString.Key("september.writeAudioTag")
 }
 
 /// What the styler knows about one line: its block, and whether it is
@@ -18,11 +21,17 @@ final class WriteLineInfo: NSObject {
     let inFence: Bool
     /// The left edge of the prose of the line, in the text container.
     let proseX: CGFloat
+    /// A line that starts with `//`: Present neither shows nor says it.
+    let isSilent: Bool
+    /// A flush-left line of a paragraph, which Present speaks as a beat.
+    let isSpoken: Bool
 
-    init(line: WriteLine, inFence: Bool, proseX: CGFloat) {
+    init(line: WriteLine, inFence: Bool, proseX: CGFloat, isSilent: Bool = false, isSpoken: Bool = false) {
         self.line = line
         self.inFence = inFence
         self.proseX = proseX
+        self.isSilent = isSilent
+        self.isSpoken = isSpoken
     }
 
     var fenceAfter: Bool { WriteLine.fenceState(after: line, inFence: inFence) }
@@ -30,6 +39,7 @@ final class WriteLineInfo: NSObject {
     override func isEqual(_ object: Any?) -> Bool {
         guard let other = object as? WriteLineInfo else { return false }
         return line == other.line && inFence == other.inFence && proseX == other.proseX
+            && isSilent == other.isSilent && isSpoken == other.isSpoken
     }
 
     override var hash: Int { line.prefixLength ^ (inFence ? 1 : 0) }
@@ -93,7 +103,11 @@ enum WriteStyler {
             : (prefixText as NSString).size(withAttributes: [.font: font]).width
         let nested = line.kind.isListItem || line.kind == .quote ? CGFloat(line.depth) * M.listIndent : 0
         let proseX = M.gutterWidth + nested
-        let info = WriteLineInfo(line: line, inFence: inFence, proseX: proseX)
+        let body = line.kind == .body
+        let isSilent = body && (lineText as String).trimmingCharacters(in: .whitespaces).hasPrefix("//")
+        let isIndented = lineText.hasPrefix("\t") || lineText.hasPrefix("    ")
+        let info = WriteLineInfo(
+            line: line, inFence: inFence, proseX: proseX, isSilent: isSilent, isSpoken: body && !isSilent && !isIndented)
 
         let style = NSMutableParagraphStyle()
         let lineHeight = font.pointSize * (isHeading(line.kind) ? M.headingLineHeight : M.lineHeight)
@@ -123,6 +137,12 @@ enum WriteStyler {
         }
         if line.kind == .fence || line.kind == .rule {
             storage.addAttribute(.foregroundColor, value: NSColor(Tokens.labelSecondary), range: content)
+        }
+        if isSilent {
+            storage.addAttributes(
+                [.foregroundColor: NSColor(Tokens.labelSecondary), .font: Typography.write(font, bold: false, italic: true)],
+                range: content)
+            return info.fenceAfter
         }
         if case .task = line.kind {
             let box = lineText.range(of: "[")
@@ -156,6 +176,12 @@ enum WriteStyler {
                 storage.addAttributes([.font: Typography.writeCode, .writeInlineCode: true], range: range)
             case .link, .wiki:
                 storage.addAttribute(.foregroundColor, value: NSColor(Tokens.accent), range: content)
+            case .audioTag(_, let isPause):
+                storage.addAttributes(
+                    [
+                        .font: Typography.writeAudioTag, .writeAudioTag: isPause,
+                        .foregroundColor: NSColor(isPause ? Tokens.writePauseTagText : Tokens.writeAudioTagText),
+                    ], range: range)
             }
             // The delimiters stay in the text, in the muted colour.
             for part in [

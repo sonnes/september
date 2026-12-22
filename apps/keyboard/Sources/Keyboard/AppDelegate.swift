@@ -61,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 language: { SystemKeyboardLayout.currentLanguage() },
                 autoCapital: { [weak self] in self?.assembly?.session.controller.typingAids.autoCapital ?? true }),
             history: history)
-        write = WriteController(host: self)
+        write = WriteController(host: self, voice: PresentVoiceover(settings: speech.settings, account: speech.account))
         do {
             assembly = try KeyboardAssembly(
                 sink: sink, database: database, pasteboard: SystemPasteboard(),

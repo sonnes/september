@@ -520,6 +520,117 @@ func writeEditorTests() {
         expect(spoken?.contains("[x]") == false, "\(spoken ?? "")")
     }
 
+    // MARK: Audio tags and beats
+
+    test("an audio tag shows as a pill, a pause tag as a pause pill, and the text stays Markdown") {
+        let paper = editor("Hi [warmly] there [pause 1s].")
+        expectEqual(attribute(paper, .writeAudioTag, at: 4) as? Bool, false)
+        expectEqual(attribute(paper, .writeAudioTag, at: 19) as? Bool, true)
+        expect(attribute(paper, .writeAudioTag, at: 1) == nil, "plain words are no tag")
+        expectEqual(font(paper, at: 5), Typography.writeAudioTag)
+        expectEqual(paper.text, "Hi [warmly] there [pause 1s].")
+        let box = editor("- [ ] task [[Plans]]")
+        expect(attribute(box, .writeAudioTag, at: 3) == nil, "a task box is no tag")
+        expect(attribute(box, .writeAudioTag, at: 13) == nil, "a document link is no tag")
+    }
+
+    test("a silent // line is italic") {
+        let editor = editor("Words\n// a note to me")
+        expect(font(editor, at: 9)?.fontDescriptor.symbolicTraits.contains(.italic) == true)
+        expect(font(editor, at: 1)?.fontDescriptor.symbolicTraits.contains(.italic) == false)
+    }
+
+    test("Backspace after an audio tag deletes the whole tag in one undoable edit") {
+        let paper = editor("Hi [warmly] ")
+        caret(paper, at: 12)
+        paper.textView.deleteBackward(nil)
+        expectEqual(paper.text, "Hi ")
+        paper.textView.undoManager?.undo()
+        expectEqual(paper.text, "Hi [warmly] ")
+        caret(paper, at: 11)
+        paper.textView.deleteBackward(nil)
+        expectEqual(paper.text, "Hi  ")
+        let code = editor("Run `x [a]`")
+        caret(code, at: 10)
+        code.textView.deleteBackward(nil)
+        expectEqual(code.text, "Run `x [a`", "a bracket in code deletes one character")
+    }
+
+    test("[ offers audio tags, Return writes the tag and a space, and a second [ turns to document links") {
+        let editor = editor("Hi")
+        editor.documentTitles = { ["Garden"] }
+        caret(editor, at: 2)
+        type(editor, " [")
+        expectEqual(editor.completionMode, .audioTag)
+        expectEqual(editor.completions, AudioTagCatalog.presets.map(\.tag))
+        type(editor, "wh")
+        expectEqual(editor.completions, ["whispers"])
+        editor.textView.insertNewline(nil)
+        expectEqual(editor.text, "Hi [whispers] ")
+        expectEqual(editor.completions, [])
+        type(editor, "[")
+        expectEqual(editor.completionMode, .audioTag)
+        type(editor, "[")
+        expectEqual(editor.completionMode, .wiki)
+        expectEqual(editor.completions, ["Garden"])
+    }
+
+    test("[ offers no audio tags in a task box, in code, or inside a word, and Esc hides them") {
+        let task = editor("Note\n")
+        caret(task, at: 5)
+        type(task, "- [")
+        expectEqual(task.completions, [])
+        let code = editor("`a")
+        caret(code, at: 2)
+        type(code, " [")
+        expectEqual(code.completions, [])
+        let word = editor("word")
+        caret(word, at: 4)
+        type(word, "[")
+        expectEqual(word.completions, [])
+
+        let paper = editor("Hi")
+        caret(paper, at: 2)
+        type(paper, " [")
+        paper.textView.cancelOperation(nil)
+        expectEqual(paper.completions, [])
+        type(paper, "w")
+        expectEqual(paper.completions, [], "still hidden in the same tag")
+        expect(paper.completionMode == nil)
+        type(paper, " [l")
+        expect(paper.pressCompletion(0), "AXPress on a row")
+        expectEqual(paper.text, "Hi [w [laughs] ")
+    }
+
+    test("a voiceover paragraph of a deck has a voice mark in the gutter that previews its beat") {
+        let editor = editor("# Deck\n\nHello [warmly] there.\n\n---\n\n// silent\n\n    code()")
+        var previews: [String] = []
+        editor.onPreviewBeat = { previews.append($0) }
+        let mark = try expectValue(editor.textView.voiceMarkRect(forLineAt: 8))
+        let point = NSPoint(x: mark.midX, y: mark.midY)
+        expectEqual(editor.textView.voiceBeatParagraph(at: point), NSRange(location: 8, length: 21))
+        expect(editor.textView.handleClick(at: point, command: false))
+        expectEqual(previews, ["Hello [warmly] there."])
+        let silent = (editor.text as NSString).range(of: "// silent").location
+        expect(editor.textView.voiceMarkRect(forLineAt: silent) == nil, "a silent line has no mark")
+        let code = (editor.text as NSString).range(of: "code()").location
+        expect(editor.textView.voiceMarkRect(forLineAt: code) == nil, "indented code has no mark")
+        expect(editor.textView.voiceMarkRect(forLineAt: 0) == nil, "a heading has no mark")
+        let prose = NSPoint(x: glyphX(editor, at: 10) + editor.textView.textContainerOrigin.x, y: mark.midY)
+        expectEqual(editor.textView.voiceBeatParagraph(at: prose), nil, "the prose is no mark")
+    }
+
+    test("a note with no rule and no tag has no voice marks, and Option-Return previews the paragraph") {
+        let editor = editor("Plain words\non two lines.\n\nNext.")
+        var previews: [String] = []
+        editor.onPreviewBeat = { previews.append($0) }
+        expect(editor.textView.voiceMarkRect(forLineAt: 0) == nil)
+        caret(editor, at: 15)
+        editor.textView.insertNewlineIgnoringFieldEditor(nil)
+        expectEqual(previews, ["Plain words\non two lines."])
+        expectEqual(editor.text, "Plain words\non two lines.\n\nNext.", "Option-Return adds no line")
+    }
+
     // MARK: Snapshot
 
     test("the paper draws a sheet with no window, in light and dark") {

@@ -29,96 +29,6 @@ final class MemorySecretStore: SecretStore, @unchecked Sendable {
     }
 }
 
-/// Answers each request with the reply of `StubURLProtocol.handler`. No
-/// request leaves the process.
-final class StubURLProtocol: URLProtocol {
-    struct Reply {
-        var status = 200
-        var body = Data()
-    }
-
-    nonisolated(unsafe) static var handler: @Sendable (URLRequest, Data) -> Reply = { _, _ in Reply(status: 500) }
-    nonisolated(unsafe) static var requests: [(request: URLRequest, body: Data)] = []
-
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-
-    override func startLoading() {
-        let body = Self.body(of: request)
-        Self.requests.append((request, body))
-        let reply = Self.handler(request, body)
-        let response = HTTPURLResponse(
-            url: request.url!, statusCode: reply.status, httpVersion: nil, headerFields: nil)!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: reply.body)
-        client?.urlProtocolDidFinishLoading(self)
-    }
-
-    override func stopLoading() {}
-
-    /// URLSession moves the body of a request into a stream.
-    private static func body(of request: URLRequest) -> Data {
-        if let body = request.httpBody { return body }
-        guard let stream = request.httpBodyStream else { return Data() }
-        stream.open()
-        defer { stream.close() }
-        var data = Data()
-        var buffer = [UInt8](repeating: 0, count: 4096)
-        while stream.hasBytesAvailable {
-            let count = stream.read(&buffer, maxLength: buffer.count)
-            if count <= 0 { break }
-            data.append(buffer, count: count)
-        }
-        return data
-    }
-
-    static func reset(_ handler: @escaping @Sendable (URLRequest, Data) -> Reply) {
-        self.handler = handler
-        requests = []
-    }
-}
-
-private func stubClient() -> ElevenLabsClient {
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.protocolClasses = [StubURLProtocol.self]
-    return ElevenLabsClient(
-        baseURL: URL(string: "https://eleven.test")!, session: URLSession(configuration: configuration))
-}
-
-private func json(_ object: Any) -> Data {
-    try! JSONSerialization.data(withJSONObject: object)
-}
-
-private let subscriptionBody = json([
-    "tier": "creator",
-    "character_count": 38_800,
-    "character_limit": 100_000,
-    "next_character_count_reset_unix": 1_764_547_200,  // 2025-12-01 00:00 UTC
-])
-
-private let voicesBody = json([
-    "voices": [
-        ["voice_id": "v-sarah", "name": "Sarah", "category": "premade",
-         "labels": ["description": "soft", "age": "young", "accent": "american"],
-         "preview_url": "https://eleven.test/sarah.mp3"],
-        ["voice_id": "v-dad", "name": "Dad", "category": "cloned"],
-        ["voice_id": "v-me", "name": "My Voice", "category": "cloned", "is_owner": true],
-        ["voice_id": "v-pro", "name": "Rachel - calm narrator", "category": "professional", "is_owner": false],
-    ]
-])
-
-/// Routes the account requests: the key `good` works, any other key fails.
-private func accountRoutes(_ request: URLRequest, _ body: Data) -> StubURLProtocol.Reply {
-    guard request.value(forHTTPHeaderField: "xi-api-key") == "good" else {
-        return .init(status: 401, body: json(["detail": ["message": "Invalid API key"]]))
-    }
-    switch request.url?.path {
-    case "/v1/user/subscription": return .init(body: subscriptionBody)
-    case "/v1/voices": return .init(body: voicesBody)
-    default: return .init(status: 404)
-    }
-}
-
 private struct Broken: Error {}
 
 private final class FakeAudioOutputs: AudioOutputListing, @unchecked Sendable {
@@ -702,5 +612,61 @@ func speechTests() async {
         }
         await started.value
         expectEqual(core.defaultDeviceUID(), before)
+    }
+
+    // Audio tags in speech
+
+    test("word times skip the audio tags of the characters and of the text") {
+        let text = "[warmly] Hi [laughs] you"
+        let characters = text.map(String.init)
+        let starts = characters.indices.map { Double($0) / 10 }
+        let words = WordTimes(text: text, characters: characters, starts: starts)
+        expectEqual(words.map(\.range), [NSRange(location: 9, length: 2), NSRange(location: 21, length: 3)])
+        expectEqual(words.map(\.start), [0.9, 2.1])
+    }
+
+    await asyncTest("a tagged text speaks with Eleven v3, and the words map back onto the text") {
+        let settings = VoiceSettingsStore(defaults: freshDefaults())
+        settings.value.provider = .elevenLabs
+        settings.value.elevenLabsVoiceID = "v-me"
+        let system = FakeEngine()
+        let cloud = FakeEngine()
+        cloud.holds = true
+        cloud.words = [NSRange(location: 9, length: 2), NSRange(location: 12, length: 3)]
+        let speaker = Speaker(settings: settings, system: system, elevenLabs: cloud)
+        speaker.speak("[warmly] Hi [pause 1s] you")
+        await cloud.waitUntilSpoken(1)
+        expectEqual(cloud.spoken, ["[warmly] Hi you"])
+        expectEqual(cloud.voices.last?.modelID, "eleven_v3")
+        expectEqual(speaker.state, .speaking(text: "[warmly] Hi [pause 1s] you", word: NSRange(location: 23, length: 3)))
+        cloud.finish()
+        await cloud.waitUntilEnded(1)
+    }
+
+    await asyncTest("the macOS voice never says an audio tag, and its words map back onto the text") {
+        let system = FakeEngine()
+        system.holds = true
+        system.words = [NSRange(location: 0, length: 2), NSRange(location: 3, length: 3)]
+        let speaker = Speaker(settings: VoiceSettingsStore(defaults: freshDefaults()), system: system, elevenLabs: FakeEngine())
+        speaker.speak("Hi [laughs] you")
+        await system.waitUntilSpoken(1)
+        expectEqual(system.spoken, ["Hi you"])
+        expectEqual(speaker.state, .speaking(text: "Hi [laughs] you", word: NSRange(location: 12, length: 3)))
+        system.finish()
+        await system.waitUntilEnded(1)
+    }
+
+    await asyncTest("if Eleven v3 fails on a tagged text, the macOS voice speaks it without tags") {
+        let settings = VoiceSettingsStore(defaults: freshDefaults())
+        settings.value.provider = .elevenLabs
+        settings.value.elevenLabsVoiceID = "v-me"
+        let system = FakeEngine()
+        let cloud = FakeEngine()
+        cloud.failure = ElevenLabsError.service("boom")
+        let speaker = Speaker(settings: settings, system: system, elevenLabs: cloud)
+        speaker.speak("[sighs] Fine.")
+        await system.waitUntilEnded(1)
+        expectEqual(system.spoken, ["Fine."])
+        expectEqual(speaker.error, SpeechError(message: "boom"))
     }
 }

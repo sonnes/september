@@ -701,7 +701,7 @@ public final class WritePaperResizeView: NSView {
 
 /// The window of the paper. It has no frame, so it says that it can become
 /// the key window. The app has no menu bar of its own, so the window answers
-/// Command-N, Command-O, Command-W, and Command-` itself.
+/// Command-N, Command-O, Command-W, Command-`, and Shift-Command-Return itself.
 public final class WritePaperWindow: NSWindow {
     public var onNewDocument: (() -> Void)?
     /// Command-O: the desk of documents.
@@ -711,6 +711,8 @@ public final class WritePaperWindow: NSWindow {
     public var onNextPaper: ((Bool) -> Void)?
     /// Command-W: the paper closes, with its motion.
     public var onCloseRequest: (() -> Void)?
+    /// Shift-Command-Return: the document of the paper presents.
+    public var onPresent: (() -> Void)?
 
     override public var canBecomeKey: Bool { true }
     override public var canBecomeMain: Bool { true }
@@ -721,6 +723,10 @@ public final class WritePaperWindow: NSWindow {
             ["`", "~"].contains(event.charactersIgnoringModifiers ?? "")
         {
             onNextPaper(flags.contains(.shift))
+            return true
+        }
+        if flags == [.command, .shift], let onPresent, ["\r", "\u{3}"].contains(event.charactersIgnoringModifiers ?? "") {
+            onPresent()
             return true
         }
         guard flags == .command else { return super.performKeyEquivalent(with: event) }

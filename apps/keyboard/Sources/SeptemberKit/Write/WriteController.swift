@@ -72,6 +72,12 @@ public final class WriteController: WriteReading, TextInserting {
     private var deskOverPaper = false
     /// Where the papers open: the desk uses the same space.
     private var placement: (bar: CGRect?, floor: CGFloat, screen: CGRect, margin: CGFloat)?
+    /// The voice of Present and of the preview of a beat.
+    let voice: any PresentVoicePlaying
+    /// The preview of a beat that speaks now, and its Markdown.
+    private var preview: (text: String, task: Task<Void, Never>)?
+    /// The Audience Slide Window while Present runs.
+    public private(set) var stage: PresentStageController?
 
     /// - Parameters:
     ///   - host: the app around Write. Write keeps a weak reference to it.
@@ -82,6 +88,7 @@ public final class WriteController: WriteReading, TextInserting {
     ///   - shareDirectory: the folder of the PNG files of Share. If it is
     ///     nil, each share writes them in a new temporary folder.
     ///   - scheduler: the clock of the delayed save.
+    ///   - voice: the voice of Present and of the preview of a beat.
     public init(
         host: any WriteHost,
         library: DocumentLibrary = DocumentLibrary(),
@@ -89,9 +96,11 @@ public final class WriteController: WriteReading, TextInserting {
         reveal: @escaping (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) },
         shareEnvironment: WriteShareEnvironment = .system,
         shareDirectory: URL? = nil,
-        scheduler: any DelayScheduler = MainQueueScheduler()
+        scheduler: any DelayScheduler = MainQueueScheduler(),
+        voice: any PresentVoicePlaying = SilentPresentVoice()
     ) {
         self.host = host
+        self.voice = voice
         relay = WriteHostRelay(host: host, scheduler: scheduler)
         model = WriteModel(library: library, scheduler: scheduler)
         desk = WriteDeskController(host: relay)
@@ -124,7 +133,7 @@ public final class WriteController: WriteReading, TextInserting {
     /// then the other papers.
     public var visibleWindows: [NSWindow] {
         let others = papers.reversed().filter { $0 !== active }
-        return ([desk.window] + [active].compactMap { $0?.window } + others.map(\.window)).filter(\.isVisible)
+        return ([stage?.window].compactMap { $0 } + [desk.window] + [active].compactMap { $0?.window } + others.map(\.window)).filter(\.isVisible)
     }
 
     /// Lists the folder and opens the newest document on a paper, off the
@@ -145,6 +154,11 @@ public final class WriteController: WriteReading, TextInserting {
     /// the desk of documents, and creates no document.
     public func show(from bar: CGRect?, floor: CGFloat, screen: CGRect, margin: CGFloat) {
         placement = (bar, floor, screen, margin)
+        if let stage {
+            // The papers stay hidden while Present runs.
+            host?.bringToFront(stage.window)
+            return
+        }
         if desk.isOpen {
             host?.bringToFront(desk.window)
             return
@@ -159,7 +173,10 @@ public final class WriteController: WriteReading, TextInserting {
         deskOverPaper = false
     }
 
-    public var panel: WritePanel { desk.isOpen ? .desk : .paper }
+    public var panel: WritePanel { isPresenting ? .present : desk.isOpen ? .desk : .paper }
+
+    /// True while the slide window of Present is open.
+    public var isPresenting: Bool { stage != nil }
 
     /// Opens the desk. The open documents save first, and each paper
     /// shrinks into its card.
@@ -182,6 +199,13 @@ public final class WriteController: WriteReading, TextInserting {
     }
 
     public var caret: EditorCaret {
+        if let deck = stage?.deck {
+            guard let beat = deck.currentBeat else {
+                return EditorCaret(text: deck.currentSlide.title ?? "", caret: 0, length: 0)
+            }
+            let word = deck.activeWordRange
+            return EditorCaret(text: beat.cleanText, caret: word?.location ?? 0, length: word?.length ?? 0)
+        }
         guard desk.isOpen else { return paper.editor.caret }
         let query = desk.desk.query
         return EditorCaret(text: query, caret: (query as NSString).length, length: 0)
@@ -191,7 +215,7 @@ public final class WriteController: WriteReading, TextInserting {
     /// its Find field, in one edit. On the desk, it gives false, and the
     /// keyboard types the word.
     public func replace(_ typed: String, beforeCaretWith text: String) -> Bool {
-        guard !desk.isOpen else { return false }
+        guard !desk.isOpen, !isPresenting else { return false }
         return paper.editor.replace(typed, beforeCaretWith: text)
     }
 
@@ -203,7 +227,7 @@ public final class WriteController: WriteReading, TextInserting {
     /// Gives the focus to the next open paper, or to the previous one when
     /// `reverse` is true, after the last paper the first.
     public func cyclePapers(reverse: Bool = false) {
-        guard !desk.isOpen, !papers.isEmpty else { return }
+        guard !desk.isOpen, !isPresenting, !papers.isEmpty else { return }
         let index = papers.firstIndex { $0 === active } ?? papers.count - 1
         let next = (index + (reverse ? papers.count - 1 : 1)) % papers.count
         focus(papers[next])
@@ -242,10 +266,15 @@ public final class WriteController: WriteReading, TextInserting {
             host?.writeCaretMoved(caret)
         }
         editor.onOpenLink = { [weak self] link in self?.open(link) }
+        editor.onPreviewBeat = { [weak self] text in self?.previewBeat(text) }
         editor.documentTitles = { [weak model] in model?.documents.map(\.title) ?? [] }
         paper.window.onNewDocument = { [weak self] in self?.newDocument() }
         paper.window.onShowDocuments = { [weak self] in self?.showDesk() }
         paper.window.onNextPaper = { [weak self] reverse in self?.cyclePapers(reverse: reverse) }
+        paper.window.onPresent = { [weak self, weak paper] in
+            guard let self, let paper else { return }
+            perform(.present, on: paper)
+        }
         paper.onFocus = { [weak self, weak paper] in
             guard let self, let paper, papers.contains(where: { $0 === paper }) else { return }
             activate(paper)
@@ -393,6 +422,8 @@ public final class WriteController: WriteReading, TextInserting {
     /// paper. The other tools act on the active paper.
     private func perform(_ tool: WriteTool, on paper: WritePaperController) {
         switch tool {
+        case .present:
+            isPresenting ? endPresent() : present()
         case .newDocument:
             newDocument()
         case .documents:
@@ -402,6 +433,74 @@ public final class WriteController: WriteReading, TextInserting {
         case .close:
             paper.close()
         }
+    }
+
+    // MARK: - Present
+
+    /// Opens the active paper as slides in one window above the keyboard,
+    /// and speaks from the first beat. The papers hide, and stay open.
+    private func present() {
+        guard !desk.isOpen, !isPresenting, !papers.isEmpty else { return }
+        save()
+        stopPreview()
+        let deck = PresentDeck(content: PresentDeckParser.parse(paper.editor.text), voice: voice)
+        let stage = PresentStageController(deck: deck, host: relay)
+        stage.onClose = { [weak self] in self?.endPresent() }
+        stage.onChange = { [weak self] in
+            guard let self, isPresenting else { return }
+            host?.writeCaretMoved(caret)
+        }
+        self.stage = stage
+        for paper in papers {
+            paper.dismissPanels()
+            paper.window.orderOut(nil)
+        }
+        stage.show(in: deskArea.0)
+        host?.writePanelChanged(.present)
+        deck.togglePlay()
+        host?.writeCaretMoved(caret)
+    }
+
+    /// Stops the speech, closes the slide window, and brings the papers back.
+    private func endPresent() {
+        guard let stage else { return }
+        self.stage = nil
+        stage.onClose = nil
+        stage.onChange = nil
+        stage.deck.stop()
+        stage.window.orderOut(nil)
+        host?.windowClosed(stage.window)
+        restorePapers(from: { _ in nil })
+        host?.writePanelChanged(.paper)
+        host?.writeCaretMoved(caret)
+    }
+
+    // MARK: - The preview of a beat
+
+    /// Speaks one spoken paragraph of a paper. A second preview of the
+    /// paragraph that speaks stops it.
+    private func previewBeat(_ markdown: String) {
+        let again = preview?.text == markdown
+        stopPreview()
+        guard !again else { return }
+        let lines = markdown.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+        let beat = PresentBeat(
+            rawText: lines.filter { !$0.isEmpty }.joined(separator: " "),
+            sourceRange: NSRange(location: 0, length: (markdown as NSString).length))
+        let voice = voice
+        let task = Task { [weak self] in
+            try? await voice.speak(beat) { _ in }
+            guard let self, self.preview?.text == markdown, !Task.isCancelled else { return }
+            self.preview = nil
+        }
+        preview = (markdown, task)
+    }
+
+    private func stopPreview() {
+        guard let preview else { return }
+        self.preview = nil
+        preview.task.cancel()
+        voice.stop()
     }
 
     /// Saves the active paper, draws it as 4:5 PNG cards, and opens the

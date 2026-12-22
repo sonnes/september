@@ -68,7 +68,8 @@ public enum MarkdownText {
         return inline(text)
     }
 
-    private static func inline(_ line: String) -> String {
+    /// The words of one line of Markdown without its inline marks.
+    static func inline(_ line: String) -> String {
         // An escaped mark and the text of code must not count as marks, so
         // each of their marks hides as a private character until the end.
         var text = line.replacing(/\\([!-\/:-@\[-`{-~])/) { hide($0.1) }

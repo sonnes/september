@@ -1,7 +1,7 @@
 ---
 title: Present and export a note
 description: A note fills the screen one chunk at a time, spoken in the user's voice, and saves as text, audio, or a captioned video.
-package: core, app-ui, desktop, web
+package: core, app-ui, desktop, web, keyboard
 ---
 
 # Present and export a note
@@ -85,6 +85,39 @@ when it closes, and the panel goes back to its size.
 
 In the panel, the note actions sit in a row above the note. See
 [the floating panel](desktop-floating-panel.md).
+
+## Present from the Write paper (macOS keyboard)
+
+The macOS keyboard presents a Write document as slides, in the manner of iA
+Presenter. It does not use `presentChunks`.
+
+- `PresentDeckParser` cuts the note into slides at each rule (`---`). With no
+  rule, each `#` and `##` heading starts a slide. With neither, the note is
+  one slide.
+- Headings, lists, quotes, tables, and code are the visual blocks of a
+  slide. A slide takes one of five layouts: hero, title and blocks, split
+  (text beside code or a table), quote, and statement (a slide with only a
+  beat).
+- A flush-left paragraph is a beat: the voiceover, which the audience does
+  not see. A `//` line is a note to the presenter, and Present skips it.
+- A beat keeps its [audio tags](audio-tags.md) for Eleven v3.
+
+`PresentDeck` holds the slide, the beat, the pace, and the subtitles.
+`PresentVoiceover` speaks a beat segment by segment, and waits at each
+pause tag. `PresentAudioCache` keeps the ElevenLabs audio and its word times
+on disk, under the SHA-256 of the text, the voice, the model, and the voice
+settings. Present prepares the next 2 beats while a beat speaks. If
+ElevenLabs fails, the system voice speaks the beat, and Present goes on.
+
+There is one window: `PresentStageController` opens a borderless 16:9 slide
+window above the keyboard. The user can share that window in a call, or move
+it to a projector and make it full screen. The keyboard is the presenter
+view. The Write tab of My Panel shows the keys of `write-present.json`, and
+the input bar shows the beat that speaks, with no tags. The controls of the
+window rest hidden and fade in with the pointer. They stay in the
+accessibility tree for Switch Control and Voice Control. Esc, Command-W,
+Command-., Shift-Command-Return, and Close stop the speech and bring the
+papers back.
 
 ## Export
 

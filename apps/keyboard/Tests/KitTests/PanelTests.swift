@@ -95,7 +95,7 @@ func panelTests() {
 
     test("the bundled panels load") {
         let store = try PanelStore.bundled()
-        for panel in [store.text, store.system, store.write, store.writeDocuments] {
+        for panel in [store.text, store.system, store.write, store.writeDocuments, store.writePresent] {
             expect(!panel.buttons.isEmpty, "\(panel.title) is empty")
         }
     }

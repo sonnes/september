@@ -83,14 +83,22 @@ public final class Speaker: ObservableObject {
         state = .idle
     }
 
+    /// Speaks `text`. Eleven v3 gets the audio tags of the text and the
+    /// other voices get none, and each word maps back onto `text`.
     private func run(_ text: String, voice: VoiceSettings, generation number: Int) async {
-        let onWord: @MainActor (NSRange) -> Void = { [weak self] word in
-            guard let self, self.generation == number else { return }
-            self.state = .speaking(text: text, word: word)
+        let tagged = !AudioTags.tags(in: text).isEmpty
+        func onWord(_ spoken: String) -> @MainActor (NSRange) -> Void {
+            { [weak self] word in
+                guard let self, self.generation == number else { return }
+                let mapped = spoken == text ? word : WordTimes.mapWord(word, from: spoken, to: text)
+                self.state = .speaking(text: text, word: mapped)
+            }
         }
-        if voice.provider == .elevenLabs, elevenLabs.canSpeak(voice) {
+        let effective = AudioTags.effectiveVoice(for: text, settings: voice)
+        if voice.provider == .elevenLabs, elevenLabs.canSpeak(effective) {
+            let spoken = tagged ? AudioTags.speakableText(text, for: effective) : text
             do {
-                try await speak(text, with: elevenLabs, voice: voice, onWord: onWord)
+                try await speak(spoken, with: elevenLabs, voice: effective, onWord: onWord(spoken))
                 return finish(number)
             } catch {
                 guard generation == number, !Task.isCancelled, !(error is CancellationError) else { return }
@@ -98,7 +106,8 @@ public final class Speaker: ObservableObject {
                 state = .speaking(text: text, word: nil)
             }
         }
-        try? await speak(text, with: system, voice: voice, onWord: onWord)
+        let plain = tagged ? AudioTags.strip(text) : text
+        if !plain.isEmpty { try? await speak(plain, with: system, voice: voice, onWord: onWord(plain)) }
         finish(number)
     }
 

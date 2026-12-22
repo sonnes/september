@@ -11,6 +11,9 @@ import SwiftUI
 /// `--write --paper <file.md>` also draws the Write paper with this document
 /// above the keyboard window, where the paper opens on a large screen. Each
 /// more `--paper` draws one more paper in the next place of the cascade.
+/// `--write --paper <file.md> --present [--slide <n>] [--subtitles]` draws
+/// the slide window of Present above the keyboard instead, with slide `n`
+/// (from 1), the Present panel, and the spoken beat in the input bar.
 /// `--shortcuts` shows the shortcut suggestions of Messages with no text field
 /// in focus. `--command` shows them with Command latched in the field.
 /// `--mine` fills My Panel with sample buttons.
@@ -177,6 +180,17 @@ enum Snapshot {
                 voice.word = word(spoken ?? 3, in: line)
                 session.speakPressed()
             }
+        } else if arguments.contains("--write"), arguments.contains("--present"),
+            let paper = value(of: "--paper", in: arguments)
+        {
+            let (_, deck) = try presentDeck(paper, arguments: arguments)
+            session.writeKeyChanged(true, panel: .present, front: nil)
+            await session.settle()
+            let beat = deck.currentBeat
+            let words = WordTimes.wordRanges(in: beat?.cleanText ?? "")
+            session.writeCaretMoved(EditorCaret(
+                text: beat?.cleanText ?? deck.currentSlide.title ?? "", caret: words.first?.location ?? 0,
+                length: words.first?.length ?? 0))
         } else if arguments.contains("--write") {
             session.writeKeyChanged(true, panel: .paper, front: nil)
             let line = typed ?? "Send the release notes before the we"
@@ -221,6 +235,10 @@ enum Snapshot {
             return content.keyboard()
         }
         let papers = values(of: "--paper", in: arguments)
+        if arguments.contains("--write"), arguments.contains("--present"), let paper = papers.first {
+            let (markdown, deck) = try presentDeck(paper, arguments: arguments)
+            return presentScene(content, markdown: markdown, deck: deck, arguments: arguments)
+        }
         if arguments.contains("--write"), !papers.isEmpty {
             return await paperScene(
                 content, markdowns: try papers.map { try String(contentsOfFile: $0, encoding: .utf8) })
@@ -320,6 +338,70 @@ enum Snapshot {
                         .offset(place(sheets[index].frame))
                 }
                 keyboard.offset(place(window))
+            }
+            .frame(width: all.width + padding * 2, height: all.height + padding * 2, alignment: .topLeading))
+    }
+
+    /// The deck of the document at `path`, on the slide of `--slide <n>`.
+    private static func presentDeck(_ path: String, arguments: [String]) throws -> (String, PresentDeck) {
+        let markdown = try String(contentsOfFile: path, encoding: .utf8)
+        let deck = PresentDeck(content: PresentDeckParser.parse(markdown), voice: SilentPresentVoice())
+        let slide = (value(of: "--slide", in: arguments).flatMap(Int.init) ?? 1) - 1
+        for _ in 0..<min(max(slide, 0), deck.slides.count - 1) { deck.nextSlide() }
+        deck.showsSubtitles = arguments.contains("--subtitles")
+        return (markdown, deck)
+    }
+
+    /// The keyboard window and its panels, with the slide window of Present
+    /// above them, in the middle of the space over the keyboard on a large
+    /// screen. My Panel shows the Present panel of Write. The papers hide
+    /// while Present runs.
+    private static func presentScene(
+        _ content: WindowContent, markdown: String, deck: PresentDeck, arguments: [String]
+    ) -> AnyView {
+        let keyboard = content.keyboard()
+        let keyboardSize = WindowContent.measure(keyboard)
+        let keys = CGRect(origin: .zero, size: WindowContent.measure(content.keysCard()))
+        let window = CGRect(origin: KeyboardPosition.typeWindowOrigin(forKeys: keys.origin), size: keyboardSize)
+        var views: [DetachedPanel: AnyView] = [:]
+        var sizes: [DetachedPanel: CGSize] = [:]
+        for panel in DetachedPanel.allCases where DetachedPanel.isShown(in: .type) {
+            views[panel] = content.panel(panel)
+            sizes[panel] = WindowContent.measure(views[panel]!)
+        }
+        let frames = PanelPlacement.defaultFrames(keys: keys, sizes: sizes)
+        let bottom = frames.values.reduce(window) { $0.union($1) }
+        let margin: CGFloat = 24
+        let area = CGRect(
+            x: bottom.minX, y: bottom.maxY + margin, width: bottom.width,
+            height: bottom.width * Metrics.Present.fill / Metrics.Present.aspect)
+        let frame = PresentStageController.frame(in: area)
+        let appearance = NSAppearance(named: arguments.contains("--light") ? .aqua : .darkAqua)
+        let image = NSImage(size: frame.size)
+        let words = WordTimes.wordRanges(in: deck.spokenText)
+        if let rep = PresentStageController.renderSnapshot(
+            markdown, slideIndex: deck.slideIndex, subtitles: deck.showsSubtitles,
+            activeWord: words.isEmpty ? nil : 0, size: frame.size, appearance: appearance)
+        {
+            image.addRepresentation(rep)
+        }
+
+        let all = frame.union(bottom)
+        let padding = Metrics.Desk.spacing * 2
+        func place(_ frame: CGRect) -> CGSize {
+            CGSize(width: frame.minX - all.minX + padding, height: all.maxY - frame.maxY + padding)
+        }
+        let corners = RoundedRectangle(cornerRadius: Metrics.Present.cornerRadius, style: .continuous)
+        return AnyView(
+            ZStack(alignment: .topLeading) {
+                Image(nsImage: image)
+                    .clipShape(corners)
+                    .shadow(color: Color(Tokens.writeCardShadow), radius: Metrics.Desk.spacing, y: Metrics.Desk.actionGap)
+                    .offset(place(frame))
+                keyboard.offset(place(window))
+                ForEach(DetachedPanel.allCases.filter { views[$0] != nil }) { panel in
+                    views[panel]!.offset(place(frames[panel]!))
+                }
             }
             .frame(width: all.width + padding * 2, height: all.height + padding * 2, alignment: .topLeading))
     }

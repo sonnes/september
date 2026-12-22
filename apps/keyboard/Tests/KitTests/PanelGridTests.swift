@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import SeptemberKit
 
 private func decode(_ json: String) throws -> PanelDefinition {
@@ -147,18 +147,61 @@ private func panelFileTests() {
             }
         ).union([Shortcut(modifiers: [.shift, .command], key: .character("4"))])
         var seen = keys.union(ClipboardShortcut.all)
-        for panel in [store.system, store.text, store.write, store.writeDocuments] {
+        for panel in [store.system, store.text] {
             for chord in chords(panel) {
                 expect(!seen.contains(chord), "\(panel.title) repeats \(chord.spokenName)")
             }
-            // The paper and the desk never show at the same time.
-            if panel.title != store.write.title { seen.formUnion(chords(panel)) }
+            seen.formUnion(chords(panel))
         }
+        // The paper, the desk, and Present never show at the same time.
+        for panel in [store.write, store.writeDocuments, store.writePresent] {
+            for chord in chords(panel) {
+                expect(!seen.contains(chord), "\(panel.title) repeats \(chord.spokenName)")
+            }
+        }
+    }
+
+    test("the Write panel types a voice tag and a slide break, and presents with Command-Shift-Return") {
+        let store = try PanelStore.bundled()
+        let actions = Dictionary(uniqueKeysWithValues: store.write.buttons.map { ($0.id, $0.action) })
+        expectEqual(actions["voice-tag"], .text("["))
+        expectEqual(actions["slide-break"], .text("---"))
+        expectEqual(actions["present"], .shortcut(Shortcut(modifiers: [.command, .shift], key: .virtual(.return))))
+        expectEqual(PanelLayout.slots(store.write.buttons.map(\.action)), PanelLayout.slotCount)
+    }
+
+    test("the Present panel plays, moves, and goes back to the paper with shortcuts of the slide window") {
+        let store = try PanelStore.bundled()
+        expectEqual(store.writePanel(for: .present).title, store.writePresent.title)
+        let shortcuts = store.writePresent.buttons.compactMap { button -> Shortcut? in
+            if case .shortcut(let shortcut) = button.action { return shortcut }
+            return nil
+        }
+        expectEqual(shortcuts.count, 10)
+        expectEqual(Set(shortcuts).count, 10, "each button has its own shortcut")
+        let commands = shortcuts.map { shortcut -> PresentStageCommand? in
+            guard case .virtual(let key) = shortcut.key else {
+                guard case .character(let character) = shortcut.key else { return nil }
+                return PresentStageCommand.command(keyCode: 0, characters: character, flags: NSEvent.ModifierFlags(rawValue: UInt(shortcut.modifiers.eventFlags.rawValue)))
+            }
+            return PresentStageCommand.command(keyCode: UInt16(key.rawValue), characters: "", flags: NSEvent.ModifierFlags(rawValue: UInt(shortcut.modifiers.eventFlags.rawValue)))
+        }
+        expectEqual(commands, [
+            .togglePlay, .replay, .previousBeat, .nextBeat, .previousSlide, .nextSlide, .toggleSubtitles, .togglePace,
+            .prepareAll, .close,
+        ])
+        // Control-Left and Control-Right move between the spaces of macOS, so
+        // a press of the keyboard would never reach the slide window.
+        let flags = NSEvent.ModifierFlags(rawValue: UInt(Modifiers.control.eventFlags.rawValue))
+        expect(!shortcuts.contains { shortcut in
+            guard case .virtual(let key) = shortcut.key, key == .left || key == .right else { return false }
+            return NSEvent.ModifierFlags(rawValue: UInt(shortcut.modifiers.eventFlags.rawValue)).contains(flags)
+        }, "no key of the panel switches the space")
     }
 
     test("the Write panels fit the two-column grid") {
         let store = try PanelStore.bundled()
-        for panel in [store.write, store.writeDocuments] {
+        for panel in [store.write, store.writeDocuments, store.writePresent] {
             expect(
                 PanelLayout.slots(panel.buttons.map(\.action)) <= PanelLayout.slotCount,
                 "\(panel.title) overflows")

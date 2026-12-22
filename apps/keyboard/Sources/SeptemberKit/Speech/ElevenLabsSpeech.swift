@@ -5,11 +5,8 @@ import Foundation
 /// ElevenLabs sends with the audio.
 @MainActor
 public final class ElevenLabsSpeech: SpeechEngine {
-    /// How often the current word is checked during playback.
-    static let tick: Duration = .milliseconds(30)
-
     private let account: ElevenLabsAccount
-    private var player: AVAudioPlayer?
+    private let player = ElevenLabsPlayer()
 
     public init(account: ElevenLabsAccount) {
         self.account = account
@@ -25,7 +22,28 @@ public final class ElevenLabsSpeech: SpeechEngine {
         guard let key = account.key else { throw ElevenLabsError.notConnected }
         let speech = try await account.client.speech(text, settings: voice, key: key)
         try Task.checkCancellation()
+        try await player.play(speech, voice: voice, onWord: onWord)
+    }
 
+    public func stop() {
+        player.stop()
+    }
+}
+
+/// Plays the audio of an ElevenLabs speech on the sound output of the
+/// voice, and marks each word from the times of the speech.
+@MainActor
+public final class ElevenLabsPlayer: PresentAudioPlaying {
+    /// How often the current word is checked during playback.
+    static let tick: Duration = .milliseconds(30)
+
+    private var player: AVAudioPlayer?
+
+    public init() {}
+
+    public func play(
+        _ speech: ElevenLabsSpeechAudio, voice: VoiceSettings, onWord: @escaping @MainActor (NSRange) -> Void
+    ) async throws {
         let player: AVAudioPlayer
         do {
             player = try AVAudioPlayer(data: speech.audio)

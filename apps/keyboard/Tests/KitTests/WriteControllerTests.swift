@@ -2,7 +2,7 @@ import AppKit
 import SeptemberKit
 
 @MainActor
-func writeControllerTests() {
+func writeControllerTests() async {
     let now = Date()
 
     func folder(_ files: [String: String]) throws -> URL {
@@ -358,8 +358,8 @@ func writeControllerTests() {
         expectEqual(write.model.documents.map(\.title).sorted(), ["New Plans", "Untitled"])
     }
 
-    test("the paper header has New, Documents, Share, and Close, each a spoken button") {
-        expectEqual(WriteTool.allCases, [.newDocument, .documents, .share, .close])
+    test("the paper header has Present, New, Documents, Share, and Close, each a spoken button") {
+        expectEqual(WriteTool.allCases, [.present, .newDocument, .documents, .share, .close])
         let (write, _, url) = try deskWrite(["New.md": "# New"])
         defer { try? FileManager.default.removeItem(at: url) }
         for tool in WriteTool.allCases {
@@ -882,14 +882,14 @@ func writeControllerTests() {
 
     // MARK: The paper header
 
-    test("a resting paper hides New, Documents, and Share, keeps Close, and dims only its content") {
+    test("a resting paper hides Present, New, Documents, and Share, keeps Close, and dims only its content") {
         let (write, _, url) = try papersWrite(["Notes.md": "# Notes", "Plans.md": "# Plans"], open: ["Notes", "Plans"])
         defer { try? FileManager.default.removeItem(at: url) }
         let (notes, plans) = (write.papers[0], write.papers[1])
         for tool in WriteTool.allCases {
             expect(!plans.header.button(for: tool).isHidden, "the active paper shows \(tool)")
         }
-        for tool in [WriteTool.newDocument, .documents, .share] {
+        for tool in [WriteTool.present, .newDocument, .documents, .share] {
             expect(notes.header.button(for: tool).isHidden, "a resting paper hides \(tool)")
         }
         expect(!notes.header.button(for: .close).isHidden, "a resting paper keeps Close")
@@ -928,7 +928,7 @@ func writeControllerTests() {
         let scale = CGFloat(rep.pixelsWide) / sheet.bounds.width
         // The band between the controls, where the scrolled text would show.
         let left = header.convert(header.bounds, to: sheet).minX + Metrics.WriteEditor.headerInset
-        let right = header.convert(header.button(for: .newDocument).frame, to: sheet).minX - 1
+        let right = header.convert(header.button(for: .present).frame, to: sheet).minX - 1
         let paperColour = Tokens.key.resolved(dark: false)
         var off = 0
         for y in stride(from: 2, to: Int(Metrics.WriteEditor.headerHeight * scale) - 2, by: 2) {
@@ -997,6 +997,38 @@ func writeControllerTests() {
         expect(header.frame.maxY == write.paper.window.contentView?.bounds.maxY, "the header is at the top of the paper")
     }
 
+    test("Command-Shift-Return on a paper asks to present") {
+        let window = WritePaperWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
+        var presents = 0
+        window.onPresent = { presents += 1 }
+        let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.command, .shift], timestamp: 0, windowNumber: 0,
+            context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
+        expect(window.performKeyEquivalent(with: event))
+        expectEqual(presents, 1)
+    }
+
+    await asyncTest("a beat preview speaks the beat without tags, and a second press on it stops") {
+        let url = try folder(["Talk.md": "# Talk\n\nHello [warmly] there."])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let voice = FakeVoice()
+        voice.holds = true
+        let write = WriteController(host: RecordingWriteHost(), library: DocumentLibrary(folder: url), voice: voice)
+        write.start()
+        write.paper.editor.onPreviewBeat?("Hello [warmly]\nthere.")
+        await voice.waitUntilSpoken(1)
+        expectEqual(voice.spoken, ["Hello there."])
+        write.paper.editor.onPreviewBeat?("Hello [warmly]\nthere.")
+        await voice.waitUntilEnded(1)
+        expect(voice.stops >= 1)
+        expectEqual(voice.spoken.count, 1, "the second press stops, it does not speak again")
+        write.paper.editor.onPreviewBeat?("Again.")
+        await voice.waitUntilSpoken(2)
+        expectEqual(voice.spoken.last, "Again.")
+        voice.finish()
+        await voice.waitUntilEnded(2)
+    }
+
     test("a save error shows in the header between the pill and the tools") {
         let (write, _, url) = try papersWrite(["Notes.md": "# Notes"], open: ["Notes"])
         defer { try? FileManager.default.removeItem(at: url) }
@@ -1005,7 +1037,7 @@ func writeControllerTests() {
         expectEqual(paper.header.notice.stringValue, "Could not save")
         expect(!paper.header.notice.isHidden)
         paper.header.layoutSubtreeIfNeeded()
-        expect(paper.header.notice.frame.maxX <= paper.header.button(for: .newDocument).frame.minX, "no overlap")
+        expect(paper.header.notice.frame.maxX <= paper.header.button(for: .present).frame.minX, "no overlap")
         paper.showNotice(nil)
         expect(paper.header.notice.isHidden)
     }

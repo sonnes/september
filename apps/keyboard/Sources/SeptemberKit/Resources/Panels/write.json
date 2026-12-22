@@ -14,6 +14,10 @@
     { "id": "italic", "label": "Italic", "symbol": "italic",
       "action": { "type": "shortcut", "modifiers": ["command"], "key": "i" } },
     { "id": "next-paper", "label": "Next Paper", "symbol": "rectangle.on.rectangle",
-      "action": { "type": "shortcut", "modifiers": ["command"], "key": "`" } }
+      "action": { "type": "shortcut", "modifiers": ["command"], "key": "`" } },
+    { "id": "voice-tag", "label": "Voice Tag", "action": { "type": "text", "text": "[" } },
+    { "id": "slide-break", "label": "Slide Break", "action": { "type": "text", "text": "---" } },
+    { "id": "present", "label": "Present", "symbol": "play.fill",
+      "action": { "type": "shortcut", "modifiers": ["command", "shift"], "key": "return" } }
   ]
 }

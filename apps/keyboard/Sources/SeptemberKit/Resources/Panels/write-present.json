@@ -1,0 +1,26 @@
+{
+  "title": "Present",
+  "columns": 2,
+  "buttons": [
+    { "id": "speak-pause", "label": "Speak / Pause", "symbol": "playpause.fill",
+      "action": { "type": "shortcut", "modifiers": ["command"], "key": "return" } },
+    { "id": "replay", "label": "Replay", "symbol": "arrow.counterclockwise",
+      "action": { "type": "shortcut", "modifiers": ["command"], "key": "r" } },
+    { "id": "previous", "label": "Previous", "symbol": "backward.frame.fill",
+      "action": { "type": "shortcut", "modifiers": ["command"], "key": "[" } },
+    { "id": "next", "label": "Next", "symbol": "forward.frame.fill",
+      "action": { "type": "shortcut", "modifiers": ["command"], "key": "]" } },
+    { "id": "previous-slide", "label": "Previous Slide", "symbol": "chevron.up",
+      "action": { "type": "shortcut", "modifiers": ["command"], "key": "up" } },
+    { "id": "next-slide", "label": "Next Slide", "symbol": "chevron.down",
+      "action": { "type": "shortcut", "modifiers": ["command"], "key": "down" } },
+    { "id": "subtitles", "label": "Subtitles", "symbol": "captions.bubble",
+      "action": { "type": "shortcut", "modifiers": ["command", "shift"], "key": "s" } },
+    { "id": "auto-advance", "label": "Auto-Advance", "symbol": "forward.end.alt",
+      "action": { "type": "shortcut", "modifiers": ["command", "shift"], "key": "p" } },
+    { "id": "prepare-audio", "label": "Prepare Audio", "symbol": "waveform.badge.checkmark",
+      "action": { "type": "shortcut", "modifiers": ["command", "shift"], "key": "a" } },
+    { "id": "back-to-paper", "label": "Back to Paper", "symbol": "xmark",
+      "action": { "type": "shortcut", "modifiers": ["command"], "key": "." } }
+  ]
+}

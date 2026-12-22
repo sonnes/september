@@ -1,4 +1,5 @@
 import AppKit
+import Foundation
 import SeptemberKit
 
 /// A sentence model that records each request and answers with `answer`.
@@ -177,6 +178,8 @@ final class FakeClock: DelayScheduler {
 final class FakeEngine: SpeechEngine {
     var ready = true
     var spoken: [String] = []
+    /// The voice settings of each call to `speak`.
+    var voices: [VoiceSettings] = []
     var stops = 0
     var words: [NSRange] = []
     var failure: (any Error)?
@@ -193,6 +196,7 @@ final class FakeEngine: SpeechEngine {
         _ text: String, voice: VoiceSettings, onWord: @escaping @MainActor (NSRange) -> Void
     ) async throws {
         spoken.append(text)
+        voices.append(voice)
         for word in words { onWord(word) }
         // The caller continues in the same job after the return, so it is
         // done before a waiter that this signal resumes.
@@ -273,5 +277,203 @@ final class FakeEditor: WriteEditing {
     func show(_ text: String) {
         shown.append(text)
         stored = text
+    }
+}
+
+// MARK: - ElevenLabs
+
+/// Answers each request with the reply of `StubURLProtocol.handler`. No
+/// request leaves the process.
+final class StubURLProtocol: URLProtocol {
+    struct Reply {
+        var status = 200
+        var body = Data()
+    }
+
+    nonisolated(unsafe) static var handler: @Sendable (URLRequest, Data) -> Reply = { _, _ in Reply(status: 500) }
+    nonisolated(unsafe) static var requests: [(request: URLRequest, body: Data)] = []
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let body = Self.body(of: request)
+        Self.requests.append((request, body))
+        let reply = Self.handler(request, body)
+        let response = HTTPURLResponse(
+            url: request.url!, statusCode: reply.status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: reply.body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+
+    /// URLSession moves the body of a request into a stream.
+    private static func body(of request: URLRequest) -> Data {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count <= 0 { break }
+            data.append(buffer, count: count)
+        }
+        return data
+    }
+
+    static func reset(_ handler: @escaping @Sendable (URLRequest, Data) -> Reply) {
+        self.handler = handler
+        requests = []
+    }
+}
+
+func stubClient() -> ElevenLabsClient {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [StubURLProtocol.self]
+    return ElevenLabsClient(
+        baseURL: URL(string: "https://eleven.test")!, session: URLSession(configuration: configuration))
+}
+
+func json(_ object: Any) -> Data {
+    try! JSONSerialization.data(withJSONObject: object)
+}
+
+private let subscriptionBody = json([
+    "tier": "creator",
+    "character_count": 38_800,
+    "character_limit": 100_000,
+    "next_character_count_reset_unix": 1_764_547_200,  // 2025-12-01 00:00 UTC
+])
+
+private let voicesBody = json([
+    "voices": [
+        ["voice_id": "v-sarah", "name": "Sarah", "category": "premade",
+         "labels": ["description": "soft", "age": "young", "accent": "american"],
+         "preview_url": "https://eleven.test/sarah.mp3"],
+        ["voice_id": "v-dad", "name": "Dad", "category": "cloned"],
+        ["voice_id": "v-me", "name": "My Voice", "category": "cloned", "is_owner": true],
+        ["voice_id": "v-pro", "name": "Rachel - calm narrator", "category": "professional", "is_owner": false],
+    ]
+])
+
+/// Routes the account requests: the key `good` works, any other key fails.
+func accountRoutes(_ request: URLRequest, _ body: Data) -> StubURLProtocol.Reply {
+    guard request.value(forHTTPHeaderField: "xi-api-key") == "good" else {
+        return .init(status: 401, body: json(["detail": ["message": "Invalid API key"]]))
+    }
+    switch request.url?.path {
+    case "/v1/user/subscription": return .init(body: subscriptionBody)
+    case "/v1/voices": return .init(body: voicesBody)
+    default: return .init(status: 404)
+    }
+}
+
+// MARK: - Present
+
+/// Plays ElevenLabs audio for the tests: it records each play, reports
+/// each word of the audio at once, and plays no sound.
+@MainActor
+final class FakePresentPlayer: PresentAudioPlaying {
+    var played: [(audio: Data, voice: VoiceSettings)] = []
+    var stops = 0
+
+    func play(
+        _ speech: ElevenLabsSpeechAudio, voice: VoiceSettings, onWord: @escaping @MainActor (NSRange) -> Void
+    ) async throws {
+        played.append((speech.audio, voice))
+        for word in speech.words { onWord(word.range) }
+        try Task.checkCancellation()
+    }
+
+    func stop() { stops += 1 }
+}
+
+/// A voice for the deck. It records the clean text of each beat that it
+/// speaks. When `holds` is true, `speak` waits until `finish()` or `stop()`.
+@MainActor
+final class FakeVoice: PresentVoicePlaying {
+    var spoken: [String] = []
+    var prefetched: [String] = []
+    var cached: Set<String> = []
+    var words: [NSRange] = []
+    var holds = false
+    var failure: SpeechError?
+    private(set) var lastError: SpeechError?
+    private(set) var stops = 0
+    private(set) var ended = 0
+    private var waiting: CheckedContinuation<Void, any Error>?
+    private var waiters: [(ready: () -> Bool, go: CheckedContinuation<Void, Never>)] = []
+
+    func canCache(with settings: VoiceSettings) -> Bool { true }
+    func isBeatCached(_ beat: PresentBeat) -> Bool { cached.contains(beat.cleanText) }
+
+    func prefetch(_ beat: PresentBeat) async {
+        prefetched.append(beat.cleanText)
+        cached.insert(beat.cleanText)
+    }
+
+    func speak(_ beat: PresentBeat, onWord: @escaping @MainActor (NSRange) -> Void) async throws {
+        try await say(beat.cleanText, onWord: onWord)
+    }
+
+    func speakFallback(_ text: String, onWord: @escaping @MainActor (NSRange) -> Void) async throws {
+        try await say(text, onWord: onWord)
+    }
+
+    private func say(_ text: String, onWord: @escaping @MainActor (NSRange) -> Void) async throws {
+        spoken.append(text)
+        lastError = failure
+        for word in words { onWord(word) }
+        defer {
+            ended += 1
+            signal()
+        }
+        guard holds else { return }
+        signal()
+        try await withCheckedThrowingContinuation { waiting = $0 }
+    }
+
+    func stop() {
+        stops += 1
+        waiting?.resume(throwing: CancellationError())
+        waiting = nil
+    }
+
+    func finish() {
+        waiting?.resume()
+        waiting = nil
+    }
+
+    func waitUntilSpoken(_ count: Int) async {
+        await wait { self.spoken.count >= count }
+    }
+
+    func waitUntilEnded(_ count: Int) async {
+        await wait { self.ended >= count }
+    }
+
+    private func wait(until ready: @escaping () -> Bool) async {
+        if ready() { return }
+        await withCheckedContinuation { waiters.append((ready, $0)) }
+    }
+
+    private func signal() {
+        let ready = waiters.filter { $0.ready() }
+        waiters.removeAll { $0.ready() }
+        for waiter in ready { waiter.go.resume() }
+    }
+}
+
+/// Records each wait of a deck or a voiceover, and returns at once.
+@MainActor
+final class FakeSleeper {
+    private(set) var waits: [Double] = []
+
+    var sleep: @Sendable (Double) async throws -> Void {
+        { seconds in await MainActor.run { self.waits.append(seconds) } }
     }
 }

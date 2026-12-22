@@ -151,6 +151,28 @@ public final class WriteTextView: NSTextView {
         }
     }
 
+    /// Option-Return speaks the spoken paragraph at the caret, as a press on
+    /// its voice mark does.
+    override public func insertNewlineIgnoringFieldEditor(_ sender: Any?) {
+        if editor?.previewBeat(at: selectedRange().location) == true { return }
+        super.insertNewlineIgnoringFieldEditor(sender)
+    }
+
+    /// Backspace after an audio tag deletes the whole tag in one edit,
+    /// because a half tag is neither a word nor a direction.
+    override public func deleteBackward(_ sender: Any?) {
+        let selection = selectedRange()
+        if selection.length == 0, let storage = textStorage, selection.location > 0,
+            (storage.attribute(.writeLine, at: selection.location - 1, effectiveRange: nil) as? WriteLineInfo)?
+                .line.kind.isMonospaced != true,
+            let tag = AudioTags.tagBeforeCaret(in: storage.string as NSString, at: selection.location)
+        {
+            apply(WriteEdit(range: tag, replacement: "", selection: NSRange(location: tag.location, length: 0)))
+            return
+        }
+        super.deleteBackward(sender)
+    }
+
     override public func insertTab(_ sender: Any?) {
         if editor?.commitCompletion() == true { return }
         if let edit = WriteRules.indent(in: string, selection: selectedRange(), outdent: false) {
@@ -238,6 +260,10 @@ public final class WriteTextView: NSTextView {
         let glyph = layoutManager.glyphIndex(for: inContainer, in: textContainer)
         let location = layoutManager.characterIndexForGlyph(at: glyph)
         guard location < (string as NSString).length || string.isEmpty == false else { return false }
+        if let beat = voiceBeatParagraph(at: point) {
+            editor?.previewBeat(beat)
+            return true
+        }
         let slop = Metrics.WriteEditor.taskHitSlop
         if let box = taskBox(forLineAt: min(location, max(0, (string as NSString).length - 1))),
             box.insetBy(dx: -slop, dy: -slop).contains(point),
@@ -259,6 +285,28 @@ public final class WriteTextView: NSTextView {
         guard let manager = layoutManager as? WriteLayoutManager, let box = manager.taskBox(forLineAt: location) else { return nil }
         let origin = textContainerOrigin
         return box.offsetBy(dx: origin.x, dy: origin.y)
+    }
+
+    /// The voice mark in the gutter of the spoken paragraph whose first line
+    /// holds `location`, in the coordinates of the view, or nil.
+    public func voiceMarkRect(forLineAt location: Int) -> CGRect? {
+        guard let manager = layoutManager as? WriteLayoutManager, let mark = manager.voiceMark(forLineAt: location) else { return nil }
+        let origin = textContainerOrigin
+        return mark.offsetBy(dx: origin.x, dy: origin.y)
+    }
+
+    /// The spoken paragraph whose voice mark is at `point`, in the
+    /// coordinates of the view, or nil.
+    public func voiceBeatParagraph(at point: NSPoint) -> NSRange? {
+        guard let manager = layoutManager as? WriteLayoutManager, let textContainer, !string.isEmpty else { return nil }
+        let origin = textContainerOrigin
+        let glyph = manager.glyphIndex(for: NSPoint(x: point.x - origin.x, y: point.y - origin.y), in: textContainer)
+        let location = manager.characterIndexForGlyph(at: glyph)
+        guard let paragraph = manager.spokenParagraph(at: location),
+            let mark = voiceMarkRect(forLineAt: paragraph.location)
+        else { return nil }
+        let slop = Metrics.WriteEditor.voiceMarkHitSlop
+        return mark.insetBy(dx: -slop, dy: -slop).contains(point) ? paragraph : nil
     }
 
     /// The left end of the line of the rule on the line that holds
