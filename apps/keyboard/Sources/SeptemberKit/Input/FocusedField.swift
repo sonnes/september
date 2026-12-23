@@ -6,6 +6,8 @@ import Foundation
 public struct FocusedField: Equatable, Sendable {
     /// `nil` when the owning process reports no name.
     public var appName: String?
+    /// `nil` when the owning process reports no bundle identifier.
+    public var bundleIdentifier: String?
     /// `AXTextField`, `AXTextArea`, `AXComboBox`, or another role.
     public var role: String
     /// `AXSecureTextField`, `AXDesktop`… `nil` when the element has none.
@@ -20,6 +22,7 @@ public struct FocusedField: Equatable, Sendable {
 
     public init(
         appName: String?,
+        bundleIdentifier: String? = nil,
         role: String,
         subrole: String? = nil,
         isEditable: Bool,
@@ -28,6 +31,7 @@ public struct FocusedField: Equatable, Sendable {
         selection: NSRange?
     ) {
         self.appName = appName
+        self.bundleIdentifier = bundleIdentifier
         self.role = role
         self.subrole = subrole
         self.isEditable = isEditable

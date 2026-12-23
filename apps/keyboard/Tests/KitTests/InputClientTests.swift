@@ -91,10 +91,14 @@ func inputClientTests() {
 
     test("a snapshot of a window becomes a field with the caret inside the window") {
         let snapshot = FieldSnapshot(text: "hello world", start: 40, selection: NSRange(location: 45, length: 0), length: nil)
-        let field = snapshot.focusedField(appName: "Notes", role: "AXTextArea", subrole: nil)
+        let field = snapshot.focusedField(
+            appName: "Code", bundleIdentifier: "com.microsoft.VSCode", role: "AXTextArea", subrole: nil)
         expectEqual(field.text, "hello world")
+        expectEqual(field.bundleIdentifier, "com.microsoft.VSCode")
         expectEqual(field.selection, NSRange(location: 5, length: 0))
         expect(!field.isSecure)
+        let plain = snapshot.focusedField(appName: "Notes", role: "AXTextArea", subrole: nil)
+        expect(plain.bundleIdentifier == nil)
     }
 
     test("the inserter replaces the typed word before the caret in one edit") {

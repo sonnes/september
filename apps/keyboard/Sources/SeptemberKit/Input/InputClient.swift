@@ -38,9 +38,12 @@ public struct FieldSnapshot: Equatable, Sendable {
 
     /// The field that the input bar mirrors. The selection is in the offsets
     /// of `text`.
-    public func focusedField(appName: String?, role: String, subrole: String?) -> FocusedField {
+    public func focusedField(
+        appName: String?, bundleIdentifier: String? = nil, role: String, subrole: String?
+    ) -> FocusedField {
         FocusedField(
-            appName: appName, role: role, subrole: subrole, isEditable: true, isSecure: false, text: text,
+            appName: appName, bundleIdentifier: bundleIdentifier, role: role, subrole: subrole,
+            isEditable: true, isSecure: false, text: text,
             selection: NSRange(location: max(0, selection.location - start), length: max(0, selection.length)))
     }
 }

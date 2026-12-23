@@ -43,8 +43,10 @@ public final class KeyboardController: ObservableObject {
     @Published public var mode: KeyboardMode = .type {
         didSet {
             accentChoices = []
-            autoSpacePending = false
-            if mode == .talk { modifiers.clearAutoShift() } else { syncAutoShiftFromMirror(force: true) }
+            if mode != oldValue {
+                clearTypingTracking()
+                modifiers.clearAutoShift()
+            }
             syncSystemModifiers()
         }
     }
@@ -93,112 +95,155 @@ public final class KeyboardController: ObservableObject {
         accentChoices = []
         lastPress = (key.id, modifiers)
         autoSpaceBefore = autoSpacePending
-        autoSpacePending = false
+        autoSpacePending = nil
+        autoSpaceAnchor = nil
         apply(key, modifiers: &modifiers)
-        autoSpaceBefore = false
+        autoSpaceBefore = nil
     }
 
     /// The typing aids of the Apple Accessibility Keyboard. They act in Type
     /// mode, and never in a password field or private text.
     public var typingAids = TypingAids() {
         didSet {
-            guard typingAids.autoCapital != oldValue.autoCapital else { return }
-            syncAutoShiftFromMirror(force: true)
+            if !typingAids.autoCapital {
+                modifiers.clearAutoShift()
+            }
+            if !typingAids.autoSpace {
+                autoSpacePending = nil
+                autoSpaceAnchor = nil
+            }
         }
     }
     /// Roles where auto-capitalization stays off.
     private static let nonAutoCapitalRoles: Set<String> = ["AXSearchField", "AXComboBox"]
-    /// True when the last character in the field is a space that the
-    /// keyboard added, after a mark or a picked word.
-    private var autoSpacePending = false
-    /// `autoSpacePending` at the start of the current press.
-    private var autoSpaceBefore = false
-    /// The last `input` snapshot used to evaluate auto-Shift, so a stale read
-    /// does not re-latch Shift after the user cancels it.
-    private var lastAutoShiftMirror: InputMirror?
-    /// Optimistic text before the caret after our own keystrokes while
-    /// mirroring, cleared once the mirror catches up or external input arrives.
-    private var optimisticBefore: String?
-    /// True right after Delete, so deleting back to a sentence boundary leaves
-    /// Shift off until the user types or moves focus.
-    private var suppressNextAutoShift = false
+    /// Bundle identifiers where auto-capitalization stays off (`clientShouldIgnoreAutomaticCapitalization:`).
+    private static let nonAutoCapitalBundles: Set<String> = ["com.microsoft.VSCode"]
 
-    /// The session typed a picked word and its space. Punctuation next
-    /// replaces that space.
-    public func wordInserted() {
-        autoSpacePending = true
-        optimisticBefore = nil
+    /// True when automatic capitalization is enabled for the active input.
+    public var allowsAutoCapital: Bool {
+        guard typingAids.autoCapital else { return false }
+        guard mode == .type, let field = focusedField else { return true }
+        if let bundle = field.bundleIdentifier, Self.nonAutoCapitalBundles.contains(bundle) {
+            return false
+        }
+        if Self.nonAutoCapitalRoles.contains(field.role) { return false }
+        if field.subrole == "AXSearchField" { return false }
+        return true
     }
 
-    /// The text before the caret, or `nil` when the aids must not act.
-    private var aidedBefore: String? {
+    private var canAutoShift: Bool {
+        guard mode == .type, allowsAutoCapital, !isFieldPrivate else { return false }
+        if case .mirrored = input { return true }
+        return false
+    }
+
+    /// Where a tracked automatic space is anchored in the mirrored field.
+    private enum AutoSpaceAnchor: Equatable {
+        case awaitingSpace(previousInput: InputMirror)
+        case at(before: String)
+    }
+
+    /// The automatic space immediately before the caret, after a mark or a
+    /// picked word.
+    private var autoSpacePending: TypingAids.AutoSpace?
+    /// `autoSpacePending` at the start of the current press.
+    private var autoSpaceBefore: TypingAids.AutoSpace?
+    private var autoSpaceAnchor: AutoSpaceAnchor?
+    /// Optimistic text around the caret after our own keystrokes while
+    /// mirroring, cleared once the mirror catches up or external input arrives.
+    private var optimisticBefore: String?
+    private var optimisticAfter: String?
+    private var optimisticFloor = 0
+    private var lastMirroredInput: InputMirror?
+
+    private func clearTypingTracking() {
+        autoSpacePending = nil
+        autoSpaceAnchor = nil
+        optimisticBefore = nil
+        optimisticAfter = nil
+        optimisticFloor = 0
+        lastMirroredInput = nil
+    }
+
+    @discardableResult
+    private func recordOptimisticEdit(deleting: Int, inserting: String) -> String? {
+        guard mode == .type, !isFieldPrivate,
+            case .mirrored(let text, let caret, let selectionLength) = input
+        else { return nil }
+        let split = InputMirror.split(text, caret: caret, selectionLength: selectionLength)
+        let baseBefore = optimisticBefore ?? split.before
+        let deleted = max(0, deleting)
+        let trimmedCount = max(0, baseBefore.count - deleted)
+        if optimisticBefore == nil {
+            optimisticAfter = split.after
+            optimisticFloor = trimmedCount
+        } else {
+            optimisticFloor = min(optimisticFloor, trimmedCount)
+        }
+        let next = String(baseBefore.dropLast(deleted)) + inserting
+        optimisticBefore = next
+        return next
+    }
+
+    /// The session typed a picked word and its space. Punctuation next
+    /// replaces that space, and automatic Shift clears.
+    public func wordInserted() {
+        modifiers.clearAutoShift()
+        guard typingAids.autoSpace else {
+            autoSpacePending = nil
+            autoSpaceAnchor = nil
+            return
+        }
+        autoSpacePending = .suggestion
+        guard case .mirrored(let text, let caret, let selectionLength) = input else {
+            autoSpaceAnchor = nil
+            optimisticBefore = nil
+            optimisticAfter = nil
+            optimisticFloor = 0
+            return
+        }
+        if let optimisticBefore, optimisticBefore.last == " " {
+            autoSpaceAnchor = .at(before: optimisticBefore)
+            return
+        }
+        optimisticBefore = nil
+        optimisticAfter = nil
+        optimisticFloor = 0
+        let mirroredBefore = InputMirror.split(text, caret: caret, selectionLength: selectionLength).before
+        if selectionLength == 0, mirroredBefore.last == " " {
+            autoSpaceAnchor = .at(before: mirroredBefore)
+        } else {
+            autoSpaceAnchor = .awaitingSpace(previousInput: input)
+        }
+    }
+
+    /// The text before and after the caret, or `nil` when the aids must not act.
+    private var aidedContext: (before: String, after: String)? {
         guard mode == .type else { return nil }
         switch input {
         case .mirrored(let text, let caret, let selectionLength):
-            return optimisticBefore ?? InputMirror.split(text, caret: caret, selectionLength: selectionLength).before
+            let split = InputMirror.split(text, caret: caret, selectionLength: selectionLength)
+            return (optimisticBefore ?? split.before, optimisticAfter ?? split.after)
         case .local(let text):
-            return text
+            return (text, "")
         case .secure:
             return nil
         }
     }
-
-    /// The mirrored text before the caret when auto-Shift is allowed for the
-    /// focused field, or `nil` otherwise.
-    private var autoShiftBefore: String? {
-        guard mode == .type, typingAids.autoCapital, !isFieldPrivate else { return nil }
-        if let role = focusedField?.role, Self.nonAutoCapitalRoles.contains(role) { return nil }
-        if focusedField?.subrole == "AXSearchField" { return nil }
-        guard case .mirrored(let text, let caret, let selectionLength) = input else { return nil }
-        return InputMirror.split(text, caret: caret, selectionLength: selectionLength).before
-    }
-
-    private func syncAutoShiftFromMirror(force: Bool = false) {
-        guard let before = autoShiftBefore else {
-            lastAutoShiftMirror = nil
-            optimisticBefore = nil
-            modifiers.clearAutoShift()
-            return
-        }
-        if !force, input == lastAutoShiftMirror { return }
-        lastAutoShiftMirror = input
-        if let expected = optimisticBefore {
-            if before == expected {
-                optimisticBefore = nil
-            } else if expected.hasPrefix(before), expected.count > before.count {
-                // Ignore lagging intermediate snapshots behind our last key.
-                return
-            } else {
-                optimisticBefore = nil
-            }
-        }
-        if typingAids.startsSentence(before: before) {
-            if !suppressNextAutoShift { modifiers.latchAutoShift() }
-        } else {
-            suppressNextAutoShift = false
-            modifiers.clearAutoShift()
-        }
-    }
-
-    private func updateAutoShiftAfterTyping(deleting: Int, inserting: String, modifiers: inout ModifierState) {
-        guard !isRepeating, let mirrored = autoShiftBefore else { return }
-        let base = optimisticBefore ?? mirrored
-        let next = String(base.dropLast(max(0, deleting))) + inserting
-        optimisticBefore = next
-        suppressNextAutoShift = false
-        if typingAids.startsSentence(before: next) {
-            modifiers.latchAutoShift()
-        }
-    }
-
 
     /// Types `key` again while the user holds it, with the modifiers of its
     /// first press.
     public func repeatPress(_ key: KeyDefinition) {
         guard let lastPress, lastPress.id == key.id else { return press(key) }
         var held = lastPress.modifiers
+        autoSpaceBefore = autoSpacePending
+        autoSpacePending = nil
+        autoSpaceAnchor = nil
         isRepeating = true
-        defer { isRepeating = false }
+        defer {
+            isRepeating = false
+            autoSpaceBefore = nil
+        }
         apply(key, modifiers: &held)
     }
 
@@ -237,6 +282,7 @@ public final class KeyboardController: ObservableObject {
         post(.delete, modifiers: [])
         send(text: choice)
         append(choice)
+        recordOptimisticEdit(deleting: 1, inserting: choice)
     }
 
     private func apply(_ key: KeyDefinition, modifiers: inout ModifierState) {
@@ -248,26 +294,58 @@ public final class KeyboardController: ObservableObject {
         case .character(let character):
             type(character, secondary: key.secondaryLabel, modifiers: &modifiers)
         case .virtual(let virtual):
-            if virtual == .return, modifiers.flags.isEmpty { onSubmit?() }
             let chord = modifiers.chord
+            if chord.isEmpty {
+                modifiers.clearAutoShift()
+                if isRepeating { self.modifiers.clearAutoShift() }
+            }
+            var spacePlan: TypingAids.Plan?
+            var beforeVirtual: String?
+            if chord.isEmpty, modifiers.flags.isEmpty, !isRepeating,
+                virtual == .space || virtual == .return,
+                let context = aidedContext
+            {
+                let typed = virtual == .space ? " " : "\n"
+                let plan = typingAids.plan(
+                    typing: typed, before: context.before, after: context.after,
+                    autoSpace: autoSpaceBefore)
+                postDeletes(plan.deleteBefore)
+                spacePlan = plan
+                beforeVirtual = context.before
+            }
+            if virtual == .return, modifiers.flags.isEmpty { onSubmit?() }
             post(virtual, modifiers: modifiers.flags)
             modifiers.consume()
             if chord.isEmpty, mode == .type {
                 switch virtual {
-                case .return:
-                    updateAutoShiftAfterTyping(deleting: 0, inserting: "\n", modifiers: &modifiers)
-                case .space:
-                    updateAutoShiftAfterTyping(deleting: 0, inserting: " ", modifiers: &modifiers)
-                case .delete:
-                    if let mirrored = autoShiftBefore {
-                        let base = optimisticBefore ?? mirrored
-                        optimisticBefore = String(base.dropLast())
+                case .return, .space:
+                    let typed = virtual == .space ? " " : "\n"
+                    if let before = beforeVirtual ?? aidedContext?.before {
+                        let deleted = spacePlan?.deleteBefore ?? 0
+                        recordOptimisticEdit(deleting: deleted, inserting: typed)
+                        if !isRepeating, canAutoShift,
+                            typingAids.shouldAutoShift(typing: typed, before: before, plan: spacePlan)
+                        {
+                            modifiers.latchAutoShift()
+                        }
                     }
-                    suppressNextAutoShift = true
+                case .delete:
+                    recordOptimisticEdit(deleting: 1, inserting: "")
+                    modifiers.clearAutoShift()
+                case .forwardDelete, .left, .right, .up, .down, .home, .end, .pageUp, .pageDown:
+                    optimisticBefore = nil
+                    optimisticAfter = nil
+                    optimisticFloor = 0
                     modifiers.clearAutoShift()
                 default:
                     optimisticBefore = nil
+                    optimisticAfter = nil
+                    optimisticFloor = 0
                 }
+            } else {
+                optimisticBefore = nil
+                optimisticAfter = nil
+                optimisticFloor = 0
             }
         case .function(let number):
             guard let virtual = VirtualKey.function(number) else { return sink.beep() }
@@ -345,14 +423,27 @@ public final class KeyboardController: ObservableObject {
         case _ where mode == .talk:
             return talk.perform(action, modifiers: &modifiers)
         case .shortcut(let shortcut):
+            autoSpacePending = nil
+            autoSpaceAnchor = nil
+            optimisticBefore = nil
+            optimisticAfter = nil
+            optimisticFloor = 0
             guard post(shortcut) else { return }
         case .sequence(let steps):
+            autoSpacePending = nil
+            autoSpaceAnchor = nil
+            optimisticBefore = nil
+            optimisticAfter = nil
+            optimisticFloor = 0
             for step in steps {
                 guard post(step) else { return }
             }
         case .text(let text):
             sink.type(text)
             append(text)
+            recordOptimisticEdit(deleting: 0, inserting: text)
+            autoSpacePending = nil
+            autoSpaceAnchor = nil
         case .privateText(let id):
             guard let text = try? privateTexts.text(for: id) else { return sink.beep() }
             sink.type(text)
@@ -365,8 +456,8 @@ public final class KeyboardController: ObservableObject {
     /// outside the keyboard. It uses up the latched modifiers, as Sticky Keys
     /// of macOS does.
     public func otherInputPressed() {
-        autoSpacePending = false
-        optimisticBefore = nil
+        clearTypingTracking()
+        modifiers.clearAutoShift()
         guard !modifiers.latched.isEmpty else { return }
         modifiers.consume()
     }
@@ -416,10 +507,7 @@ public final class KeyboardController: ObservableObject {
         accentChoices = []
         focusedField = nil
         isFieldPrivate = false
-        autoSpacePending = false
-        lastAutoShiftMirror = nil
-        optimisticBefore = nil
-        suppressNextAutoShift = false
+        clearTypingTracking()
         modifiers.clearAutoShift()
         echo = ""
     }
@@ -428,20 +516,14 @@ public final class KeyboardController: ObservableObject {
     /// the field it went into, so the bar can show the new field.
     public func focusMoved() {
         isFieldPrivate = false
-        autoSpacePending = false
-        lastAutoShiftMirror = nil
-        optimisticBefore = nil
-        suppressNextAutoShift = false
+        clearTypingTracking()
         modifiers.clearAutoShift()
         echo = ""
     }
 
     private func hideField() {
         isFieldPrivate = true
-        autoSpacePending = false
-        lastAutoShiftMirror = nil
-        optimisticBefore = nil
-        suppressNextAutoShift = false
+        clearTypingTracking()
         modifiers.clearAutoShift()
         focusedField = focusedField?.withoutText
         echo = ""
@@ -457,8 +539,68 @@ public final class KeyboardController: ObservableObject {
         // Whatever we typed belongs to the field we were on; a password must
         // never linger in our buffer.
         if field?.display != nil { echo = "" } else { refreshInput() }
-        if input == .secure || field == nil { autoSpacePending = false }
-        syncAutoShiftFromMirror()
+        if !canAutoShift { modifiers.clearAutoShift() }
+
+        guard case .mirrored(let text, let caret, let selectionLength) = input else {
+            optimisticBefore = nil
+            optimisticAfter = nil
+            optimisticFloor = 0
+            lastMirroredInput = nil
+            if input == .secure || field == nil {
+                autoSpacePending = nil
+                autoSpaceAnchor = nil
+            }
+            return
+        }
+
+        let previousMirror = lastMirroredInput
+        let split = InputMirror.split(text, caret: caret, selectionLength: selectionLength)
+        if let expected = optimisticBefore {
+            if selectionLength == 0, split.before == expected {
+                optimisticBefore = nil
+                optimisticAfter = nil
+                optimisticFloor = 0
+            } else if input == previousMirror {
+                return
+            } else if selectionLength == 0,
+                split.after == (optimisticAfter ?? split.after),
+                split.before.count >= optimisticFloor,
+                expected.hasPrefix(split.before),
+                expected.count > split.before.count
+            {
+                optimisticFloor = split.before.count
+                lastMirroredInput = input
+                return
+            } else {
+                optimisticBefore = nil
+                optimisticAfter = nil
+                optimisticFloor = 0
+            }
+        }
+        lastMirroredInput = input
+
+        if autoSpacePending != nil {
+            switch autoSpaceAnchor {
+            case .at(let anchoredBefore):
+                if selectionLength != 0 || split.before != anchoredBefore {
+                    autoSpacePending = nil
+                    autoSpaceAnchor = nil
+                }
+            case .awaitingSpace(let previousInput):
+                if input == previousInput {
+                    break
+                } else if selectionLength == 0, split.before.last == " " {
+                    autoSpaceAnchor = .at(before: split.before)
+                } else {
+                    autoSpacePending = nil
+                    autoSpaceAnchor = nil
+                }
+            case nil:
+                if selectionLength != 0 || split.before.last != " " {
+                    autoSpacePending = nil
+                }
+            }
+        }
     }
 
     /// True while the field itself is showing us its text — our echo would only
@@ -488,36 +630,61 @@ public final class KeyboardController: ObservableObject {
             } else {
                 text = modifiers.apply(to: base)
             }
-            guard let before = aidedBefore else {
+            guard let context = aidedContext else {
                 send(text: text)
                 append(text)
                 modifiers.consume()
                 return
             }
-            let plan = typingAids.plan(typing: text, before: before, autoSpaceBefore: autoSpaceBefore)
-            deleteBackward(plan.deleteBefore)
+            let plan = typingAids.plan(
+                typing: text, before: context.before, after: context.after,
+                autoSpace: autoSpaceBefore)
+            postDeletes(plan.deleteBefore)
             for character in plan.text {
                 send(text: String(character))
             }
             append(plan.text)
-            autoSpacePending = plan.addsSpace
+            let nextBefore = recordOptimisticEdit(deleting: plan.deleteBefore, inserting: plan.text)
+            if !isRepeating {
+                autoSpacePending = plan.autoSpace
+                if plan.autoSpace != nil, let nextBefore {
+                    autoSpaceAnchor = .at(before: nextBefore)
+                } else {
+                    autoSpaceAnchor = nil
+                }
+            }
             modifiers.consume()
-            updateAutoShiftAfterTyping(deleting: plan.deleteBefore, inserting: plan.text, modifiers: &modifiers)
+            if !isRepeating, canAutoShift,
+                typingAids.shouldAutoShift(typing: text, before: context.before, plan: plan)
+            {
+                modifiers.latchAutoShift()
+            }
             return
         } else {
             // A chord (⌘C): send the base key with every active modifier, the
             // way a hardware keyboard would.
             var flags = chord
             if modifiers.active.contains(.shift) { flags.insert(.shift) }
+            optimisticBefore = nil
+            optimisticAfter = nil
+            optimisticFloor = 0
             guard post(shortcut: base, modifiers: flags) else { return }
         }
         modifiers.consume()
     }
 
+    private func postDeletes(_ count: Int) {
+        for _ in 0..<max(0, count) { post(.delete, modifiers: []) }
+    }
+
     /// Presses Delete `count` times with no modifier, such as before a
     /// correction replaces the typed word.
     public func deleteBackward(_ count: Int) {
-        for _ in 0..<max(0, count) { post(.delete, modifiers: []) }
+        let count = max(0, count)
+        postDeletes(count)
+        if count > 0 {
+            recordOptimisticEdit(deleting: count, inserting: "")
+        }
     }
 
     /// Posts the events of one key. During a repeat, the events of the key
