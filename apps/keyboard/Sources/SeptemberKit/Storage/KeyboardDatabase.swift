@@ -117,6 +117,16 @@ public final class KeyboardDatabase {
           updated_at   REAL NOT NULL
         ) WITHOUT ROWID;
         """,
+        """
+        CREATE TABLE sentence_context (
+          sentence_id INTEGER NOT NULL REFERENCES sentence(id) ON DELETE CASCADE,
+          context     TEXT    NOT NULL,
+          uses        INTEGER NOT NULL DEFAULT 1,
+          last_at     REAL    NOT NULL,
+          PRIMARY KEY (sentence_id, context)
+        );
+        CREATE INDEX sentence_context_lookup ON sentence_context(context, last_at DESC);
+        """,
     ]
 
     /// The folder of the keyboard files:

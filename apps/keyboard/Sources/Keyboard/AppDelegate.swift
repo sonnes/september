@@ -55,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         speech = SpeechServices()
         speech.start()
         history = SentenceHistory(database: database)
+        let personalModel = PersonalLanguageModel()
         debugModel = DebugPanelModel(records: RecordBrowser(database: database))
         let predictions = PredictionEngine(
             completer: CandidateCompleter(
@@ -63,7 +64,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 casing: { [weak self] in
                     self?.assembly.map { CandidateCasing(modifiers: $0.session.controller.modifiers) } ?? .none
                 }),
-            history: history)
+            history: history,
+            personalModel: personalModel)
         write = WriteController(host: self, voice: PresentVoiceover(settings: speech.settings, account: speech.account))
         do {
             assembly = try KeyboardAssembly(

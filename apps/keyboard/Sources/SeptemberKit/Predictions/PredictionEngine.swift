@@ -72,6 +72,12 @@ public final class PredictionEngine: ObservableObject {
         static let screen = "predictions.screen"
     }
 
+    /// The in-memory personal language model for words, mid-sentence phrases,
+    /// and retrieved Type-mode prompt examples.
+    public private(set) var personalModel: PersonalLanguageModel?
+    /// True when sentence history storage is enabled (or unset).
+    public var isHistoryEnabled: Bool { history?.isEnabled ?? true }
+
     private let predictor: any SentencePredicting
     private let history: SentenceHistory?
     private let completer: any WordCompleting
@@ -83,6 +89,7 @@ public final class PredictionEngine: ObservableObject {
     private var isPrivate = false
     private var autoCapital = true
     private var casing: CandidateCasing = .none
+    private var appContext = ""
     /// The input and the mode when the focus came to the field. It is `nil`
     /// until the first input after a focus move.
     private var baseline: (input: InputMirror, mode: PredictionMode)?
@@ -113,23 +120,36 @@ public final class PredictionEngine: ObservableObject {
         completer: any WordCompleting = CandidateCompleter(),
         delay: Duration = .milliseconds(300),
         defaults: UserDefaults = .standard,
-        history: SentenceHistory? = nil
+        history: SentenceHistory? = nil,
+        personalModel: PersonalLanguageModel? = nil
     ) {
         self.predictor = predictor
         self.history = history
         self.completer = completer
         self.delay = delay
         self.defaults = defaults
+        self.personalModel = personalModel
         availability = predictor.availability
         sentencesEnabled = defaults.object(forKey: Keys.sentences) as? Bool ?? true
         wordsEnabled = defaults.object(forKey: Keys.words) as? Bool ?? true
         screenEnabled = defaults.bool(forKey: Keys.screen)
+        if let personalModel, let history, history.isEnabled {
+            let stored = history.allSentences()
+            if !stored.isEmpty {
+                personalModel.reload(from: stored)
+            }
+        }
         // A clear, or a switch that turns the history off, removes the rows
         // of the history at once. A kept row would show a deleted sentence.
         // `@Published` sends the new count before it stores it.
         historyCleared = history?.$count.sink { [weak self, weak history] count in
             guard let self, let history, count < history.count else { return }
             self.historyRows = []
+            if count == 0 {
+                self.personalModel?.clear()
+            } else {
+                self.personalModel?.reload(from: history.allSentences())
+            }
             self.refresh()
         }
     }
@@ -140,17 +160,35 @@ public final class PredictionEngine: ObservableObject {
     public func update(
         input: InputMirror, mode: PredictionMode, said: [String], isPrivate: Bool = false,
         screen: ScreenContext? = nil,
-        autoCapital: Bool = true, casing: CandidateCasing = .none
+        autoCapital: Bool = true, casing: CandidateCasing = .none,
+        personalModel: PersonalLanguageModel? = nil, appContext: String = ""
     ) {
-        let context = isPrivate ? nil : PredictionContext(input: input, mode: mode, said: said, screen: screen)
+        let modelChanged = personalModel != nil && personalModel !== self.personalModel
+        if let personalModel { self.personalModel = personalModel }
+
+        let context: PredictionContext?
+        if isPrivate {
+            context = nil
+        } else if var built = PredictionContext(input: input, mode: mode, said: said, screen: screen) {
+            if mode == .type, said.isEmpty, history?.isEnabled != false, let model = self.personalModel {
+                built.said = model.relevantSentences(
+                    for: built.typed, appContext: appContext, mode: .type, limit: 6)
+            }
+            context = built
+        } else {
+            context = nil
+        }
+
         let inputChanged =
-            input != self.input || mode != self.mode || context != self.context || isPrivate != self.isPrivate
+            input != self.input || mode != self.mode || context != self.context
+            || isPrivate != self.isPrivate || appContext != self.appContext || modelChanged
         let wordOptionsChanged = autoCapital != self.autoCapital || casing != self.casing
         if inputChanged || baseline == nil { noteTyping(input, mode: mode) }
         if input.text.isEmpty { counted = [] }
         guard inputChanged || wordOptionsChanged else { return }
         self.autoCapital = autoCapital
         self.casing = casing
+        self.appContext = appContext
         guard inputChanged else {
             refreshWords()
             return
@@ -203,7 +241,19 @@ public final class PredictionEngine: ObservableObject {
             completer.record(
                 words.contains(completion.word.lowercased()) ? .accepted : .edited, to: completion)
         }
-        if keepsSentences { history?.record(input.text, counted: &counted) }
+        guard keepsSentences, history?.isEnabled != false else { return }
+        let storageContext = mode == .talk ? "talk" : appContext
+        var modelCounted = counted
+        if let history {
+            history.record(input.text, context: storageContext, counted: &counted)
+        }
+        if let personalModel {
+            let newSentences = SentenceHistory.keptSentences(in: input.text, counted: &modelCounted)
+            if history == nil { counted = modelCounted }
+            for sentence in newSentences {
+                personalModel.observe(sentence, context: storageContext)
+            }
+        }
     }
 
     /// The focus moved to another field or app. The picked words cannot be
@@ -243,8 +293,16 @@ public final class PredictionEngine: ObservableObject {
             return
         }
         // More matches than places, so that a new match can fill a place
-        // that a kept row leaves.
-        historyMatches = history?.matches(for: context.typed, limit: SuggestionPrompt.count * 2) ?? []
+        // that a kept row leaves. Cascade whole-sentence prefix matches into
+        // mid-sentence suffix and confidence-gated personal beam phrases.
+        let prefixMatches = history?.matches(for: context.typed, limit: SuggestionPrompt.count * 2) ?? []
+        let learnedPhrases =
+            (history?.isEnabled != false)
+            ? (personalModel?.phrasePredictions(
+                for: context, appContext: appContext, limit: SuggestionPrompt.count * 2) ?? [])
+            : []
+        historyMatches = Self.cascadeHistoryCandidates(
+            prefixMatches: prefixMatches, learnedPhrases: learnedPhrases, typed: context.typed)
         guard availability == .ready else {
             stopAsking()
             restripe()
@@ -281,10 +339,15 @@ public final class PredictionEngine: ObservableObject {
             partial.isEmpty
             ? []
             : words.compactMap { existing in
-                let targetWord =
-                    effectiveCasing == .none
-                    ? existing.word.localizedLowercase
-                    : CandidateCompleter.applyCasing(effectiveCasing, to: existing.word)
+                let targetWord: String
+                if effectiveCasing == .none {
+                    targetWord =
+                        existing.word.dropFirst().contains(where: \.isUppercase)
+                        ? existing.word
+                        : existing.word.localizedLowercase
+                } else {
+                    targetWord = CandidateCompleter.applyCasing(effectiveCasing, to: existing.word)
+                }
                 return WordCompletion(
                     word: targetWord,
                     partial: partial,
@@ -295,12 +358,47 @@ public final class PredictionEngine: ObservableObject {
         let completer = completer
         let autoCapital = autoCapital
         let casing = casing
+        let appContext = appContext
         wordRequest = Task { [weak self] in
             let found = await completer.completions(
                 for: context, autoCapital: autoCapital, casing: casing)
             guard let self, self.wordGeneration == generation else { return }
-            self.words = found
+            if let model = self.personalModel, !(completer is PersonalWordCompleter) {
+                self.words = PersonalWordCompleter.merge(
+                    base: found,
+                    model: model,
+                    context: context,
+                    appContext: appContext,
+                    autoCapital: autoCapital,
+                    casing: casing
+                )
+            } else {
+                self.words = found
+            }
         }
+    }
+
+    private static func cascadeHistoryCandidates(
+        prefixMatches: [String], learnedPhrases: [String], typed: String
+    ) -> [String] {
+        guard !learnedPhrases.isEmpty else { return prefixMatches }
+        var combined = prefixMatches
+        var seenFirstTiles = Set<String>()
+        for match in prefixMatches {
+            let stripe = PredictionStripe(prediction: match, typed: typed, source: .history)
+            if stripe.matches, let first = stripe.tiles.first {
+                seenFirstTiles.insert(PersonalLanguageModel.normalizeToken(first))
+            }
+        }
+        for phrase in learnedPhrases {
+            let stripe = PredictionStripe(prediction: phrase, typed: typed, source: .history)
+            guard stripe.matches, let first = stripe.tiles.first else { continue }
+            let key = PersonalLanguageModel.normalizeToken(first)
+            if key.isEmpty || seenFirstTiles.insert(key).inserted {
+                combined.append(phrase)
+            }
+        }
+        return combined
     }
 
     private static func words(of text: String) -> [String] {

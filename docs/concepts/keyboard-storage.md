@@ -80,7 +80,7 @@ folder. No part of the keyboard reads these files.
 
 ## The Sentence History
 
-`SentenceHistory` owns the `sentence` table.
+`SentenceHistory` owns the `sentence` and `sentence_context` tables.
 
 ```sql
 CREATE TABLE sentence (
@@ -92,14 +92,28 @@ CREATE TABLE sentence (
   last_at   REAL    NOT NULL
 );
 CREATE INDEX sentence_last_at ON sentence(last_at);
+
+CREATE TABLE sentence_context (
+  sentence_id INTEGER NOT NULL REFERENCES sentence(id) ON DELETE CASCADE,
+  context     TEXT    NOT NULL,
+  uses        INTEGER NOT NULL DEFAULT 1,
+  last_at     REAL    NOT NULL,
+  PRIMARY KEY (sentence_id, context)
+);
+CREATE INDEX sentence_context_lookup ON sentence_context(context, last_at DESC);
 ```
 
-`record(_:counted:)` splits a text at each new line first. Then it splits
-each line into sentences with `NLTokenizer`, because the tokenizer joins two
-lines that have no end mark. Each sentence that holds a letter and has 500
-characters or fewer gets a row. If the key of the sentence is already in the
-table, its row gets one more use and the new form of the text. After each
-record, the table keeps the 10,000 rows with the newest `last_at`.
+`record(_:context:counted:)` splits a text at each new line first. Then it
+splits each line into sentences with `NLTokenizer`, because the tokenizer
+joins two lines that have no end mark. Each sentence that holds a letter and
+has 500 characters or fewer gets a row in `sentence` and an upsert in
+`sentence_context` inside one transaction. The `context` value is `talk` in
+Talk mode, the bundle identifier of the app in front in Type mode when known,
+or an empty string when unknown. If the key of the sentence is already in
+`sentence`, its row gets one more use and the new form of the text, and the
+matching `(sentence_id, context)` row gets one more use. After each record,
+`sentence` keeps the 10,000 rows with the newest `last_at`, and foreign key
+cascade removes the `sentence_context` rows of pruned sentences.
 
 The key is the normalized form of the sentence:
 
@@ -127,12 +141,24 @@ index of `key`. The history ranks the rows by their uses, and each use loses
 half its weight in 14 days. A sentence that the field already holds in full is
 not a match.
 
+`allSentences()` reads `sentence` and `sentence_context` in two indexed
+queries and returns `StoredSentence` values with their per-context counts. At
+launch, `PersonalLanguageModel` builds an in-memory order-5 Modified
+Kneser-Ney word model, a 1-word to 3-word mid-sentence suffix index, and a
+BM25 sentence index from these rows, with a 30-day half-life. It also seeds a
+read-only spoken-English prior and non-private My Panel text buttons in memory
+without writing them to `keyboard.sqlite`. Clipboard rows, password fields,
+private text, and Write documents never enter `sentence`, `sentence_context`,
+or `PersonalLanguageModel`.
+
 An older row with a key of the old form gets no migration. It ages out with
 the half-life, and the limit of 10,000 rows removes it.
 
 The switch is in `UserDefaults`, key `history.sentences`, and it is on by
-default. When the user turns it off, the history removes every row and keeps
-no new ones.
+default. When the user turns it off or clears the history, `SentenceHistory`
+deletes every row of `sentence` (cascading to `sentence_context`), and
+`PersonalLanguageModel` wipes its personal vocabulary, n-grams, suffix
+postings, and BM25 documents at once.
 
 `PredictionEngine.submit(keepsSentences:)` is the only caller that records.
 It sends the whole field in Type mode and the bar in Talk mode. See

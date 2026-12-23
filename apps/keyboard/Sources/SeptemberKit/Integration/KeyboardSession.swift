@@ -144,6 +144,10 @@ public final class KeyboardSession: ObservableObject {
             shouldSkip: { [weak self] in self?.controller.hidesFieldText ?? true },
             onChange: { [weak self] in self?.pasteboardChanged() })
         rankUserPanel()
+        syncUserPanelSeedPhrases()
+        if predictions.isHistoryEnabled {
+            predictions.personalModel?.observeTalkLines(controller.talk.said.lines)
+        }
         observe()
         pasteboardChanged()
         update()
@@ -490,6 +494,32 @@ public final class KeyboardSession: ObservableObject {
         mineButtons = userPanel?.ranked(by: userPanelUsage) ?? []
     }
 
+    /// Feeds non-private My Panel text button actions into the in-memory seed
+    /// layer of `PersonalLanguageModel`. Private text buttons stay in the
+    /// Keychain and are never read here.
+    private func syncUserPanelSeedPhrases(_ buttons: [UserButton]? = nil) {
+        guard let personalModel = predictions.personalModel else { return }
+        let source = buttons ?? userPanel?.buttons ?? []
+        let phrases = source.compactMap { button -> String? in
+            if case .text(let text) = button.action { return text }
+            return nil
+        }
+        personalModel.setSeedPhrases(phrases)
+    }
+
+    /// The active app bundle identifier for Type-mode predictions, or empty
+    /// when Write is in front or no bundle identifier is known.
+    private var activeAppContext: String {
+        guard !isWriteInFront else { return "" }
+        if let bundle = controller.focusedField?.bundleIdentifier, !bundle.isEmpty {
+            return bundle
+        }
+        if case .app(let app) = front, let bundle = app.bundleID {
+            return bundle
+        }
+        return ""
+    }
+
     private func observe() {
         let changes: [AnyPublisher<Void, Never>] = [
             controller.objectWillChange.eraseToAnyPublisher(),
@@ -535,7 +565,10 @@ public final class KeyboardSession: ObservableObject {
         // window, not aiming at the panel.
         userPanel?.$buttons
             .dropFirst()
-            .sink { [weak self] _ in self?.scheduleUpdate(rank: true) }
+            .sink { [weak self] buttons in
+                self?.syncUserPanelSeedPhrases(buttons)
+                self?.scheduleUpdate(rank: true)
+            }
             .store(in: &subscriptions)
     }
 
@@ -549,6 +582,7 @@ public final class KeyboardSession: ObservableObject {
             if self.needsRank {
                 self.needsRank = false
                 self.rankUserPanel()
+                self.syncUserPanelSeedPhrases()
             }
             self.update()
         }
@@ -567,7 +601,8 @@ public final class KeyboardSession: ObservableObject {
             said: mode == .talk ? talk.said.recentTexts : [], isPrivate: isPrivate,
             screen: mayReadScreen ? screen : nil,
             autoCapital: controller.allowsAutoCapital,
-            casing: CandidateCasing(modifiers: controller.modifiers))
+            casing: CandidateCasing(modifiers: controller.modifiers),
+            appContext: activeAppContext)
 
         let isSpeaking = speaker.isSpeaking
         if wasSpeaking, !isSpeaking {

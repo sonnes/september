@@ -36,10 +36,10 @@ Run them from `apps/keyboard/`, or `make mac-test` / `mac-run` / `mac-dev` /
 | `Sources/SeptemberKit/Input` | modifiers, keystrokes, layout-aware key code map, the key settings of macOS (`KeyTiming`) and the timing of a held key (`KeyPresser`) |
 | `Sources/SeptemberKit/Integration` | `KeyboardSession` (joins the parts), `KeyboardAssembly` (builds the controller and the session for the app and the snapshots), `FrontAppTracker`, `PanelPlacement`, `KeyboardPosition`, `InputBarVisibility`, `WindowPlacement` (the frames of the window buttons of the Text keypad), and `LegacyImport` (the JSON files of older versions) |
 | `Sources/SeptemberKit/Panels` | panel model, JSON loading, the grid of Mine and the Write panels (`PanelLayout`), the shortcut suggestions |
-| `Sources/SeptemberKit/Predictions` | sentence predictions (Apple Intelligence), word completions, and `PredictionTrace` (the last request, for the Debug panel) |
+| `Sources/SeptemberKit/Predictions` | sentence predictions (Apple Intelligence), `PersonalLanguageModel` (order-5 Modified Kneser-Ney words, mid-sentence suffix and beam phrases, BM25 prompt retrieval), word completions, and `PredictionTrace` (the last request, for the Debug panel) |
 | `Sources/SeptemberKit/ScreenContext` | `ScreenContext`, the rule of each app (`ContextRule`), and `ScreenContextExtractor` |
 | `Sources/SeptemberKit/Speech` | `Speaker`, the macOS voices, ElevenLabs, Core Audio sound outputs, the Keychain store, the audio tags of Eleven v3 (`AudioTags`, `AudioTagCatalog`), and the voiceover of Present (`PresentVoiceover`, `PresentAudioCache`, `ElevenLabsPlayer`) |
-| `Sources/SeptemberKit/Storage` | `KeyboardDatabase` (`keyboard.sqlite` and its migrations), `SentenceHistory` (the sentences that the user sent), `TextLog` (the dated texts of the Said list and the clipboard history), and `RecordBrowser` (the read-only rows of the Records tab) |
+| `Sources/SeptemberKit/Storage` | `KeyboardDatabase` (`keyboard.sqlite` and its migrations), `SentenceHistory` (the sentences that the user sent and their `sentence_context` counts), `TextLog` (the dated texts of the Said list and the clipboard history), and `RecordBrowser` (the read-only rows of the Records tab) |
 | `Sources/SeptemberKit/Talk` | Talk mode, the Said list, the Phrases panel |
 | `Sources/SeptemberKit/UserPanel` | My Panel, private text, the Accessibility Keyboard import |
 | `Sources/SeptemberKit/Settings` | the Settings pages and `KeyboardSettings` |

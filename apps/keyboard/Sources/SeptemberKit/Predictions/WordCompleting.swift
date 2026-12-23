@@ -420,9 +420,17 @@ public final class CandidateCompleter: WordCompleting {
     static func applyCasing(_ casing: CandidateCasing, to word: String) -> String {
         switch casing {
         case .none: word
-        case .capitalized: word.localizedCapitalized
+        case .capitalized:
+            word.dropFirst().contains(where: \.isUppercase)
+                ? capitalizeInitialPreservingRest(word)
+                : word.localizedCapitalized
         case .uppercased: word.localizedUppercase
         }
+    }
+
+    static func capitalizeInitialPreservingRest(_ word: String) -> String {
+        guard let first = word.first else { return word }
+        return first.uppercased() + word.dropFirst()
     }
 
     private static func replacedSubstring(in context: PredictionContext, range: NSRange) -> String? {
@@ -436,5 +444,257 @@ public final class CandidateCompleter: WordCompleting {
         let start = utf16.index(utf16.startIndex, offsetBy: range.location)
         let end = utf16.index(utf16.startIndex, offsetBy: context.caret)
         return String(utf16[start..<end])
+    }
+}
+
+/// Merges `PersonalLanguageModel` next-word and context-conditioned prefix
+/// completions with a base `WordCompleting` (such as `CandidateCompleter`),
+/// preserving spell-checker typo corrections, emoji replacements, and ranged
+/// digit completions.
+@MainActor
+public final class PersonalWordCompleter: WordCompleting {
+    private let base: any WordCompleting
+    private let model: PersonalLanguageModel
+    private let appContext: () -> String
+
+    public init(
+        base: any WordCompleting = CandidateCompleter(),
+        model: PersonalLanguageModel,
+        appContext: @escaping () -> String = { "" }
+    ) {
+        self.base = base
+        self.model = model
+        self.appContext = appContext
+    }
+
+    public func completions(for context: PredictionContext) async -> [WordCompletion] {
+        await completions(
+            for: context, autoCapital: true, casing: .none, appContext: appContext())
+    }
+
+    public func completions(
+        for context: PredictionContext, autoCapital: Bool, casing: CandidateCasing
+    ) async -> [WordCompletion] {
+        await completions(
+            for: context, autoCapital: autoCapital, casing: casing, appContext: appContext())
+    }
+
+    public func completions(
+        for context: PredictionContext,
+        autoCapital: Bool,
+        casing: CandidateCasing,
+        appContext: String
+    ) async -> [WordCompletion] {
+        let baseWords = await base.completions(
+            for: context, autoCapital: autoCapital, casing: casing)
+        return Self.merge(
+            base: baseWords,
+            model: model,
+            context: context,
+            appContext: appContext,
+            autoCapital: autoCapital,
+            casing: casing
+        )
+    }
+
+    public func record(_ response: WordResponse, to completion: WordCompletion) {
+        base.record(response, to: completion)
+    }
+
+    /// Merges `PersonalLanguageModel` predictions with `base` completions for
+    /// `context`.
+    public static func merge(
+        base: [WordCompletion],
+        model: PersonalLanguageModel,
+        context: PredictionContext,
+        appContext: String = "",
+        autoCapital: Bool = true,
+        casing: CandidateCasing = .none
+    ) -> [WordCompletion] {
+        guard !context.partialWord.isEmpty || context.isBetweenWords else { return base }
+
+        if context.partialWord.isEmpty {
+            guard context.isBetweenWords,
+                context.typed.contains(where: { $0.isLetter || $0.isNumber })
+            else {
+                return base
+            }
+            let spaceBefore: Bool
+            if let last = context.typed.last, !last.isWhitespace {
+                spaceBefore = !TypingAids.openers.contains(last) && last != "\"" && last != "'"
+            } else {
+                spaceBefore = false
+            }
+            let capitalizeStart = expectsSentenceCapital(before: context.typed, autoCapital: autoCapital)
+            let ranked = model.nextWords(
+                beforeCaret: context.typed,
+                context: appContext,
+                mode: context.mode,
+                limit: CandidateCompleter.limit
+            )
+
+            var out: [WordCompletion] = []
+            var seen = Set<String>()
+            for item in ranked {
+                let formatted = formatNextWord(
+                    item.word, casing: casing, capitalizeSentenceStart: capitalizeStart)
+                guard let completion = WordCompletion(nextWord: formatted, spaceBefore: spaceBefore) else {
+                    continue
+                }
+                if seen.insert(completion.word.lowercased()).inserted {
+                    out.append(completion)
+                }
+            }
+            for item in base where seen.insert(item.word.lowercased()).inserted {
+                out.append(item)
+            }
+            return Array(out.prefix(CandidateCompleter.limit))
+        }
+
+        let partial = context.partialWord
+        // Pure digit tokens ("Wait 5" -> "5pm", "5th") keep ranged completions first.
+        if !partial.contains(where: \.isLetter) {
+            var out: [WordCompletion] = []
+            var seen = Set<String>()
+            for item in base where seen.insert(item.word.lowercased()).inserted {
+                out.append(item)
+            }
+            let personalDigits = model.prefixCompletions(
+                beforeCaret: context.typed,
+                partialWord: partial,
+                context: appContext,
+                mode: context.mode,
+                limit: CandidateCompleter.limit
+            )
+            for item in personalDigits where item.isPersonal {
+                if let comp = formatPrefixWord(
+                    item.word, partial: partial, casing: casing, capitalizeSentenceStart: false
+                ), seen.insert(comp.word.lowercased()).inserted {
+                    out.append(comp)
+                }
+            }
+            return Array(out.prefix(CandidateCompleter.limit))
+        }
+
+        let beforePartial = String(context.typed.dropLast(partial.count))
+        let capitalizeStart = expectsSentenceCapital(before: beforePartial, autoCapital: autoCapital)
+        let effectiveCasing: CandidateCasing =
+            CandidateCompleter.isAllCapsWord(partial) ? .uppercased : casing
+
+        let ranked = model.prefixCompletions(
+            beforeCaret: context.typed,
+            partialWord: partial,
+            context: appContext,
+            mode: context.mode,
+            limit: CandidateCompleter.limit
+        )
+
+        var hasPersonalHit = false
+        var strongPersonal: [WordCompletion] = []
+        var fallbackSeed: [WordCompletion] = []
+        for item in ranked {
+            guard let comp = formatPrefixWord(
+                item.word,
+                partial: partial,
+                casing: effectiveCasing,
+                capitalizeSentenceStart: capitalizeStart
+            ) else { continue }
+            if item.isPersonal || item.score >= 0.04 {
+                if item.isPersonal { hasPersonalHit = true }
+                strongPersonal.append(comp)
+            } else {
+                fallbackSeed.append(comp)
+            }
+        }
+
+        var out: [WordCompletion] = []
+        var seen = Set<String>()
+        func appendUnique(_ list: some Sequence<WordCompletion>) {
+            for item in list where seen.insert(item.word.lowercased()).inserted {
+                out.append(item)
+            }
+        }
+
+        if hasPersonalHit {
+            appendUnique(strongPersonal)
+            appendUnique(base)
+            appendUnique(fallbackSeed)
+        } else {
+            let leadingCorrections = base.prefix { $0.kind == .correction }
+            appendUnique(leadingCorrections)
+            appendUnique(strongPersonal)
+            appendUnique(base)
+            appendUnique(fallbackSeed)
+        }
+
+        return Array(out.prefix(CandidateCompleter.limit))
+    }
+
+    private static func formatNextWord(
+        _ rawWord: String,
+        casing: CandidateCasing,
+        capitalizeSentenceStart: Bool
+    ) -> String {
+        switch casing {
+        case .uppercased:
+            return rawWord.localizedUppercase
+        case .capitalized:
+            return CandidateCompleter.capitalizeInitialPreservingRest(rawWord)
+        case .none:
+            return capitalizeSentenceStart
+                ? CandidateCompleter.capitalizeInitialPreservingRest(rawWord)
+                : rawWord
+        }
+    }
+
+    private static func formatPrefixWord(
+        _ rawWord: String,
+        partial: String,
+        casing: CandidateCasing,
+        capitalizeSentenceStart: Bool
+    ) -> WordCompletion? {
+        switch casing {
+        case .uppercased:
+            return WordCompletion(
+                word: rawWord.localizedUppercase, partial: partial, keepsWordCase: true)
+        case .capitalized:
+            return WordCompletion(
+                word: CandidateCompleter.capitalizeInitialPreservingRest(rawWord),
+                partial: partial,
+                keepsWordCase: true
+            )
+        case .none:
+            let hasSpecialCase =
+                rawWord.dropFirst().contains(where: \.isUppercase)
+                || rawWord == "I"
+                || rawWord.hasPrefix("I'")
+                || rawWord.hasPrefix("I\u{2019}")
+            let target =
+                (!hasSpecialCase && capitalizeSentenceStart)
+                ? CandidateCompleter.capitalizeInitialPreservingRest(rawWord)
+                : rawWord
+            return WordCompletion(word: target, partial: partial, keepsWordCase: false)
+        }
+    }
+
+    private static let closingQuotes: Set<Character> = ["\"", "'", "\u{201D}", "\u{2019}"]
+
+    private static func expectsSentenceCapital(before: String, autoCapital: Bool) -> Bool {
+        guard autoCapital else { return false }
+        if before.last?.isNewline == true { return true }
+        var trimmed = Substring(before)
+        while let last = trimmed.last, last.isWhitespace {
+            trimmed = trimmed.dropLast()
+        }
+        while let last = trimmed.last, closingQuotes.contains(last) || TypingAids.openers.contains(last) {
+            if TypingAids.openers.contains(last), trimmed.count == 1 { return true }
+            if closingQuotes.contains(last) {
+                trimmed = trimmed.dropLast()
+            } else {
+                break
+            }
+        }
+        guard let last = trimmed.last else { return true }
+        return TypingAids.sentenceEnders.contains(last)
     }
 }

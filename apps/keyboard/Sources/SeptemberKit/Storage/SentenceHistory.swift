@@ -16,6 +16,41 @@ import NaturalLanguage
 /// and keeps no new ones.
 @MainActor
 public final class SentenceHistory: ObservableObject {
+    /// The uses of one stored sentence in one app or mode context.
+    public struct ContextUse: Equatable, Sendable {
+        public let context: String
+        public let uses: Int
+        public let lastAt: Double
+
+        public init(context: String, uses: Int, lastAt: Double) {
+            self.context = context
+            self.uses = uses
+            self.lastAt = lastAt
+        }
+    }
+
+    /// One stored sentence and its per-context counts, for building the
+    /// personal language model in memory without N+1 queries.
+    ///
+    /// Its description hides the text so a log or a test failure never prints
+    /// what the user wrote.
+    public struct StoredSentence: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+        public let text: String
+        public let uses: Int
+        public let lastAt: Double
+        public let contexts: [ContextUse]
+
+        public init(text: String, uses: Int, lastAt: Double, contexts: [ContextUse] = []) {
+            self.text = text
+            self.uses = uses
+            self.lastAt = lastAt
+            self.contexts = contexts
+        }
+
+        public var description: String { "StoredSentence(\(text.count) characters, uses: \(uses))" }
+        public var debugDescription: String { description }
+    }
+
     /// The most sentences that the history keeps.
     public static let rowLimit = 10_000
     /// A sentence longer than this is not kept. It is usually pasted text.
@@ -54,36 +89,80 @@ public final class SentenceHistory: ObservableObject {
 
     /// Splits a submitted text into lines, then each line into sentences,
     /// and keeps each sentence that holds a letter.
-    public func record(_ text: String) {
+    public func record(_ text: String, context: String = "") {
         var counted: Set<SHA256.Digest> = []
-        record(text, counted: &counted)
+        record(text, context: context, counted: &counted)
     }
 
     /// Keeps each sentence of `text` whose key has no hash in `counted`, and
     /// adds the hash of each kept key to `counted`. The set holds no text.
-    public func record(_ text: String, counted: inout Set<SHA256.Digest>) {
+    public func record(_ text: String, context: String = "", counted: inout Set<SHA256.Digest>) {
         guard isEnabled else { return }
-        let sentences = text.split(whereSeparator: \.isNewline)
-            .flatMap { Self.sentences(in: String($0)) }
-            .map(Self.collapsed)
-            .filter { $0.contains(where: \.isLetter) && $0.count <= Self.maxCharacters }
-            .filter { counted.insert(SHA256.hash(data: Data(Self.key($0).utf8))).inserted }
+        let sentences = Self.keptSentences(in: text, counted: &counted)
         guard !sentences.isEmpty else { return }
         let at = now().timeIntervalSince1970
         try? database.transaction {
             for sentence in sentences {
+                let key = Self.key(sentence)
                 try database.execute(
                     """
                     INSERT INTO sentence (text, key, uses, first_at, last_at) VALUES (?, ?, 1, ?, ?)
                     ON CONFLICT (key) DO UPDATE SET text = excluded.text, uses = uses + 1, last_at = excluded.last_at
                     """,
-                    [.text(sentence), .text(Self.key(sentence)), .double(at), .double(at)])
+                    [.text(sentence), .text(key), .double(at), .double(at)])
+                try database.execute(
+                    """
+                    INSERT INTO sentence_context (sentence_id, context, uses, last_at)
+                    SELECT id, ?, 1, ? FROM sentence WHERE key = ?
+                    ON CONFLICT (sentence_id, context) DO UPDATE SET uses = uses + 1, last_at = excluded.last_at
+                    """,
+                    [.text(context), .double(at), .text(key)])
             }
             try database.execute(
                 "DELETE FROM sentence WHERE id IN (SELECT id FROM sentence ORDER BY last_at DESC LIMIT -1 OFFSET ?)",
                 [.int(Int64(limit))])
         }
         refreshCount()
+    }
+
+    /// All stored sentences with their per-context counts, oldest `last_at`
+    /// first, read in two indexed queries.
+    public func allSentences() -> [StoredSentence] {
+        guard isEnabled else { return [] }
+        let sentenceRows =
+            (try? database.query(
+                "SELECT id, text, uses, last_at FROM sentence ORDER BY last_at ASC, id ASC")) ?? []
+        guard !sentenceRows.isEmpty else { return [] }
+        let contextRows =
+            (try? database.query(
+                "SELECT sentence_id, context, uses, last_at FROM sentence_context ORDER BY last_at DESC, context ASC"))
+            ?? []
+        var contextsBySentence: [Int64: [ContextUse]] = [:]
+        for row in contextRows {
+            guard let id = row[0].int, let context = row[1].text, let uses = row[2].int,
+                let lastAt = row[3].double
+            else { continue }
+            contextsBySentence[id, default: []].append(
+                ContextUse(context: context, uses: Int(uses), lastAt: lastAt))
+        }
+        return sentenceRows.compactMap { row in
+            guard let id = row[0].int, let text = row[1].text, let uses = row[2].int,
+                let lastAt = row[3].double
+            else { return nil }
+            return StoredSentence(
+                text: text, uses: Int(uses), lastAt: lastAt,
+                contexts: contextsBySentence[id] ?? [])
+        }
+    }
+
+    /// Filters `text` to the distinct sentences that `record` keeps and whose
+    /// normalized keys are not yet in `counted`.
+    static func keptSentences(in text: String, counted: inout Set<SHA256.Digest>) -> [String] {
+        text.split(whereSeparator: \.isNewline)
+            .flatMap { Self.sentences(in: String($0)) }
+            .map(Self.collapsed)
+            .filter { $0.contains(where: \.isLetter) && $0.count <= Self.maxCharacters }
+            .filter { counted.insert(SHA256.hash(data: Data(Self.key($0).utf8))).inserted }
     }
 
     /// The sentences that continue the sentence at the end of `typed`, best

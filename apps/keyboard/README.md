@@ -129,14 +129,16 @@ shows only that line. The predictions still read the whole text.
 The clipboard buttons sit past the left edge of the keys, so the keyboard
 window has a clear space at the left of the keys.
 
-The word row shows the candidates of macOS, the words and the emoji of the
-QuickType bar. The keyboard sends the paragraph of the caret and the language
-of the keyboard layout, as the Apple Accessibility Keyboard does. In a word, a
-candidate that starts with the typed letters completes the word. Another word
-is a correction, with an accent border, and an emoji replaces the word. A
-press on a correction or an emoji deletes the typed word first. At the start
-of the text, after a space, or after a mark, the candidates give the next
-word. After a mark with no space, a press types a space before the word.
+The word row merges personal next-word and context-scored prefix completions
+from `PersonalLanguageModel` with the candidates of macOS, the words and the
+emoji of the QuickType bar. The keyboard sends the paragraph of the caret and
+the language of the keyboard layout, as the Apple Accessibility Keyboard does.
+In a word, a candidate that starts with the typed letters completes the word,
+preserving user casing for words with non-initial capitals. Another word is a
+correction, with an accent border, and an emoji replaces the word. A press on
+a correction or an emoji deletes the typed word first. At the start of the
+text, after a space, or after a mark, the candidates give the next word. After
+a mark with no space, a press types a space before the word.
 
 The keyboard asks for up to 20 words. Each button is as wide as its word, and
 the row shows the words that fit, best first. A word that does not fit is left
@@ -173,21 +175,25 @@ show, and its notice shows only when no row matches.
 
 When you press Return on the keys, or Speak in Talk mode, the keyboard splits
 the whole field, or the Talk bar, at each new line and then into sentences.
-Each sentence goes into the history
-in `~/Library/Application Support/September Keyboard/keyboard.sqlite`. Only
-the user can read the file and its `-wal` and `-shm` files. A sentence that you send again gets one more use, but only one use for each
-field: Return pressed again in the same email does not count its sentences
-again. A focus move or an empty field starts the count again. Case, curly
-quotes, end marks, and extra spaces do not make a new sentence.
-While you type, the history finds the sentences that start with the sentence
-at the caret. It ranks them by their uses, and a use loses half its weight in
-14 days. The history keeps 10,000 sentences at most, and removes the sentences
-that you used least recently. It keeps nothing from a password field, from
-private text, or from the Write window. Return on the hardware keyboard does
-not add to the history. The Predictions page of Settings turns the history off
-and clears it. When the history is off, it keeps no sentences. If the database
-does not open, the keyboard moves it to `keyboard.broken.sqlite` and starts an
-empty database.
+Each sentence goes into the history and its per-app or `talk` context table
+in `~/Library/Application Support/September Keyboard/keyboard.sqlite`, and
+updates `PersonalLanguageModel` in memory. Only the user can read the file
+and its `-wal` and `-shm` files. A sentence that you send again gets one more
+use, but only one use for each field: Return pressed again in the same email
+does not count its sentences again. A focus move or an empty field starts the
+count again. Case, curly quotes, end marks, and extra spaces do not make a new
+sentence. While you type, the history column cascades whole-sentence prefix
+matches (14-day half-life) into mid-sentence suffix continuations and
+confidence-gated 5-gram beam phrases from `PersonalLanguageModel` (30-day
+half-life), and Type mode retrieves relevant historic sentences from that app
+for Apple Intelligence. The history keeps 10,000 sentences at most, and
+removes the sentences that you used least recently. It keeps nothing from a
+password field, from private text, or from the Write window. Return on the
+hardware keyboard does not add to the history. The Predictions page of
+Settings turns the history off and clears it. When the history is off, it
+keeps no sentences and wipes the personal model. If the database does not
+open, the keyboard moves it to `keyboard.broken.sqlite` and starts an empty
+database.
 
 The Phrases panel, the Text and System keypads, and My Panel
 float in windows of their own. A press on a phrase in Type mode speaks the

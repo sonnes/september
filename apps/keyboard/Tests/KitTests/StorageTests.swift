@@ -353,4 +353,57 @@ private func sentenceHistoryTests() {
         let again = SentenceHistory(database: KeyboardDatabase.open(at: url), defaults: defaults)
         expectEqual(again.matches(for: "Good"), ["Good night."])
     }
+
+    test("the history records uses by app or mode context and reads all sentences with their contexts") {
+        var now = Date(timeIntervalSince1970: 1_000_000)
+        let database = try KeyboardDatabase(path: ":memory:")
+        let history = SentenceHistory(database: database, defaults: freshDefaults(), now: { now })
+
+        history.record("Check status.", context: "com.apple.Terminal")
+        now += 30
+        history.record("Check status.", context: "com.apple.Terminal")
+        now += 30
+        history.record("Check status.", context: "in.littlework.app")
+        now += 30
+        history.record("Could I have water?", context: "talk")
+        now += 30
+        history.record("Plain note.")
+
+        let stored = history.allSentences()
+        expectEqual(stored.map(\.text), ["Check status.", "Could I have water?", "Plain note."])
+        expectEqual(stored[0].uses, 3)
+        expectEqual(
+            stored[0].contexts,
+            [
+                SentenceHistory.ContextUse(context: "in.littlework.app", uses: 1, lastAt: 1_000_060),
+                SentenceHistory.ContextUse(context: "com.apple.Terminal", uses: 2, lastAt: 1_000_030),
+            ])
+        expectEqual(
+            stored[1].contexts,
+            [SentenceHistory.ContextUse(context: "talk", uses: 1, lastAt: 1_000_090)])
+        expectEqual(
+            stored[2].contexts,
+            [SentenceHistory.ContextUse(context: "", uses: 1, lastAt: 1_000_120)])
+        expect(!String(describing: stored[0]).contains("Check status"), "description must not print user text")
+    }
+
+    test("pruning and clearing the sentence history cascade to sentence_context") {
+        var now = Date(timeIntervalSince1970: 2_000_000)
+        let database = try KeyboardDatabase(path: ":memory:")
+        let history = SentenceHistory(database: database, defaults: freshDefaults(), now: { now }, limit: 2)
+
+        history.record("First sentence.", context: "com.apple.Terminal")
+        now += 10
+        history.record("Second sentence.", context: "in.littlework.app")
+        now += 10
+        history.record("Third sentence.", context: "talk")
+
+        expectEqual(history.allSentences().map(\.text), ["Second sentence.", "Third sentence."])
+        let afterPrune = try database.query("SELECT context FROM sentence_context ORDER BY last_at ASC")
+        expectEqual(afterPrune.compactMap { $0.first?.text }, ["in.littlework.app", "talk"])
+
+        history.clear()
+        expectEqual(history.allSentences(), [])
+        expectEqual(try database.query("SELECT count(*) FROM sentence_context"), [[.int(0)]])
+    }
 }

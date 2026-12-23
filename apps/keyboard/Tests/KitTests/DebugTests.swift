@@ -87,7 +87,9 @@ private func recordTests() {
     test("the record browser lists each table of the schema with its count of rows") {
         let browser = RecordBrowser(database: try filled())
         let tables = browser.tables()
-        expectEqual(tables.map(\.name), ["sentence", "talk_line", "clip", "button_use", "user_button", "shortcut_use"])
+        expectEqual(
+            tables.map(\.name),
+            ["sentence", "talk_line", "clip", "button_use", "user_button", "shortcut_use", "sentence_context"])
         expectEqual(tables.first { $0.name == "sentence" }?.count, 2)
         expectEqual(tables.first { $0.name == "clip" }?.count, 0)
     }

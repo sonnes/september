@@ -83,11 +83,15 @@ that turn.
 An update does these steps in this order:
 
 1. It feeds the predictions. In Type mode, the input is the field, with the
-   text on screen when its switch is on, and no Talk history. In Talk mode,
-   the input is the Talk bar, and the lines of the last hour of the Talk
-   history are the conversation. Private text gives the predictions no input.
-   The engine shows sentence predictions only after the user types in the
-   field. `focusMoved()` and an app switch start a new field.
+   text on screen when its switch is on, and the bundle identifier of the
+   focused field or frontmost app as `appContext` (or empty when Write is in
+   front). When `history.sentences` is on and the field is not private, the
+   engine retrieves up to six BM25-scored historic sentences from
+   `PersonalLanguageModel` for the Type-mode prompt. In Talk mode, the input
+   is the Talk bar, and the lines of the last hour of the Talk history are
+   the conversation. Private text gives the predictions no input. The engine
+   shows sentence predictions only after the user types in the field.
+   `focusMoved()` and an app switch start a new field.
 2. If the speech ended after the last update, it tells Talk mode. Talk mode
    then empties the bar.
 3. It sets `speakMode`. In Talk mode, Speak is on when the bar has text. In
@@ -232,10 +236,15 @@ The text on the clipboard at launch does not go into the history.
 
 ## Picked Words
 
-The word row shows the candidates of macOS (`CandidateCompleter`). The engine
-keeps each word that the user picks. The user submits the text with Return in
-Type mode or with Speak in Talk mode. Then the engine tells macOS about each
-picked word:
+The word row merges `PersonalLanguageModel` next-word and context-scored
+prefix completions with the candidates of macOS (`CandidateCompleter` and
+`PersonalWordCompleter`), keeping spell-checker corrections, emoji
+replacements, ranged digit completions, automatic capitals, and user casing
+for words with non-initial capitals. The session also seeds non-private My
+Panel text buttons into `PersonalLanguageModel` in memory at launch and when
+My Panel changes in Settings. The engine keeps each word that the user picks.
+The user submits the text with Return in Type mode or with Speak in Talk mode.
+Then the engine tells macOS about each picked word:
 
 - If the text still holds the word, the response is accepted.
 - If the user changed the word, the response is edited.
@@ -245,13 +254,17 @@ Private text and a password field record nothing.
 
 ## Sentence History
 
-The same submit also adds the sentences of the whole field, or of the Talk
-bar, to the `SentenceHistory`. Each sentence adds one use per field. `focusMoved()`
-starts the count again. With the Write window in front, the session calls
-`submit(keepsSentences: false)`, because Write keeps its text in its
-documents. While the user types, the engine adds the history sentences that
-continue the sentence at the caret to the rows of the stack. See
-[keyboard-storage.md](keyboard-storage.md).
+The same submit also records the sentences of the whole field, or of the Talk
+bar, into `SentenceHistory` with context `talk` in Talk mode or `appContext`
+in Type mode, and updates `PersonalLanguageModel` online. Each sentence adds
+one use per field. `focusMoved()` starts the count again. With the Write
+window in front, the session calls `submit(keepsSentences: false)`, because
+Write keeps its text in its documents. While the user types, the history
+column of the stack cascades whole-sentence prefix matches from
+`SentenceHistory` into mid-sentence suffix continuations and confidence-gated
+5-gram beam phrases from `PersonalLanguageModel`, deduplicated by first
+predicted word. Clearing or turning off the history wipes both stores at once.
+See [keyboard-storage.md](keyboard-storage.md).
 
 ## Shortcut Suggestions
 
