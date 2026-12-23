@@ -14,6 +14,8 @@ export type TokenKind = 'word' | 'punct' | 'emoji' | 'tag' | 'sentence-start' | 
 export interface Token {
   /** Lowercase for words and tags, as written for everything else. */
   normalized: string;
+  /** Surface spelling as written in the input text. */
+  surface: string;
   kind: TokenKind;
 }
 
@@ -26,27 +28,27 @@ export function tokenize(text: string): Token[] {
   const out: Token[] = [];
   let inSentence = false;
 
-  const push = (normalized: string, kind: TokenKind) => {
-    if (!inSentence) out.push({ normalized: '<s>', kind: 'sentence-start' });
+  const push = (normalized: string, surface: string, kind: TokenKind) => {
+    if (!inSentence) out.push({ normalized: '<s>', surface: '<s>', kind: 'sentence-start' });
     inSentence = true;
-    out.push({ normalized, kind });
+    out.push({ normalized, surface, kind });
   };
   const closeSentence = () => {
-    if (inSentence) out.push({ normalized: '</s>', kind: 'sentence-end' });
+    if (inSentence) out.push({ normalized: '</s>', surface: '</s>', kind: 'sentence-end' });
     inSentence = false;
   };
 
   for (const part of splitTags(text)) {
     if (isTag(part)) {
-      push(part.toLowerCase(), 'tag');
+      push(part.toLowerCase(), part, 'tag');
       continue;
     }
     for (const { segment, isWordLike } of SEGMENTER.segment(part)) {
       if (!segment.trim()) continue;
-      if (isWordLike) push(segment.toLowerCase(), 'word');
-      else if (EMOJI.test(segment)) push(segment, 'emoji');
+      if (isWordLike) push(segment.toLowerCase(), segment, 'word');
+      else if (EMOJI.test(segment)) push(segment, segment, 'emoji');
       else {
-        push(segment, 'punct');
+        push(segment, segment, 'punct');
         if (SENTENCE_TERMINATORS.has(segment)) closeSentence();
       }
     }

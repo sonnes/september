@@ -37,6 +37,7 @@ import { useReach } from "@september/app-ui/blocks/access";
 import { applySuggestion } from "@september/core/autocomplete";
 import {
   useCompletions,
+  usePhraseSuggestions,
   useSuggestions,
   type NoteSource,
 } from "@september/app-ui/services/suggest";
@@ -184,6 +185,7 @@ export function Suggestions({
   // no wait.
   // A space that does not exist yet names no lane of the engine.
   const found = useSuggestions(spaceId || undefined, text);
+  const learnedHistory = usePhraseSuggestions(spaceId || undefined, text, given);
   const tagsOn = tagsSpoken(useSpeechSettings());
   const words = useMemo(
     () => wordRow(found, { tags: tagsOn, examples: exampleTags(mood), draft: text }),
@@ -209,11 +211,12 @@ export function Suggestions({
         spacePhrases: spacePhrases ?? [],
         allPhrases: allPhrases ?? [],
         history,
+        learnedHistory,
         fromModel,
         selected,
         sliceWords: reach.slice,
       }).slice(0, reach.stripes),
-    [text, spaceId, spacePhrases, allPhrases, history, fromModel, selected, reach.slice, reach.stripes],
+    [text, spaceId, spacePhrases, allPhrases, history, learnedHistory, fromModel, selected, reach.slice, reach.stripes],
   );
 
   const chips = useMemo(() => {

@@ -37,9 +37,11 @@ let show!: (text: string, spaceId?: string) => Promise<void>;
 /** Draws the rows for the text and the space that `show` gives. */
 async function render({
   initial = '',
+  history = [],
   ...props
 }: {
   initial?: string;
+  history?: string[];
   document?: { before: string; after: string } | (() => { before: string; after: string });
   finishLabel?: string;
 } = {}) {
@@ -51,7 +53,7 @@ async function render({
         text={shown.text}
         spaceId={shown.spaceId}
         context=""
-        history={[]}
+        history={history}
         onTake={() => {}}
         onSpeak={() => {}}
         {...props}
@@ -290,4 +292,18 @@ it('names the end key of a row with the label it is given', async () => {
 
   await vi.waitFor(() => expect(container.querySelector('[aria-label^="Add to the note:"]')).not.toBeNull());
   expect(container.querySelector('[aria-label^="Speak:"]')).toBeNull();
+});
+
+it('retrieves older matching utterances beyond the last twenty for the prompt', async () => {
+  const history = [
+    'Please check my riluzole morning tablet',
+    ...Array.from({ length: 25 }, (_, index) => `Good morning turn ${index + 1}`),
+  ];
+  await render({ history });
+  await show('riluzole');
+  await show('riluzole ');
+  await advance();
+
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  expect(JSON.stringify(bodyOf(request).messages)).toContain('Please check my riluzole morning tablet');
 });

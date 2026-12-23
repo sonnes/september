@@ -41,6 +41,8 @@ export interface StripeInput {
   /** The phrases of every space, because a code works in every space. */
   allPhrases: readonly SavedPhrase[];
   history: readonly string[];
+  /** Mid-sentence personal continuations learned from past messages and note lines. */
+  learnedHistory?: readonly string[];
   fromModel: string[];
   /** The row the user took from last, which stays first while the draft follows it. */
   selected: Stripe | null;
@@ -82,6 +84,7 @@ export function stripeRows({
   spacePhrases,
   allPhrases,
   history,
+  learnedHistory,
   fromModel,
   selected,
   sliceWords,
@@ -93,6 +96,7 @@ export function stripeRows({
     mdPhrases: saved,
     starters,
     history,
+    learnedHistory,
     llm: fromModel,
   })
     .map((one) => ({

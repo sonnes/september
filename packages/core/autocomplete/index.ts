@@ -1,10 +1,10 @@
 import { isTag, endsWithTag } from '../rules/audio-tags.ts';
-import { Autocomplete } from './autocomplete.ts';
+import { Autocomplete, type ObserveOptions, type PhraseOptions } from './autocomplete.ts';
 import { SEED_CORPUS } from './corpus.ts';
 import { DICTIONARY } from './dictionary.ts';
 import { tokenize } from './tokenizer.ts';
 
-export type { Autocomplete };
+export type { Autocomplete, ObserveOptions, PhraseOptions };
 
 /** The most words in one suggestion stripe. */
 export const MAX_SUGGESTIONS = 6;
@@ -14,16 +14,11 @@ const TAG_SEARCH = 50;
 const MAX_TAGS = 2;
 const NEXT_WORDS = 5;
 const COMPLETIONS = 10;
+const TRAILING_PARTIAL = /[\p{L}\p{N}][\p{L}\p{N}'’_-]*$/u;
 
 /** The engine, trained on September's spoken corpus and dictionary. */
 export function createEngine(): Autocomplete {
   return new Autocomplete(SEED_CORPUS, DICTIONARY);
-}
-
-function words(text: string): string[] {
-  return tokenize(text)
-    .filter((token) => token.kind === 'word')
-    .map((token) => token.normalized);
 }
 
 /** Whether the text ends with a finished word, a mark, or an audio tag. */
@@ -44,19 +39,41 @@ export function suggestionsFor(
 ): string[] {
   if (text.trim().length === 0) return [];
 
-  const written = words(text);
-  if (written.length === 0) return [];
-
   if (!isWordComplete(text)) {
-    return engine.completions(written[written.length - 1], COMPLETIONS).slice(0, MAX_SUGGESTIONS);
+    const match = text.match(TRAILING_PARTIAL);
+    if (!match || match.index === undefined) return [];
+    const partial = match[0];
+    const before = text.slice(0, match.index);
+    return engine
+      .completions(partial, COMPLETIONS, before.trim() ? before : '<s>', spaceId)
+      .slice(0, MAX_SUGGESTIONS);
   }
 
-  const found = engine.nextWords(written.slice(-3).join(' '), TAG_SEARCH, spaceId);
+  if (!tokenize(text).some((token) => token.kind === 'word' || token.kind === 'tag')) {
+    return [];
+  }
+
+  const found = engine.nextWords(text, TAG_SEARCH, spaceId);
   // A learned tag is rarer than a word, so the search for tags goes further
   // down the list.
   const tags = found.filter(isTag).slice(0, MAX_TAGS);
   const nextWords = found.slice(0, NEXT_WORDS).filter((word) => !isTag(word));
   return [...nextWords, ...tags].slice(0, MAX_SUGGESTIONS);
+}
+
+/**
+ * Full draft-continuing personal phrase suggestions for mid-sentence history
+ * stripes, grounded strictly in user-observed messages and optional note lines.
+ */
+export function phraseSuggestionsFor(
+  engine: Autocomplete,
+  draft: string,
+  options?: { spaceId?: string; extraHistory?: readonly string[]; limit?: number },
+): string[] {
+  return engine.predictPhrases(draft, options?.limit ?? 3, {
+    spaceId: options?.spaceId,
+    extraHistory: options?.extraHistory,
+  });
 }
 
 /**

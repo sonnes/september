@@ -53,7 +53,7 @@ platform:
 | `connections.ts` | The state of every service, the voices of the account, a new clone in that list, and forgetting a key. |
 | `ai.ts`          | `generate` and the Agent writer, through `@earendil-works/pi-ai`.                   |
 | `agent.ts`       | `askAgent` and `resolveAgentProposal`.                                              |
-| `suggest.ts`     | The local word completion, and the suggestions of AI Assistance.                    |
+| `suggest.ts`     | The local word and mid-sentence phrase predictions, and the suggestions of AI Assistance. |
 | `phrase-sync.ts` | The phrases that AI Assistance writes for a space.                                  |
 | `usage.ts`       | The usage records and the usage report.                                             |
 | `backup.ts`      | The download and the restore of a backup.                                           |
@@ -353,8 +353,11 @@ whole suggestion.
 The word row completes the word being typed from local words, on each letter.
 It shows two lines at most. A word that the row clips is `inert`.
 
-The local words come from the messages the user sent. When a message is
-deleted or changed, its old words stop showing.
+The local words and mid-sentence history phrase stripes come from the messages
+the user sent (with 30-day recency decay) and any active-note lines. When a
+message is deleted or changed, its old words and phrases stop showing. AI
+suggestion prompts keep the recent conversation tail and retrieve relevant
+earlier utterances with BM25 inverse-document-frequency.
 
 AI suggestions ask the writing service after an edit that ends in a space, a
 new line, `. , ! ? ; :`, or the `]` of an audio tag, then a pause of 200 ms. A restored draft waits for

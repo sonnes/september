@@ -83,3 +83,47 @@ it('offers a word from a message the user just sent', async () => {
 
   await vi.waitFor(() => expect(words(container)).toContain('zinnias'));
 });
+
+it('shows mid-sentence learned phrase stripes from sent messages and note lines', async () => {
+  addSpace('Garden', { id: 'garden' });
+  rows.messages.set('m-merge', {
+    id: 'm-merge',
+    space_id: 'garden',
+    user_id: 'local-user',
+    text: 'Please water the zinnias before sunset.',
+    type: 'user',
+    created_at: Date.now(),
+  });
+
+  let taken = '';
+  const { container } = await renderPart(
+    <Suggestions
+      text="Remember to water "
+      spaceId="garden"
+      context=""
+      history={['Remember to prune the roses after breakfast.']}
+      onTake={next => {
+        taken = next;
+      }}
+      onSpeak={() => {}}
+    />,
+  );
+
+  const stripe = await vi.waitFor(() => {
+    const found = container.querySelector(
+      '[role="group"][aria-label*="Remember to water the zinnias before sunset."]',
+    );
+    if (!found) throw new Error('No learned mid-sentence stripe yet');
+    return found;
+  });
+  expect(stripe.getAttribute('aria-label')).toContain('said before');
+
+  const zinniasTile = [...stripe.querySelectorAll('button')].find(
+    one => one.textContent === 'zinnias',
+  );
+  expect(zinniasTile).toBeDefined();
+  await act(async () => {
+    zinniasTile!.click();
+  });
+  expect(taken).toBe('Remember to water the zinnias ');
+});

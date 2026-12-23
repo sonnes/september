@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { exampleTags, moodBlock } from "../moods.ts";
-import { buildSuggestionPrompt } from "./suggestions.ts";
+import { buildSuggestionPrompt, selectPromptHistory } from "./suggestions.ts";
 
 const base = { globalMd: "", spaceMd: "", history: ["Me: Hello"], typed: "That is " };
 
@@ -73,5 +73,48 @@ describe("buildSuggestionPrompt for a note", () => {
     const { system } = buildSuggestionPrompt({ ...base, document: note });
     expect(system).toContain("<caret/>");
     expect(buildSuggestionPrompt(base).system).not.toContain("<caret/>");
+  });
+});
+
+describe("selectPromptHistory", () => {
+  it("returns the full history when within the limit", () => {
+    const short = ["Hello there", "Could I have tea"];
+    expect(selectPromptHistory(short, "tea", 20)).toEqual(short);
+  });
+
+  it("retrieves informative earlier utterances via BM25 IDF in chronological order while preserving the recent tail", () => {
+    const history: string[] = [
+      "Please check my riluzole morning tablet",
+      "The physiotherapist stretched my left shoulder gently",
+      "Remind me to bring the riluzole prescription refill",
+    ];
+    for (let i = 1; i <= 25; i++) {
+      history.push(`Ordinary conversation turn number ${i}`);
+    }
+
+    const selected = selectPromptHistory(history, "check my riluzole ", 20);
+    expect(selected.slice(-12)).toEqual(history.slice(-12));
+    expect(selected).toContain("Please check my riluzole morning tablet");
+    expect(selected).toContain("Remind me to bring the riluzole prescription refill");
+    expect(selected.indexOf("Please check my riluzole morning tablet")).toBeLessThan(
+      selected.indexOf("Remind me to bring the riluzole prescription refill"),
+    );
+    expect(selected.indexOf("Remind me to bring the riluzole prescription refill")).toBeLessThan(
+      selected.indexOf(history[history.length - 12]),
+    );
+    expect(selected.length).toBeLessThanOrEqual(20);
+  });
+
+  it("rejects stopword-only noise when retrieving earlier utterances", () => {
+    const history: string[] = [
+      "When the nurse arrives we can check",
+      "Put the blanket on the chair",
+    ];
+    for (let i = 1; i <= 25; i++) {
+      history.push(`Good morning friend ${i}`);
+    }
+
+    const selected = selectPromptHistory(history, "when the ", 20);
+    expect(selected).toEqual(history.slice(-12));
   });
 });

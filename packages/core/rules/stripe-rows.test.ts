@@ -65,4 +65,20 @@ describe("stripeRows", () => {
     expect(again.map((row) => row.text)).toContain("I need a drink of water");
     expect(reads).toBe(before);
   });
+
+  it("renders learned mid-sentence history phrases as progressive history stripes", () => {
+    const rows = stripeRows({
+      ...input,
+      text: "when ready, merge ",
+      learnedHistory: ["when ready, merge and clean up"],
+    });
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      text: "when ready, merge and clean up",
+      source: "history",
+      hidden: 4,
+    });
+    expect(rows[0].tokens.slice(rows[0].hidden)).toEqual(["and", "clean", "up"]);
+  });
 });

@@ -9,13 +9,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   createEngine,
   isWordComplete,
+  phraseSuggestionsFor,
   suggestionsFor,
   type Autocomplete,
 } from "@september/core/autocomplete";
 import { modelConfigFor } from "@september/core/rules/model-config";
 import type { SavedSetup } from "@september/core/rules/onboarding";
 import type { MoodKey } from "@september/core/rules/moods";
-import { buildSuggestionPrompt } from "@september/core/rules/prompts/suggestions";
+import {
+  buildSuggestionPrompt,
+  selectPromptHistory,
+} from "@september/core/rules/prompts/suggestions";
 import { tagsSpoken } from "@september/core/rules/audio-tags";
 
 import { generate, hasWritingService, itemsFrom, userContext } from "./ai";
@@ -35,6 +39,42 @@ function theEngine(): Autocomplete {
   return engine;
 }
 
+function messageMark(message: { text: string; space_id?: string }): string {
+  return `${message.text}\0${message.space_id ?? ""}`;
+}
+
+function useLearnedEngine(): Autocomplete {
+  const { data: messages } = useAllMessages();
+
+  // The engine changes in place, so a new read draws the words again.
+  const [, setReadCount] = useState(0);
+
+  useEffect(() => {
+    if (!messages) return;
+
+    const current = new Map(messages.map((message) => [message.id, messageMark(message)]));
+    let added = 0;
+    if ([...learned].some(([id, mark]) => current.get(id) !== mark)) {
+      engine = createEngine();
+      learned.clear();
+      added += 1;
+    }
+    for (const message of messages) {
+      if (learned.has(message.id)) continue;
+      learned.set(message.id, messageMark(message));
+      if (message.type !== "user" || !message.space_id) continue;
+      theEngine().observe(message.text, message.space_id, {
+        createdAt: message.created_at,
+      });
+      added += 1;
+    }
+
+    if (added > 0) setReadCount((count) => count + added);
+  }, [messages]);
+
+  return theEngine();
+}
+
 /**
  * The words to offer for the text in the composer.
  *
@@ -46,33 +86,23 @@ export function useSuggestions(
   spaceId: string | undefined,
   draft: string,
 ): string[] {
-  const { data: messages } = useAllMessages();
+  return suggestionsFor(useLearnedEngine(), draft, spaceId);
+}
 
-  // The engine changes in place, so a new read draws the words again.
-  const [, setReadCount] = useState(0);
-
-  useEffect(() => {
-    if (!messages) return;
-
-    const current = new Map(messages.map((message) => [message.id, message.text]));
-    let added = 0;
-    if ([...learned].some(([id, text]) => current.get(id) !== text)) {
-      engine = createEngine();
-      learned.clear();
-      added += 1;
-    }
-    for (const message of messages) {
-      if (learned.has(message.id)) continue;
-      learned.set(message.id, message.text);
-      if (message.type !== "user" || !message.space_id) continue;
-      theEngine().observe(message.text, message.space_id);
-      added += 1;
-    }
-
-    if (added > 0) setReadCount((count) => count + added);
-  }, [messages]);
-
-  return suggestionsFor(theEngine(), draft, spaceId);
+/**
+ * Mid-sentence personal phrase continuations learned from sent user messages
+ * and optional active-note lines.
+ */
+export function usePhraseSuggestions(
+  spaceId: string | undefined,
+  draft: string,
+  extraHistory?: readonly string[],
+): string[] {
+  return phraseSuggestionsFor(useLearnedEngine(), draft, {
+    spaceId,
+    extraHistory,
+    limit: 3,
+  });
 }
 
 /** The note around the caret, as a model reads it. */
@@ -121,7 +151,10 @@ export function useCompletions({
   // The voice decides whether a suggestion can hold audio tags.
   const tags = tagsSpoken(useSpeechSettings());
   const previous = useRef({ text, spaceId, enabled, settingsKey, mood });
-  const historyKey = useMemo(() => JSON.stringify(history.slice(-20)), [history]);
+  const historyKey = useMemo(
+    () => JSON.stringify(selectPromptHistory(history, text, 20)),
+    [history, text],
+  );
 
   useEffect(() => {
     // A new mood asks again at once, because the user wants its tone now.

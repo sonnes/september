@@ -189,6 +189,7 @@ export function composeSuggestions({
   mdPhrases: phrases,
   starters = [],
   history,
+  learnedHistory = [],
   llm,
 }: {
   typed: string;
@@ -196,6 +197,8 @@ export function composeSuggestions({
   /** Sentence-opening prefixes — rendered as starter rows, not speakable as-is. */
   starters?: string[];
   history: readonly string[];
+  /** Mid-sentence draft-continuing phrases learned from user history. */
+  learnedHistory?: readonly string[];
   llm: string[];
 }): Suggestion[] {
   const lower = stripTags(typed).toLowerCase();
@@ -219,7 +222,7 @@ export function composeSuggestions({
     seen.add(key);
     out.push({ text, source });
   };
-  const pushAll = (texts: string[], source: SuggestionSource) => {
+  const pushAll = (texts: readonly string[], source: SuggestionSource) => {
     for (const text of texts) push(text, source);
   };
   const by = (match: Match) => (text: string) => matchWords(keyOf(text), lower) === match;
@@ -242,6 +245,7 @@ export function composeSuggestions({
   // not hold the draft is related to it, and keeps the place of a model row.
   const said = historyMatches(typed, history);
   pushAll(said.filter(by("prefix")), "history");
+  pushAll(learnedHistory.filter(by("prefix")), "history");
   pushAll(llm.filter((text) => !by("contains")(text)), "llm");
   pushAll(phrases.filter(by("prefix")), "md");
   pushAll(starters.filter(by("prefix")), "starter");

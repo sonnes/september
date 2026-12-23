@@ -107,8 +107,8 @@ function savingRate(engine: Autocomplete, sentences: string[]): number {
   return 1 - pressed / characters;
 }
 
-/** Measured on 2026-08-22: care 0.478, social 0.511. Raise a floor when a change raises the measurement. */
-const FLOOR = { care: 0.45, social: 0.48 };
+/** Measured on 2026-12-23: care 0.486, social 0.506. Raise a floor when a change raises the measurement. */
+const FLOOR = { care: 0.46, social: 0.48 };
 
 describe("keystroke saving", () => {
   it("saves keystrokes on a care request", () => {
@@ -124,5 +124,30 @@ describe("keystroke saving", () => {
     const after = savingRate(createEngine(), CARE);
 
     expect(after - before).toBeGreaterThanOrEqual(0.08);
+  });
+
+  it("adapts online across repeated personal domain turns", () => {
+    const turns = [
+      "please check the LittleWork deploy status on littleplay",
+      "can you adjust my BiPAP mask strap a little",
+      "when ready, merge the SeptemberKit branch and clean up",
+      "could you check the LittleWork logs on littleplay",
+      "please adjust my BiPAP mask strap again",
+      "once green, merge the SeptemberKit branch and clean up",
+    ];
+    const staticRate = savingRate(createEngine(), turns);
+
+    const online = createEngine();
+    let pressed = 0;
+    let characters = 0;
+    for (const turn of turns) {
+      const rate = savingRate(online, [turn]);
+      characters += turn.length;
+      pressed += Math.round((1 - rate) * turn.length);
+      online.observe(turn, "personal");
+    }
+    const onlineRate = 1 - pressed / characters;
+
+    expect(onlineRate - staticRate).toBeGreaterThanOrEqual(0.12);
   });
 });

@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { wordRow } from '../rules/audio-tags.ts';
-import { MAX_SUGGESTIONS, applySuggestion, createEngine, suggestionsFor } from './index.ts';
+import {
+  MAX_SUGGESTIONS,
+  applySuggestion,
+  createEngine,
+  phraseSuggestionsFor,
+  suggestionsFor,
+} from './index.ts';
 
 describe('suggestionsFor', () => {
   it('offers nothing for empty text', () => {
@@ -73,6 +79,27 @@ describe('suggestionsFor', () => {
 
   it('treats a typed tag as a finished word', () => {
     expect(suggestionsFor(createEngine(), 'Oh [frustrated sigh]')).not.toContain('sigh]');
+  });
+
+  it('uses preceding draft context and audio tags to rank completions and next words', () => {
+    const engine = createEngine();
+    for (let i = 0; i < 6; i++) {
+      engine.observe('can you adjust the headrest', 'care');
+      engine.observe('Oh [frustrated sigh] ResetLittleWork please', 'work');
+    }
+
+    expect(suggestionsFor(engine, 'can you adjust the h', 'care')[0]).toBe('headrest');
+    expect(suggestionsFor(engine, 'Oh [frustrated sigh]', 'work')).toContain('ResetLittleWork');
+  });
+
+  it('returns mid-sentence phrase continuations from user history only', () => {
+    const engine = createEngine();
+    expect(phraseSuggestionsFor(engine, 'actually I would ')).toEqual([]);
+
+    engine.observe('please merge and clean up', 'work');
+    expect(phraseSuggestionsFor(engine, 'when ready, merge ', { spaceId: 'work' })).toContain(
+      'when ready, merge and clean up',
+    );
   });
 });
 

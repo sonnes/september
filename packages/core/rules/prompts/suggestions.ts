@@ -148,3 +148,126 @@ export function buildSuggestionPrompt(
 
   return { system, user };
 }
+
+const PROMPT_TAIL_COUNT = 12;
+const BM25_K1 = 1.2;
+const BM25_B = 0.75;
+const MIN_INFORMATIVE_IDF = 1.0;
+const WORD_TOKENS = /[\p{L}\p{N}][\p{L}\p{N}'’_-]*/gu;
+
+const PROMPT_STOPWORDS: ReadonlySet<string> = new Set([
+  "a", "an", "and", "are", "as", "at", "be", "been", "being", "but", "by",
+  "can", "could", "did", "do", "does", "for", "from", "had", "has", "have",
+  "he", "her", "him", "his", "how", "i", "if", "in", "into", "is", "it",
+  "its", "may", "me", "might", "mine", "my", "no", "not", "of", "on", "onto",
+  "or", "our", "she", "should", "so", "that", "the", "their", "them", "then",
+  "these", "they", "this", "those", "to", "us", "was", "we", "were", "what",
+  "when", "where", "which", "who", "whom", "why", "will", "with", "would",
+  "you", "your",
+]);
+
+function contentWords(text: string): string[] {
+  return stripTags(text).toLowerCase().match(WORD_TOKENS) ?? [];
+}
+
+/**
+ * Selects up to `limit` conversation history lines for `buildSuggestionPrompt`:
+ * keeps the chronological recent tail and retrieves relevant earlier lines by
+ * BM25 inverse-document-frequency plus recency, preserving chronological order.
+ */
+export function selectPromptHistory(
+  history: readonly string[],
+  typed: string,
+  limit = 20,
+): string[] {
+  if (limit <= 0) return [];
+  if (history.length <= limit) return [...history];
+
+  const tailCount = Math.min(PROMPT_TAIL_COUNT, limit);
+  const tailStart = history.length - tailCount;
+  const tail = history.slice(tailStart);
+  const budget = limit - tailCount;
+  if (budget <= 0) return tail;
+
+  if (!typed.trim()) {
+    return history.slice(history.length - limit);
+  }
+
+  const rawQuery = contentWords(typed);
+  const hasTrailingPartial = !/[\s.,!?;:\]]$/.test(typed) && rawQuery.length > 0;
+  const trailingPartial =
+    hasTrailingPartial && rawQuery[rawQuery.length - 1].length >= 3
+      ? rawQuery[rawQuery.length - 1]
+      : null;
+
+  const queryTerms = [...new Set(rawQuery.filter((w) => !PROMPT_STOPWORDS.has(w)))];
+  if (queryTerms.length === 0) return tail;
+
+  const totalDocs = history.length;
+  const docs = history.map((entry) => contentWords(entry));
+  const df = new Map<string, number>();
+  let totalLength = 0;
+  for (const tokens of docs) {
+    totalLength += tokens.length;
+    for (const unique of new Set(tokens)) {
+      df.set(unique, (df.get(unique) ?? 0) + 1);
+    }
+  }
+  const avgDocLength = Math.max(1, totalLength / totalDocs);
+  const idfOf = (term: string): number => {
+    const freq = df.get(term) ?? 0;
+    return Math.log(1 + (totalDocs - freq + 0.5) / (freq + 0.5));
+  };
+
+  const seenNormalized = new Set(tail.map((line) => stripTags(line).toLowerCase().trim()));
+  const candidates: { index: number; score: number }[] = [];
+
+  for (let i = 0; i < tailStart; i++) {
+    const normLine = stripTags(history[i]).toLowerCase().trim();
+    if (!normLine || seenNormalized.has(normLine)) continue;
+
+    const tokens = docs[i];
+    if (tokens.length === 0) continue;
+    const termCounts = new Map<string, number>();
+    for (const tok of tokens) termCounts.set(tok, (termCounts.get(tok) ?? 0) + 1);
+
+    let bm25 = 0;
+    let informative = false;
+    const lengthNorm = BM25_K1 * (1 - BM25_B + BM25_B * (tokens.length / avgDocLength));
+
+    for (const q of queryTerms) {
+      let tf = termCounts.get(q) ?? 0;
+      let termIdf = idfOf(q);
+
+      if (tf === 0 && q === trailingPartial) {
+        for (const [docWord, count] of termCounts) {
+          if (docWord.startsWith(q) && !PROMPT_STOPWORDS.has(docWord)) {
+            tf += count;
+            termIdf = Math.max(termIdf, idfOf(docWord));
+          }
+        }
+      }
+
+      if (tf <= 0) continue;
+      if (termIdf >= MIN_INFORMATIVE_IDF) informative = true;
+      bm25 += termIdf * ((tf * (BM25_K1 + 1)) / (tf + lengthNorm));
+    }
+
+    if (!informative || bm25 <= 0) continue;
+    const recency = 0.35 * (i / Math.max(1, tailStart));
+    candidates.push({ index: i, score: bm25 + recency });
+  }
+
+  candidates.sort((a, b) => b.score - a.score || b.index - a.index);
+  const pickedIndices: number[] = [];
+  for (const cand of candidates) {
+    if (pickedIndices.length >= budget) break;
+    const normLine = stripTags(history[cand.index]).toLowerCase().trim();
+    if (seenNormalized.has(normLine)) continue;
+    seenNormalized.add(normLine);
+    pickedIndices.push(cand.index);
+  }
+
+  pickedIndices.sort((a, b) => a - b);
+  return [...pickedIndices.map((i) => history[i]), ...tail];
+}

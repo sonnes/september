@@ -30,6 +30,27 @@ describe("history sentences", () => {
     expect(composeSuggestions({ typed: "Hello", history: ["Ready. Hello there."], mdPhrases: ["Hello there."], llm: [] }))
       .toEqual([{ text: "Hello there.", source: "history" }]);
   });
+
+  it("places learned mid-sentence history continuations after exact prefix history and before llm and contains matches", () => {
+    const rows = composeSuggestions({
+      typed: "when ready, merge ",
+      mdPhrases: [],
+      history: ["When ready, merge the PR.", "Did you say when ready, merge later?"],
+      learnedHistory: ["when ready, merge and clean up"],
+      llm: ["when ready, merge everything today"],
+    });
+
+    expect(rows.map((r) => [r.text, r.source])).toEqual([
+      ["When ready, merge the PR.", "history"],
+      ["when ready, merge and clean up", "history"],
+      ["when ready, merge everything today", "llm"],
+      ["Did you say when ready, merge later?", "history"],
+    ]);
+
+    const stripe = stripeForText("when ready, merge and clean up", "when ready, merge ");
+    expect(stripe.tokens.slice(stripe.hidden)).toEqual(["and", "clean", "up"]);
+    expect(joinTokens(takeTokens(stripe, stripe.hidden + 2))).toBe("when ready, merge and clean ");
+  });
 });
 
 describe("suggestion slices", () => {
