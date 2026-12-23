@@ -65,7 +65,7 @@ public final class KeyboardController: ObservableObject {
     /// The last key pressed, with the modifiers it had, so a repeat types
     /// the same thing after the latched modifiers are used up.
     private var lastPress: (id: String, modifiers: ModifierState)?
-    private var keyCodeMap: KeyCodeMap
+    @Published public private(set) var keyCodeMap: KeyCodeMap
 
     public init(
         sink: any KeystrokeSink,
@@ -293,7 +293,7 @@ public final class KeyboardController: ObservableObject {
 
     private func apply(_ key: KeyDefinition, modifiers: inout ModifierState) {
         if let control = control(for: key.action, modifiers: modifiers) { return run(control) }
-        if mode == .talk { return talk.press(key, modifiers: &modifiers) }
+        if mode == .talk { return talk.press(key, modifiers: &modifiers, layout: keyCodeMap) }
         switch key.action {
         case .modifier(let modifier):
             modifiers.tap(modifier)
@@ -628,13 +628,28 @@ public final class KeyboardController: ObservableObject {
 
     private func type(_ base: String, secondary: String?, modifiers: inout ModifierState) {
         let chord = modifiers.chord
+        let hasManualShift =
+            modifiers.active.contains(.shift)
+            && (!modifiers.isAutoShifted
+                || modifiers.mac.contains(.shift)
+                || modifiers.locked.contains(.shift))
 
         if chord.isEmpty {
+            let plain = keyCodeMap.display(for: base, modifiers: []) ?? base
+            let isLetter = plain.lowercased() != plain.uppercased()
             let text: String
-            if modifiers.active.contains(.shift), let secondary {
-                text = secondary
+            if hasManualShift {
+                if let secondary {
+                    text = keyCodeMap.display(for: base, modifiers: .shift) ?? secondary
+                } else {
+                    text = modifiers.apply(to: plain)
+                }
+            } else if modifiers.isAutoShifted {
+                text = (secondary == nil && isLetter) ? plain.uppercased() : plain
+            } else if secondary != nil {
+                text = plain
             } else {
-                text = modifiers.apply(to: base)
+                text = modifiers.apply(to: plain)
             }
             guard let context = aidedContext else {
                 send(text: text)
@@ -666,11 +681,21 @@ public final class KeyboardController: ObservableObject {
                 modifiers.latchAutoShift()
             }
             return
+        } else if chord == .option {
+            var flags: Modifiers = .option
+            if hasManualShift { flags.insert(.shift) }
+            optimisticBefore = nil
+            optimisticAfter = nil
+            optimisticFloor = 0
+            guard post(shortcut: base, modifiers: flags) else { return }
+            if let produced = keyCodeMap.display(for: base, modifiers: flags) {
+                append(produced)
+            }
         } else {
             // A chord (⌘C): send the base key with every active modifier, the
             // way a hardware keyboard would.
             var flags = chord
-            if modifiers.active.contains(.shift) { flags.insert(.shift) }
+            if hasManualShift { flags.insert(.shift) }
             optimisticBefore = nil
             optimisticAfter = nil
             optimisticFloor = 0

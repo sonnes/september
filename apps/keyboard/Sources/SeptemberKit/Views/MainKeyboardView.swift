@@ -38,7 +38,7 @@ public struct MainKeyboardView<Header: View>: View {
                 KeyView(
                     key: key,
                     tint: tint,
-                    face: key.face(under: controller.modifiers),
+                    face: key.face(under: controller.modifiers, layout: controller.keyCodeMap),
                     width: widths[index],
                     hold: KeyHold(
                         behavior: { controller.holdBehavior(for: key) },

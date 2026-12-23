@@ -17,8 +17,15 @@ public struct ModifierState: Sendable, Equatable {
     public var active: Modifiers { own.union(mac) }
     public var own: Modifiers { latched.union(locked) }
     /// The modifiers that the keyboard holds at the OS: its own, without
-    /// caps lock, because macOS owns its toggle.
-    public var ownFlags: Modifiers { own.subtracting(.capsLock) }
+    /// caps lock (macOS owns its toggle) and without auto-Shift (which shifts
+    /// only letter keys on the next press instead of holding OS Shift).
+    public var ownFlags: Modifiers {
+        var result = own.subtracting(.capsLock)
+        if isAutoShifted, !locked.contains(.shift) {
+            result.remove(.shift)
+        }
+        return result
+    }
     /// The modifiers that a posted key holds. Caps lock is not one, because
     /// macOS owns its toggle.
     public var flags: Modifiers { active.subtracting(.capsLock) }

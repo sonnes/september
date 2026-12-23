@@ -60,19 +60,19 @@ public struct KeyView: View {
     @ViewBuilder
     private var glyphs: some View {
         switch key.kind {
-        case .dual:
-            // The label that shift types is in the tint, and the other is dim.
-            VStack(spacing: Metrics.dualLabelGap) {
-                Text(key.secondaryLabel ?? "")
-                    .font(Typography.keySecondaryLabel)
-                    .foregroundStyle(Color(face.isShifted ? tint : Tokens.dualSecondary))
-                Text(key.label)
-                    .font(Typography.keyLabel(.dual))
-                    .foregroundStyle(Color(face.isShifted ? Tokens.dualSecondary : tint))
+        case .standard, .dual:
+            if let secondary = face.secondary {
+                VStack(spacing: Metrics.dualLabelGap) {
+                    Text(secondary)
+                        .font(Typography.keySecondaryLabel)
+                        .foregroundStyle(Color(Tokens.dualSecondary))
+                    glyph(font: Typography.keyLabel(.dual))
+                        .foregroundStyle(Color(tint))
+                }
+            } else {
+                glyph(font: Typography.keyLabel(.standard))
+                    .foregroundStyle(Color(tint))
             }
-        case .standard:
-            glyph(font: Typography.keyLabel(.standard))
-                .foregroundStyle(Color(tint))
         case .special:
             // A one-character label is a symbol, such as ⌘ or ⇧.
             glyph(font: key.label.count == 1 ? Typography.keySymbol : Typography.keyLabel(.special))

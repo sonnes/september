@@ -616,7 +616,7 @@ public final class KeyboardSession: ObservableObject {
         // A chord that a keypad or a clipboard button already has is not
         // suggested again.
         return AppShortcut.suggestions(
-            menu: menu ?? [], modifiers: byModifier ? on : [],
+            menu: menu ?? [], modifiers: on,
             excluding: controller.panels.keypadShortcuts.union(ClipboardShortcut.all))
     }
 

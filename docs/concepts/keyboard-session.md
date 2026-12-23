@@ -17,7 +17,7 @@ It runs on the main actor. The checks are in
 
 | Part | Type | What the session does with it |
 |---|---|---|
-| The keys and the field | `KeyboardController` | Reads the input, the mode, and the private state. Types the text of a prediction. |
+| The keys and the field | `KeyboardController` | Reads the input, the mode, the active modifiers and `keyCodeMap` (updating key caps live across Shift, auto-Shift, Option, Control, Command, and input-source changes), and the private state. Types the text of a prediction. |
 | The predictions | `PredictionEngine` | Feeds it with the field, or with the Talk bar and the Said list. |
 | The voice | `Speaker` | Speaks the Talk bar and the phrases, and stops them. Gives Talk mode its voice. |
 | The Write panel | `PanelStore` | Takes the paper keys or the desk keys while Write is in front. |
@@ -272,8 +272,10 @@ shows. Talk mode and the Write window have no shortcuts.
   the app in front. It reads only when it needs shortcuts, and keeps the
   result until the next app change.
 - The modifiers that are on are the modifiers of the keys, latched or locked,
-  and the modifiers that macOS holds. With Command or Control on, only the
-  chords that hold all these modifiers stay.
+  and the modifiers that macOS holds. When the shortcut bar shows (because no
+  text field has focus, or because Command or Control is on), clicking Shift,
+  Control, Option, or Command filters the bar to chords that hold all active
+  filter modifiers.
 - The session reads the modifiers that macOS holds from
   `controller.modifiers.mac`. It waits `modifierHoldDelay` (0.4 seconds)
   before a held Command or Control counts, so a quick chord does not change

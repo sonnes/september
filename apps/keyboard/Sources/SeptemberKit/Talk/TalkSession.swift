@@ -26,19 +26,45 @@ public final class TalkSession: ObservableObject {
 
     // MARK: - Keys
 
-    /// Types one key into the bar. A chord (⌘C) does nothing, because Talk
-    /// mode sends no events to the app in front.
-    public func press(_ key: KeyDefinition, modifiers: inout ModifierState) {
+    /// Types one key into the bar. A Command or Control chord (⌘C) does
+    /// nothing, because Talk mode sends no events to the app in front.
+    public func press(
+        _ key: KeyDefinition,
+        modifiers: inout ModifierState,
+        layout: KeyCodeMap? = nil
+    ) {
         switch key.action {
         case .modifier(let modifier):
             modifiers.tap(modifier)
             return
         case .character(let character):
-            if modifiers.chord.isEmpty {
-                if modifiers.active.contains(.shift), let secondary = key.secondaryLabel {
-                    text += secondary
+            let chord = modifiers.chord
+            let hasManualShift =
+                modifiers.active.contains(.shift)
+                && (!modifiers.isAutoShifted
+                    || modifiers.mac.contains(.shift)
+                    || modifiers.locked.contains(.shift))
+            if chord.isEmpty {
+                let plain = layout?.display(for: character, modifiers: []) ?? character
+                if hasManualShift {
+                    if let secondary = key.secondaryLabel {
+                        text += layout?.display(for: character, modifiers: .shift) ?? secondary
+                    } else {
+                        text += modifiers.apply(to: plain)
+                    }
+                } else if modifiers.isAutoShifted {
+                    let isLetter = plain.lowercased() != plain.uppercased()
+                    text += (key.secondaryLabel == nil && isLetter) ? plain.uppercased() : plain
+                } else if key.secondaryLabel != nil {
+                    text += plain
                 } else {
-                    text += modifiers.apply(to: character)
+                    text += modifiers.apply(to: plain)
+                }
+            } else if chord == .option {
+                var flags: Modifiers = .option
+                if hasManualShift { flags.insert(.shift) }
+                if let produced = layout?.display(for: character, modifiers: flags) {
+                    text += produced
                 }
             }
         case .virtual(let virtual):

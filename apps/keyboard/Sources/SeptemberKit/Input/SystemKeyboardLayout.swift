@@ -5,23 +5,45 @@ import Foundation
 /// selected, so Keyboard types the right characters on AZERTY, Dvorak, etc.
 public enum SystemKeyboardLayout {
     public static func currentMap() -> KeyCodeMap {
-        KeyCodeMap(
-            probe: probe(TISCopyCurrentKeyboardLayoutInputSource()),
-            shortcutProbe: probe(TISCopyCurrentASCIICapableKeyboardLayoutInputSource())
+        let currentData = layoutData(TISCopyCurrentKeyboardLayoutInputSource())
+        let asciiData = layoutData(TISCopyCurrentASCIICapableKeyboardLayoutInputSource())
+        return KeyCodeMap(
+            probe: probe(layoutData: currentData),
+            shortcutProbe: probe(layoutData: asciiData),
+            displayProbe: displayProbe(layoutData: currentData)
         )
     }
 
-    private static func probe(_ source: Unmanaged<TISInputSource>?) -> KeyLayoutProbe {
-        guard let data = layoutData(source) else { return { _, _ in nil } }
+    private static func probe(layoutData data: Data?) -> KeyLayoutProbe {
+        guard let data else { return { _, _ in nil } }
         return { code, modifiers in
-            translate(keyCode: code, modifiers: modifiers, layoutData: data)
+            translate(
+                keyCode: code,
+                modifiers: modifiers,
+                layoutData: data,
+                action: UInt16(kUCKeyActionDown),
+                options: OptionBits(kUCKeyTranslateNoDeadKeysBit)
+            )
+        }
+    }
+
+    private static func displayProbe(layoutData data: Data?) -> KeyLayoutProbe {
+        guard let data else { return { _, _ in nil } }
+        return { code, modifiers in
+            translate(
+                keyCode: code,
+                modifiers: modifiers,
+                layoutData: data,
+                action: UInt16(kUCKeyActionDisplay),
+                options: 0
+            )
         }
     }
 
     /// What the current layout types for a key code. The import of My Panel
     /// reads recorded key codes with it.
     public static func currentProbe() -> KeyLayoutProbe {
-        probe(TISCopyCurrentKeyboardLayoutInputSource())
+        probe(layoutData: layoutData(TISCopyCurrentKeyboardLayoutInputSource()))
     }
 
     /// The first language of the selected keyboard layout, such as "en",
@@ -48,9 +70,13 @@ public enum SystemKeyboardLayout {
         return Unmanaged<CFData>.fromOpaque(pointer).takeUnretainedValue() as Data
     }
 
-    private static func translate(keyCode: UInt16, modifiers: Modifiers, layoutData: Data)
-        -> String?
-    {
+    private static func translate(
+        keyCode: UInt16,
+        modifiers: Modifiers,
+        layoutData: Data,
+        action: UInt16,
+        options: OptionBits
+    ) -> String? {
         var carbonModifiers: UInt32 = 0
         if modifiers.contains(.shift) { carbonModifiers |= UInt32(shiftKey >> 8) }
         if modifiers.contains(.option) { carbonModifiers |= UInt32(optionKey >> 8) }
@@ -65,10 +91,10 @@ public enum SystemKeyboardLayout {
             return UCKeyTranslate(
                 layout,
                 keyCode,
-                UInt16(kUCKeyActionDown),
+                action,
                 carbonModifiers,
                 UInt32(LMGetKbdType()),
-                OptionBits(kUCKeyTranslateNoDeadKeysBit),
+                options,
                 &deadKeyState,
                 characters.count,
                 &length,

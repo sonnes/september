@@ -446,6 +446,41 @@ private func shortcutTests() async {
         expectEqual(parts.session.shortcuts, [copy, lock])
     }
 
+    await asyncTest("clicking Shift, Control, or Option with no text field focused filters the ShortcutBar") {
+        let parts = try makeSession()
+        let plainCmd = AppShortcut(name: "Show Notes", shortcut: Shortcut(modifiers: .command, key: .character("1")))
+        let shiftCmd = AppShortcut(name: "New Folder", shortcut: Shortcut(modifiers: [.shift, .command], key: .character("n")))
+        let optCmd = AppShortcut(name: "Inspector", shortcut: Shortcut(modifiers: [.option, .command], key: .character("i")))
+        let ctrlOpt = AppShortcut(name: "Lock Notes", shortcut: Shortcut(modifiers: [.control, .option], key: .character("l")))
+        parts.reader.menu = [plainCmd, shiftCmd, optCmd, ctrlOpt]
+        parts.session.appActivated(notes)
+        parts.controller.focusChanged(to: focus("AXButton"))
+        await parts.session.settle()
+        expectEqual(parts.session.shortcuts, [plainCmd, shiftCmd, optCmd, ctrlOpt])
+
+        let shiftKey = KeyboardLayout.rows.flatMap(\.keys).first { $0.id == "shift-left" }!
+        let optionKey = KeyboardLayout.rows.flatMap(\.keys).first { $0.id == "option-left" }!
+        let controlKey = KeyboardLayout.rows.flatMap(\.keys).first { $0.id == "control-left" }!
+
+        // Shift filters to Shift shortcuts.
+        parts.controller.press(shiftKey)
+        await parts.session.settle()
+        expectEqual(parts.session.shortcuts, [shiftCmd])
+        // Unlock Shift (second tap locks, third clears).
+        parts.controller.press(shiftKey)
+        parts.controller.press(shiftKey)
+
+        // Option filters to Option shortcuts.
+        parts.controller.press(optionKey)
+        await parts.session.settle()
+        expectEqual(parts.session.shortcuts, [optCmd, ctrlOpt])
+
+        // Adding Control narrows to Control+Option shortcuts.
+        parts.controller.press(controlKey)
+        await parts.session.settle()
+        expectEqual(parts.session.shortcuts, [ctrlOpt])
+    }
+
     await asyncTest("the place of the bar leaves out the shortcuts of the keypads and the clipboard buttons") {
         let parts = try makeSession()
         let undo = AppShortcut(name: "Undo", shortcut: Shortcut(modifiers: .command, key: .character("z")))

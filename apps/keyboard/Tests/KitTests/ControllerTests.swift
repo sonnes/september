@@ -52,9 +52,40 @@ func controllerTests() {
 
     test("a new input source changes the keys that typing posts") {
         let (controller, sink) = try makeController()
-        controller.layoutChanged(to: KeyCodeMap { code, _ in code == 12 ? "a" : nil })
+        let custom = KeyCodeMap(
+            probe: { code, mods in
+                switch (code, mods) {
+                case (12, []): "a"
+                case (12, .option): "å"
+                case (12, [.option, .shift]): "Å"
+                default: nil
+                }
+            }
+        )
+        controller.layoutChanged(to: custom)
+        expectEqual(key("key-a").face(under: controller.modifiers, layout: controller.keyCodeMap).glyph, .text("a"))
         controller.press(key("key-a"))
         expectEqual(sink.downs.map(\.key), [12])
+
+        // Option and Shift-Option append the layout's glyph to local echo in Type mode and to Talk mode.
+        controller.clearEcho()
+        controller.press(key("option-left"))
+        expectEqual(key("key-a").face(under: controller.modifiers, layout: controller.keyCodeMap).glyph, .text("å"))
+        controller.press(key("key-a"))
+        expectEqual(controller.input, .local(text: "å"))
+
+        controller.press(key("option-left"))
+        controller.press(key("shift-left"))
+        controller.press(key("key-a"))
+        expectEqual(controller.input, .local(text: "åÅ"))
+
+        controller.mode = .talk
+        controller.press(key("option-left"))
+        controller.press(key("key-a"))
+        controller.press(key("option-left"))
+        controller.press(key("shift-left"))
+        controller.press(key("key-a"))
+        expectEqual(controller.talk.text, "åÅ")
     }
 
     test("a panel return clears the echo and a panel delete drops one character") {

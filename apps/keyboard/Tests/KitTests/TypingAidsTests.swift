@@ -477,8 +477,10 @@ func typingAidsTests() {
         let (controller, _) = try makeAidedController()
         controller.focusChanged(to: mirrored("He said \u{201C}hi"))
         controller.press(key("key-."))
-        expect(controller.modifiers.isAutoShifted, "period inside quote latches until closing quote")
-        // With auto-Shift latched, pressing the quote key types `"` -> closing smart quote + space.
+        expect(controller.modifiers.isAutoShifted, "period inside quote latches until next key")
+        // Auto-Shift applies only to letters, so tap Shift twice (clear auto-Shift, then latch manual Shift) to type `"`.
+        controller.press(key("shift-left"))
+        controller.press(key("shift-left"))
         controller.press(key("key-'"))
         expect(!controller.modifiers.isAutoShifted, "closing quote consumes Shift and does not re-latch")
         controller.press(key("space"))
@@ -628,15 +630,20 @@ func typingAidsTests() {
         let colonDeletes = sink.posted.filter { $0.virtualKey == VirtualKey.delete.rawValue && $0.isDown }
         expectEqual(colonDeletes.count, 0, "Step: + 1 keeps punctuation space")
 
-        // "Done" + "." -> "Done. ", then + "1" -> keeps space.
+        // "Done" + "." -> "Done. ", then + "1" (with auto-Shift still active!) -> types "1" (not "!"), keeps space, and consumes auto-Shift.
         controller.focusMoved()
         controller.focusChanged(to: mirrored("Done"))
+        sink.reset()
         controller.press(key("key-."))
-        controller.press(key("shift-left"))  // cancel auto-Shift so key-1 types "1", not "!"
+        expect(controller.modifiers.isAutoShifted)
+        expect(!sink.posted.contains { $0.virtualKey == 56 && $0.isDown }, "auto-Shift does not pre-hold OS Shift")
         sink.reset()
         controller.press(key("key-1"))
         let periodDeletes = sink.posted.filter { $0.virtualKey == VirtualKey.delete.rawValue && $0.isDown }
         expectEqual(periodDeletes.count, 0, "Done. + 1 keeps punctuation space")
+        expectEqual(sink.downs.map(\.key), [18], "key-1 posted")
+        expectEqual(sink.downs.first?.flags.contains(.shift), false, "auto-Shift does not shift digit key-1 to !")
+        expect(!controller.modifiers.isAutoShifted, "pressing digit consumes auto-Shift")
     }
 
     test("Space and Return right after an automatic space avoid double or trailing spaces") {
