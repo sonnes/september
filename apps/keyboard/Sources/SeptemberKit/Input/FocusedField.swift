@@ -78,6 +78,66 @@ public struct FocusedField: Equatable, Sendable {
         )
     }
 
+    /// Strips `U+FEFF` void spacers from each slice of a text-marker paragraph
+    /// read and returns the cleaned text and exact UTF-16 selection.
+    public static func cleanMarkerRead(
+        before: String,
+        selected: String = "",
+        after: String
+    ) -> (text: String, selection: NSRange) {
+        let cleanBefore = stripZeroWidthNoBreakSpaces(before)
+        let cleanSelected = stripZeroWidthNoBreakSpaces(selected)
+        let cleanAfter = stripZeroWidthNoBreakSpaces(after)
+        return (
+            text: cleanBefore + cleanSelected + cleanAfter,
+            selection: NSRange(
+                location: cleanBefore.utf16.count,
+                length: cleanSelected.utf16.count
+            )
+        )
+    }
+
+    /// Strips `U+FEFF` void spacers from a fallback `(text, selection)` read
+    /// while adjusting the UTF-16 selection offsets across the removed spacers.
+    public static func cleanFallbackRead(
+        text: String,
+        selection: NSRange?
+    ) -> (text: String, selection: NSRange) {
+        let utf16 = text.utf16
+        let count = utf16.count
+        let clampedLocation: Int
+        let clampedLength: Int
+        if let selection, selection.location != NSNotFound {
+            clampedLocation = min(max(0, selection.location), count)
+            let rawLength = selection.length == NSNotFound ? 0 : selection.length
+            clampedLength = min(max(0, rawLength), count - clampedLocation)
+        } else {
+            clampedLocation = count
+            clampedLength = 0
+        }
+        let start = scalarAlignedIndex(in: text, utf16Offset: clampedLocation)
+        let end = scalarAlignedIndex(in: text, utf16Offset: clampedLocation + clampedLength)
+        return cleanMarkerRead(
+            before: String(text[..<start]),
+            selected: String(text[start..<end]),
+            after: String(text[end...])
+        )
+    }
+
+    private static func stripZeroWidthNoBreakSpaces(_ text: String) -> String {
+        guard text.utf16.contains(0xFEFF) else { return text }
+        return String(text.unicodeScalars.filter { $0.value != 0xFEFF })
+    }
+
+    private static func scalarAlignedIndex(in text: String, utf16Offset: Int) -> String.Index {
+        let utf16 = text.utf16
+        var idx = utf16.index(utf16.startIndex, offsetBy: min(max(0, utf16Offset), utf16.count))
+        if idx < utf16.endIndex, idx > utf16.startIndex, (0xDC00...0xDFFF).contains(utf16[idx]) {
+            idx = utf16.index(before: idx)
+        }
+        return idx.samePosition(in: text) ?? text.endIndex
+    }
+
     /// How the input bar should show this field, or `nil` when the field gives
     /// us nothing to show and our own echo has to stand in.
     public var display: InputMirror? {

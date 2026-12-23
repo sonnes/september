@@ -116,6 +116,105 @@ func mirrorTests() {
         expectEqual(parts.before, "🙂")
         expectEqual(parts.after, "ok")
     }
+
+    test("marker read assembly strips U+FEFF spacers across inline chips and keeps UTF-16 caret exact") {
+        // Reproduces LittleWork's inline [september] void chip wrapped in U+FEFF spacers.
+        let chipRead = FocusedField.cleanMarkerRead(
+            before: "\u{FEFF}[september]\u{FEFF} check auto capitalization and caret logic when input is like thi",
+            selected: "",
+            after: "\u{FEFF}"
+        )
+        let expectedText = "[september] check auto capitalization and caret logic when input is like thi"
+        expectEqual(chipRead.text, expectedText)
+        expectEqual(chipRead.selection, NSRange(location: expectedText.utf16.count, length: 0))
+
+        let chipField = FocusedField(
+            appName: "LittleWork",
+            bundleIdentifier: "app.littlework.desktop",
+            role: "AXTextArea",
+            isEditable: true,
+            isSecure: false,
+            text: chipRead.text,
+            selection: chipRead.selection
+        )
+        let mirror = try expectValue(chipField.display)
+        let context = try expectValue(PredictionContext(input: mirror, mode: .type, said: []))
+        expectEqual(context.partialWord, "thi")
+        expectEqual(context.following, "")
+
+        // Non-empty selection with leading, middle, and trailing U+FEFF spacers and surrogate-pair emoji.
+        let emojiRead = FocusedField.cleanMarkerRead(
+            before: "\u{FEFF}🙂 hi \u{FEFF}",
+            selected: "\u{FEFF}👩🏽‍💻!\u{FEFF}",
+            after: "\u{FEFF} bye\u{FEFF}"
+        )
+        expectEqual(emojiRead.text, "🙂 hi 👩🏽‍💻! bye")
+        expectEqual(
+            emojiRead.selection,
+            NSRange(location: ("🙂 hi " as NSString).length, length: ("👩🏽‍💻!" as NSString).length)
+        )
+        let split = InputMirror.split(
+            emojiRead.text,
+            caret: emojiRead.selection.location,
+            selectionLength: emojiRead.selection.length
+        )
+        expectEqual(split.before, "🙂 hi ")
+        expectEqual(split.selected, "👩🏽‍💻!")
+        expectEqual(split.after, " bye")
+    }
+
+    test("fallback read cleaning strips U+FEFF before, inside, and after selection and clamps nil selection") {
+        // "\u{FEFF}ab\u{FEFF} " (5 UTF-16) + "\u{FEFF}cd\u{FEFF}🙂" (6 UTF-16) + "\u{FEFF}ef" (3 UTF-16)
+        let raw = "\u{FEFF}ab\u{FEFF} \u{FEFF}cd\u{FEFF}🙂\u{FEFF}ef"
+        let cleaned = FocusedField.cleanFallbackRead(
+            text: raw,
+            selection: NSRange(location: 5, length: 6)
+        )
+        expectEqual(cleaned.text, "ab cd🙂ef")
+        expectEqual(cleaned.selection, NSRange(location: 3, length: 4))
+        let split = InputMirror.split(
+            cleaned.text,
+            caret: cleaned.selection.location,
+            selectionLength: cleaned.selection.length
+        )
+        expectEqual(split.before, "ab ")
+        expectEqual(split.selected, "cd🙂")
+        expectEqual(split.after, "ef")
+
+        let collapsed = FocusedField.cleanFallbackRead(
+            text: "\u{FEFF}hello\u{FEFF}",
+            selection: NSRange(location: 6, length: 0)
+        )
+        expectEqual(collapsed.text, "hello")
+        expectEqual(collapsed.selection, NSRange(location: 5, length: 0))
+
+        let nilSelection = FocusedField.cleanFallbackRead(
+            text: "\u{FEFF}hello\u{FEFF}",
+            selection: nil
+        )
+        expectEqual(nilSelection.text, "hello")
+        expectEqual(nilSelection.selection, NSRange(location: 5, length: 0))
+    }
+
+    test("FocusedField propagates bundleIdentifier through snapshots and controller focus updates") {
+        let snapshot = FieldSnapshot(
+            text: "const x = 1",
+            start: 0,
+            selection: NSRange(location: 11, length: 0),
+            length: 11
+        )
+        let vsCode = snapshot.focusedField(
+            appName: "Code",
+            bundleIdentifier: "com.microsoft.VSCode",
+            role: "AXTextArea",
+            subrole: nil
+        )
+        expectEqual(vsCode.bundleIdentifier, "com.microsoft.VSCode")
+
+        let (controller, _) = try makeController()
+        controller.focusChanged(to: vsCode)
+        expectEqual(controller.focusedField?.bundleIdentifier, "com.microsoft.VSCode")
+    }
 }
 
 @MainActor

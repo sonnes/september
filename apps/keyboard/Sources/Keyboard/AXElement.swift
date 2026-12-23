@@ -61,6 +61,38 @@ extension AXUIElement {
         else { return nil }
         return value as? String
     }
+
+    func textMarker(_ attribute: String) -> AXTextMarker? {
+        guard let value = value(attribute), CFGetTypeID(value) == AXTextMarkerGetTypeID()
+        else { return nil }
+        return (value as! AXTextMarker)
+    }
+
+    func textMarkerRange(_ attribute: String) -> AXTextMarkerRange? {
+        guard let value = value(attribute), CFGetTypeID(value) == AXTextMarkerRangeGetTypeID()
+        else { return nil }
+        return (value as! AXTextMarkerRange)
+    }
+
+    func textMarkerRange(_ attribute: String, marker: AXTextMarker) -> AXTextMarkerRange? {
+        var value: CFTypeRef?
+        guard
+            AXUIElementCopyParameterizedAttributeValue(
+                self, attribute as CFString, marker, &value) == .success,
+            let value,
+            CFGetTypeID(value) == AXTextMarkerRangeGetTypeID()
+        else { return nil }
+        return (value as! AXTextMarkerRange)
+    }
+
+    func string(_ attribute: String, markerRange: AXTextMarkerRange) -> String? {
+        var value: CFTypeRef?
+        guard
+            AXUIElementCopyParameterizedAttributeValue(
+                self, attribute as CFString, markerRange, &value) == .success
+        else { return nil }
+        return value as? String
+    }
 }
 
 /// The reads of the focus and the menu bar that the app shares.

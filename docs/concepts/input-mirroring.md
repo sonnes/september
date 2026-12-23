@@ -53,11 +53,32 @@ second source, for an app with no input client and for a password field. See
 [the input method](keyboard-input-method.md).
 
 In a web or Electron editor, such as a contenteditable field, the focus can
-be on an element inside the editable area. When the focused element has no
-settable value, `FocusWatcher` reads its `AXEditableAncestor` instead.
+be on an element inside the editable area, including a child `AXGroup` that
+Chromium reports as having a settable empty value. When the focused element has
+no settable value or its role is `AXGroup`, `FocusWatcher` follows its
+`AXEditableAncestor` to the enclosing editable area.
+
+When an element exposes `AXSelectedTextMarkerRange` (as Chromium, Electron, and
+WebKit editors do), `FocusWatcher` reads the active paragraph around the
+selection with `AXParagraphTextMarkerRangeForTextMarker` and
+`AXStringForTextMarkerRange` (`before`, `selected`, and `after`, falling back
+to `AXStartTextMarker` and `AXEndTextMarker` when no paragraph range is given).
+Reading the three marker subranges directly avoids the caret drift that happens
+when `AXValue` synthesizes newlines around inline-flex void chips or exposes
+non-editable placeholders while `AXSelectedTextRange` counts only DOM text
+leaves. `FocusedField.cleanMarkerRead` strips `U+FEFF` void spacers (such as
+Slate and Plate inline chip sentinels) from each slice independently before
+computing the UTF-16 selection. When text markers are unavailable or exceed the
+paragraph bound, `FocusWatcher` falls back to `AXNumberOfCharacters` with
+`AXStringForRange` or `AXValue`, passing the result through
+`FocusedField.cleanFallbackRead` so `U+FEFF` removal still keeps UTF-16
+selection offsets aligned.
 
 `FocusWatcher` (app target — it needs a running app and the permission) reads
-the frontmost app's `AXFocusedUIElement` and turns it into a `FocusedField`. It
+the frontmost app's `AXFocusedUIElement` and turns it into a `FocusedField`,
+carrying the owning app's `bundleIdentifier` alongside its name, role, and
+subrole so `SeptemberKit` can apply app-specific typing rules (such as
+suppressing automatic capitalization in `com.microsoft.VSCode`). It
 re-reads when:
 
 - the frontmost app changes (`NSWorkspace.didActivateApplicationNotification`),

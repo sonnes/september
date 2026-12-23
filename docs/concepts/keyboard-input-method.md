@@ -70,3 +70,38 @@ each typed character, then the text.
 After an insert in Messages, Mail, Safari, Notes, Spotlight, Calendar, or Maps,
 the keyboard taps Control. The Apple keyboard does the same, to close the
 inline prediction of macOS.
+
+## Word completions and typing aids
+
+Word completions and typing aids match the behavior of macOS `Assistive Control`
+(`ACAPTextPredictionManager`, `ACAPTextInputController`, and
+`ACAPAssistiveTypingController`):
+
+- **Digit tokens and ranged replacements.** `PredictionContext` treats digits
+  as word characters alongside letters and word apostrophes. `CandidateCompleter`
+  maps each `NSTextCheckingResult.range` (adjusting for the leading `U+200B`
+  prepended when `KeyboardController.allowsAutoCapital` is false — when the
+  setting is off, in `AXSearchField` and `AXComboBox`, or when the focused
+  app's bundle identifier is `com.microsoft.VSCode`) and `0x100 | 0x200 | 0x8000`
+  correction flags back to `context.text`. Completions such as `5pm` replace
+  the `5` at `{5, 1}` instead of doubling the digit, and candidate casing
+  updates live for Shift, auto-Shift, Caps Lock, and all-caps words of two or
+  more letters.
+- **Tracked automatic spaces.** `TypingAids` and `KeyboardController` track
+  `.suggestion` spaces separately from `.punctuation(mark:before:)` spaces. A
+  digit typed after a picked word (`Wait 5`) or after post-word punctuation
+  (`Step: 1`, `Done. 2`) keeps the space; after a digit, automatic spaces are
+  suppressed only for the locale decimal separator, the locale grouping
+  separator, and `:`, and a tracked punctuation space deletes before a digit
+  only when that separator followed a digit. Pairs in `+-/()^*=`, consecutive
+  non-quote marks, emails, URLs, and existing whitespace after the caret also
+  suppress automatic spaces, while hyphens and dashes keep a preceding
+  automatic space.
+- **Keystroke-only automatic Shift.** Entering a field, focusing an empty
+  field, focusing text that already ends with `. `, or pressing a bare Return
+  never latches automatic Shift (`NSSpellChecker` capitalizes first-word
+  suggestions in empty fields and new paragraphs instead). Automatic Shift
+  latches only when the user types whitespace right after a sentence
+  terminator, or when `TypingAids.plan` inserts an automatic punctuation space
+  after a sentence terminator, and clears on navigation keys, Delete, Forward
+  Delete, picked words, modifier changes, mode switches, and focus changes.

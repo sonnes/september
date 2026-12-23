@@ -23,6 +23,7 @@ final class FocusWatcher {
     /// characters we ask only for the text around the caret.
     private let windowThreshold = 400
     private let windowRadius = 200
+    private let markerParagraphLimit = 4_000
 
     private let systemElement = AXUIElementCreateSystemWide()
     private var observer: AXObserver?
@@ -217,7 +218,12 @@ final class FocusWatcher {
                 let client = InputClients.shared.client(forBundleID: app.bundleIdentifier),
                 let snapshot = FieldSnapshotReader.read(client)
             else { return nil }
-            return snapshot.focusedField(appName: app.localizedName, role: "AXTextArea", subrole: nil)
+            return snapshot.focusedField(
+                appName: app.localizedName,
+                bundleIdentifier: app.bundleIdentifier,
+                role: "AXTextArea",
+                subrole: nil
+            )
         }
         let element = editableArea(of: focused)
 
@@ -237,7 +243,12 @@ final class FocusWatcher {
             let client = InputClients.shared.client(forBundleID: app?.bundleIdentifier),
             let snapshot = FieldSnapshotReader.read(client)
         {
-            return snapshot.focusedField(appName: app?.localizedName, role: role, subrole: subrole)
+            return snapshot.focusedField(
+                appName: app?.localizedName,
+                bundleIdentifier: app?.bundleIdentifier,
+                role: role,
+                subrole: subrole
+            )
         }
 
         let selection = element.range(kAXSelectedTextRangeAttribute)
@@ -245,6 +256,7 @@ final class FocusWatcher {
 
         return FocusedField(
             appName: app?.localizedName,
+            bundleIdentifier: app?.bundleIdentifier,
             role: role,
             subrole: subrole,
             isEditable: settable.boolValue,
@@ -256,20 +268,27 @@ final class FocusWatcher {
 
     /// The editable area that holds `element`. In a web or Electron editor,
     /// such as a contenteditable field, the focus can be on an element inside
-    /// the area, and only the area gives the text and the caret of the field.
+    /// the area (including a child `AXGroup` whose `AXValue` reports settable
+    /// with an empty string), and only the area gives the text and the caret
+    /// of the field.
     private func editableArea(of element: AXUIElement) -> AXUIElement {
         var settable: DarwinBoolean = false
         AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable)
-        guard !settable.boolValue, let area = element.element("AXEditableAncestor") else { return element }
+        let needsAncestor = !settable.boolValue || element.string(kAXRoleAttribute) == kAXGroupRole
+        guard needsAncestor, let area = element.element("AXEditableAncestor") else { return element }
         return area
     }
 
-    /// The field's text, or a window of it around the caret when the field
-    /// holds a whole document.
+    /// The field's active paragraph via text markers when available, or a
+    /// window around the caret / full `AXValue` otherwise, with `U+FEFF` void
+    /// spacers removed without shifting the UTF-16 selection.
     private func readText(
         _ element: AXUIElement,
         selection: NSRange?
     ) -> (text: String?, selection: NSRange?) {
+        if let markerRead = readMarkerParagraph(element, selection: selection) {
+            return (markerRead.text, markerRead.selection)
+        }
         if let count = element.number(kAXNumberOfCharactersAttribute), count > windowThreshold,
             let selection
         {
@@ -279,10 +298,73 @@ final class FocusWatcher {
                 kAXStringForRangeParameterizedAttribute,
                 range: part.window
             ) {
-                return (window, part.selection)
+                let cleaned = FocusedField.cleanFallbackRead(text: window, selection: part.selection)
+                return (cleaned.text, cleaned.selection)
             }
         }
-        return (element.string(kAXValueAttribute), selection)
+        guard let value = element.string(kAXValueAttribute) else {
+            return (nil, selection)
+        }
+        let cleaned = FocusedField.cleanFallbackRead(text: value, selection: selection)
+        return (cleaned.text, cleaned.selection)
+    }
+
+    private func readMarkerParagraph(
+        _ element: AXUIElement,
+        selection: NSRange?
+    ) -> (text: String, selection: NSRange)? {
+        guard let selectedRange = element.textMarkerRange(kAXSelectedTextMarkerRangeAttribute) else {
+            return nil
+        }
+        let selStart = AXTextMarkerRangeCopyStartMarker(selectedRange)
+        let selEnd = AXTextMarkerRangeCopyEndMarker(selectedRange)
+        let isCollapsed = CFEqual(selStart, selEnd)
+
+        let startParagraph = element.textMarkerRange(
+            kAXParagraphTextMarkerRangeForTextMarkerParameterizedAttribute, marker: selStart)
+        let endParagraph =
+            isCollapsed
+            ? startParagraph
+            : element.textMarkerRange(
+                kAXParagraphTextMarkerRangeForTextMarkerParameterizedAttribute, marker: selEnd)
+
+        guard
+            let paraStart = startParagraph.map({ AXTextMarkerRangeCopyStartMarker($0) })
+                ?? element.textMarker(kAXStartTextMarkerAttribute),
+            let paraEnd = endParagraph.map({ AXTextMarkerRangeCopyEndMarker($0) })
+                ?? element.textMarker(kAXEndTextMarkerAttribute)
+        else { return nil }
+
+        let beforeRange = AXTextMarkerRangeCreate(kCFAllocatorDefault, paraStart, selStart)
+        let afterRange = AXTextMarkerRangeCreate(kCFAllocatorDefault, selEnd, paraEnd)
+        let beforeRaw = element.string(
+            kAXStringForTextMarkerRangeParameterizedAttribute, markerRange: beforeRange)
+        let afterRaw = element.string(
+            kAXStringForTextMarkerRangeParameterizedAttribute, markerRange: afterRange)
+        guard beforeRaw != nil || afterRaw != nil else { return nil }
+        guard
+            let before = beforeRaw ?? (CFEqual(paraStart, selStart) ? "" : nil),
+            let after = afterRaw ?? (CFEqual(selEnd, paraEnd) ? "" : nil)
+        else { return nil }
+
+        let selected: String
+        if isCollapsed {
+            selected = ""
+        } else if let slice = element.string(
+            kAXStringForTextMarkerRangeParameterizedAttribute,
+            markerRange: AXTextMarkerRangeCreate(kCFAllocatorDefault, selStart, selEnd)
+        ) {
+            selected = slice
+        } else if (selection?.length ?? 0) == 0 {
+            selected = ""
+        } else {
+            return nil
+        }
+
+        guard before.utf16.count + selected.utf16.count + after.utf16.count <= markerParagraphLimit else {
+            return nil
+        }
+        return FocusedField.cleanMarkerRead(before: before, selected: selected, after: after)
     }
 }
 
