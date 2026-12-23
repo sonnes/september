@@ -682,6 +682,163 @@ private func sessionTests() async {
         expectEqual(parts.sink.typed, [",", " "])
     }
 
+    await asyncTest("Wait 5 completes to Wait 5pm without doubling 5, and keeps suggestion spaces before digits") {
+        let defaults = freshDefaults()
+        let database = try KeyboardDatabase(path: ":memory:")
+        let (controller, sink) = try makeController()
+        controller.typingAids = TypingAids()
+        let session = KeyboardSession(
+            controller: controller,
+            predictions: PredictionEngine(
+                predictor: FakePredictor(),
+                completer: CandidateCompleter(language: { "en" }),
+                delay: .zero,
+                defaults: defaults),
+            speaker: Speaker(settings: VoiceSettingsStore(defaults: defaults), system: FakeEngine(), elevenLabs: FakeEngine()),
+            userPanel: Result { try UserPanelStore(database: database, defaults: defaults, privateTexts: MemoryPrivateTexts()) },
+            userPanelUsage: UsageStore(database: database),
+            shortcutUsage: UsageStore(database: database, table: .shortcuts),
+            reader: FakeFrontAppReader(),
+            write: FakeWrite(),
+            clipboard: ClipboardHistory(database: database, defaults: defaults),
+            pasteboard: MemoryPasteboard())
+
+        // 1. InputClientInserter path: "Wait 5" -> "Wait 5pm " (never "Wait 55pm "), and optimistic state syncs before AX refresh.
+        let client = MemoryInputClient("Wait 5")
+        session.inserter = InputClientInserter(client: { client })
+        controller.focusChanged(to: field("Wait 5", caret: 6))
+        await session.settle()
+        let pm = try expectValue(
+            session.predictions.words.first { $0.word == "5pm" } ?? session.predictions.words.first)
+        session.pickWord(pm)
+        expectEqual(client.text, "Wait \(pm.word) ")
+        // Immediately pressing "," before focusChanged deletes the suggestion space.
+        sink.reset()
+        controller.press(KeyboardLayout.rows.flatMap(\.keys).first { $0.id == "key-," }!)
+        let commaDeletes = sink.posted.filter { $0.virtualKey == VirtualKey.delete.rawValue && $0.isDown }
+        expectEqual(commaDeletes.count, 1, "optimistic suggestion space removed before AX refresh")
+
+        // 2. Keystroke fallback path: "Wait 5" -> types only the suffix ("pm "), never "5pm " after "5".
+        session.inserter = nil
+        session.focusMoved()
+        controller.focusChanged(to: field("Wait 5", caret: 6))
+        await session.settle()
+        let fallbackPM = try expectValue(
+            session.predictions.words.first { $0.word == "5pm" } ?? session.predictions.words.first)
+        sink.reset()
+        session.pickWord(fallbackPM)
+        expectEqual(sink.typed, [String(fallbackPM.word.dropFirst()) + " "])
+
+        // 3. Picking a word ("Wait") and then typing a digit ("1") keeps the suggestion space ("Wait 1").
+        session.focusMoved()
+        let waitClient = MemoryInputClient("Wai")
+        session.inserter = InputClientInserter(client: { waitClient })
+        controller.focusChanged(to: field("Wai", caret: 3))
+        await session.settle()
+        let waitWord = try expectValue(
+            session.predictions.words.first { $0.word.lowercased() == "wait" } ?? session.predictions.words.first)
+        session.pickWord(waitWord)
+        expectEqual(waitClient.text, "\(waitWord.word) ")
+        sink.reset()
+        controller.press(KeyboardLayout.rows.flatMap(\.keys).first { $0.id == "key-1" }!)
+        let digitDeletes = sink.posted.filter { $0.virtualKey == VirtualKey.delete.rawValue && $0.isDown }
+        expectEqual(digitDeletes.count, 0, "digit after picked word keeps suggestion space")
+    }
+
+    await asyncTest("VS Code, search fields, combo boxes, and autoCapital off suppress first-word candidate capitalization") {
+        let defaults = freshDefaults()
+        let database = try KeyboardDatabase(path: ":memory:")
+        let (controller, _) = try makeController()
+        controller.typingAids = TypingAids()
+        let session = KeyboardSession(
+            controller: controller,
+            predictions: PredictionEngine(
+                predictor: FakePredictor(),
+                completer: CandidateCompleter(language: { "en" }),
+                delay: .zero,
+                defaults: defaults),
+            speaker: Speaker(settings: VoiceSettingsStore(defaults: defaults), system: FakeEngine(), elevenLabs: FakeEngine()),
+            userPanel: Result { try UserPanelStore(database: database, defaults: defaults, privateTexts: MemoryPrivateTexts()) },
+            userPanelUsage: UsageStore(database: database),
+            shortcutUsage: UsageStore(database: database, table: .shortcuts),
+            reader: FakeFrontAppReader(),
+            write: FakeWrite(),
+            clipboard: ClipboardHistory(database: database, defaults: defaults),
+            pasteboard: MemoryPasteboard())
+
+        // Normal AXTextArea capitalizes first word.
+        controller.focusChanged(to: field("hel", caret: 3))
+        await session.settle()
+        expect(session.predictions.words.contains { $0.word == "Hello" }, "normal field capitalizes")
+
+        let suppressedFields = [
+            FocusedField(
+                appName: "Code", bundleIdentifier: "com.microsoft.VSCode", role: "AXTextArea",
+                isEditable: true, isSecure: false, text: "hel", selection: NSRange(location: 3, length: 0)),
+            FocusedField(
+                appName: "Safari", role: "AXSearchField",
+                isEditable: true, isSecure: false, text: "hel", selection: NSRange(location: 3, length: 0)),
+            FocusedField(
+                appName: "Safari", role: "AXComboBox",
+                isEditable: true, isSecure: false, text: "hel", selection: NSRange(location: 3, length: 0)),
+        ]
+        for target in suppressedFields {
+            session.focusMoved()
+            controller.focusChanged(to: target)
+            await session.settle()
+            expect(session.predictions.words.contains { $0.word == "hello" }, "\(target.role) \(target.bundleIdentifier ?? "")")
+            expect(!session.predictions.words.contains { $0.word == "Hello" }, "\(target.role) suppresses Hello")
+        }
+
+        session.focusMoved()
+        controller.focusChanged(to: field("hel", caret: 3))
+        controller.typingAids.autoCapital = false
+        await session.settle()
+        expect(session.predictions.words.contains { $0.word == "hello" }, "autoCapital false suppresses Hello")
+    }
+
+    await asyncTest("Shift, auto-Shift, Caps Lock, and all-caps partial words update the word row casing") {
+        let parts = try makeSession()
+        parts.controller.typingAids = TypingAids()
+        let shift = KeyboardLayout.rows.flatMap(\.keys).first { $0.id == "shift-left" }!
+        let caps = KeyboardLayout.rows.flatMap(\.keys).first { $0.id == "capslock" }!
+        let period = KeyboardLayout.rows.flatMap(\.keys).first { $0.id == "key-." }!
+
+        parts.controller.focusChanged(to: field("I would like a cu", caret: 17))
+        await parts.session.settle()
+        expectEqual(parts.session.predictions.words.map(\.word), ["cup"])
+
+        // Latched Shift capitalizes candidates.
+        parts.controller.press(shift)
+        await parts.session.settle()
+        expectEqual(parts.session.predictions.words.map(\.word), ["Cup"])
+
+        // Caps Lock uppercases candidates, and turning Caps Lock off restores lowercase.
+        parts.controller.press(caps)
+        await parts.session.settle()
+        expectEqual(parts.session.predictions.words.map(\.word), ["CUP"])
+        parts.controller.press(caps)
+        // Clear the manual Shift latch that remained under Caps Lock: tap Shift twice (lock then unlock).
+        parts.controller.press(shift)
+        parts.controller.press(shift)
+        await parts.session.settle()
+        expectEqual(parts.session.predictions.words.map(\.word), ["cup"])
+
+        // >=2-letter all-caps partial word uppercases candidates even without Caps Lock.
+        parts.controller.focusChanged(to: field("I would like a CU", caret: 17))
+        await parts.session.settle()
+        expectEqual(parts.session.predictions.words.map(\.word), ["CUP"])
+
+        // Auto-Shift after typing "." capitalizes candidates.
+        parts.session.focusMoved()
+        parts.controller.focusChanged(to: field("Hi", caret: 2))
+        parts.controller.press(period)
+        expect(parts.controller.modifiers.isAutoShifted)
+        parts.controller.focusChanged(to: field("Hi. cu", caret: 6))
+        await parts.session.settle()
+        expectEqual(parts.session.predictions.words.map(\.word), ["Cup"])
+    }
+
     await asyncTest("Return on the keys records the picked word") {
         let parts = try makeSession()
         parts.controller.focusChanged(to: field("I would like a cu", caret: 17))
@@ -1129,14 +1286,23 @@ private func sessionTests() async {
             sink: RecordingSink(), database: try KeyboardDatabase(path: ":memory:"), pasteboard: MemoryPasteboard(),
             reader: FakeFrontAppReader(),
             speaker: Speaker(settings: VoiceSettingsStore(defaults: defaults), system: FakeEngine(), elevenLabs: FakeEngine()),
-            write: FakeWrite(), predictions: PredictionEngine(predictor: FakePredictor(), defaults: defaults),
+            write: FakeWrite(),
+            predictions: PredictionEngine(
+                predictor: FakePredictor(), completer: CandidateCompleter(language: { "en" }), delay: .zero,
+                defaults: defaults),
             defaults: defaults, privateTexts: MemoryPrivateTexts())
         let controller = assembly.session.controller
         expectEqual(controller.typingAids, TypingAids())
+        assembly.session.focusChanged(to: field("hel", caret: 3))
+        await assembly.session.settle()
+        expect(assembly.session.predictions.words.contains { $0.word == "Hello" })
+
         assembly.settings.autoCapital = false
         assembly.settings.autoSpace = false
         assembly.settings.smartQuotes = false
         expectEqual(controller.typingAids, .off)
+        await assembly.session.settle()
+        expect(assembly.session.predictions.words.contains { $0.word == "hello" })
     }
 
     await asyncTest("Mine ranks its buttons again only when an app comes to the front") {

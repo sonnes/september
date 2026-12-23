@@ -103,7 +103,7 @@ public final class KeyboardController: ObservableObject {
 
     /// The typing aids of the Apple Accessibility Keyboard. They act in Type
     /// mode, and never in a password field or private text.
-    public var typingAids = TypingAids() {
+    @Published public var typingAids = TypingAids() {
         didSet {
             if !typingAids.autoCapital {
                 modifiers.clearAutoShift()
@@ -186,9 +186,15 @@ public final class KeyboardController: ObservableObject {
     }
 
     /// The session typed a picked word and its space. Punctuation next
-    /// replaces that space, and automatic Shift clears.
-    public func wordInserted() {
-        modifiers.clearAutoShift()
+    /// replaces that space, and latched modifiers expire.
+    public func wordInserted(replacing replaced: String? = nil, with replacement: String? = nil) {
+        modifiers.consume()
+        if let replaced, let replacement {
+            recordOptimisticEdit(deleting: replaced.count, inserting: replacement)
+            if !isMirroring, !isFieldPrivate {
+                echo = String(echo.dropLast(replaced.count)) + replacement
+            }
+        }
         guard typingAids.autoSpace else {
             autoSpacePending = nil
             autoSpaceAnchor = nil

@@ -55,8 +55,9 @@ public struct PredictionContext: Equatable, Sendable {
         InputMirror.split(text, caret: caret, selectionLength: 0).after
     }
 
-    /// The letters of the word that ends at the caret. It is empty when the
-    /// caret follows a space or a mark, or when the caret is inside a word.
+    /// The characters of the word token that ends at the caret. It is empty
+    /// when the caret follows a space or a mark, or when the caret is inside a
+    /// word.
     public var partialWord: String {
         if let next = following.first, Self.isWordCharacter(next) { return "" }
         let word = typed.reversed().prefix(while: Self.isWordCharacter)
@@ -101,7 +102,7 @@ public struct PredictionContext: Equatable, Sendable {
     }
 
     private static func isWordCharacter(_ character: Character) -> Bool {
-        character.isLetter || isApostrophe(character)
+        character.isLetter || character.isNumber || isApostrophe(character)
     }
 
     private static func isApostrophe(_ character: Character) -> Bool {

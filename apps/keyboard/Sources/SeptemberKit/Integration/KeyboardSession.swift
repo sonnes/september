@@ -172,10 +172,16 @@ public final class KeyboardSession: ObservableObject {
         predictions.wordPicked(completion)
         // While Write is in front, the word goes into the paper of Write.
         let target = isWriteInFront ? write as? TextInserting : inserter
+        let previousInput = controller.input
         if controller.mode == .type,
             target?.replace(completion.replacedText, beforeCaretWith: completion.replacementText) == true
         {
-            controller.wordInserted()
+            if controller.input == previousInput {
+                controller.wordInserted(
+                    replacing: completion.replacedText, with: completion.replacementText)
+            } else {
+                controller.wordInserted()
+            }
             return
         }
         switch controller.mode {
@@ -559,7 +565,9 @@ public final class KeyboardSession: ObservableObject {
         predictions.update(
             input: input, mode: mode == .talk ? .talk : .type,
             said: mode == .talk ? talk.said.recentTexts : [], isPrivate: isPrivate,
-            screen: mayReadScreen ? screen : nil)
+            screen: mayReadScreen ? screen : nil,
+            autoCapital: controller.allowsAutoCapital,
+            casing: CandidateCasing(modifiers: controller.modifiers))
 
         let isSpeaking = speaker.isSpeaking
         if wasSpeaking, !isSpeaking {

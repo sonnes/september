@@ -59,7 +59,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let predictions = PredictionEngine(
             completer: CandidateCompleter(
                 language: { SystemKeyboardLayout.currentLanguage() },
-                autoCapital: { [weak self] in self?.assembly?.session.controller.typingAids.autoCapital ?? true }),
+                autoCapital: { [weak self] in self?.assembly?.session.controller.allowsAutoCapital ?? true },
+                casing: { [weak self] in
+                    self?.assembly.map { CandidateCasing(modifiers: $0.session.controller.modifiers) } ?? .none
+                }),
             history: history)
         write = WriteController(host: self, voice: PresentVoiceover(settings: speech.settings, account: speech.account))
         do {

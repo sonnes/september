@@ -146,13 +146,17 @@ private func wordTests() {
         ).partialWord
     }
 
-    test("the word at the caret is the letters just before it") {
+    test("the word at the caret includes letters, digits, and internal or trailing apostrophes") {
         expectEqual(partial("I would like a cu"), "cu")
         expectEqual(partial("I would like a "), "")
         expectEqual(partial(""), "")
         expectEqual(partial("Hello, wor"), "wor")
         expectEqual(partial("I don"), "don")
         expectEqual(partial("I don'"), "don'")
+        expectEqual(partial("Wait 5", caret: 6), "5")
+        expectEqual(partial("Wait ", caret: 5), "")
+        expectEqual(partial("Wait 5pm", caret: 8), "5pm")
+        expectEqual(partial("Wait 5pm", caret: 6), "")
     }
 
     test("an answer becomes the full sentence, repeated or continued") {
@@ -184,8 +188,11 @@ private func wordTests() {
         expect(between("Hello,"))
         expect(between("Are you ok?\n"))
         expect(!between("Hel"), "a partial word gets completions")
+        expect(!between("Wait 5", caret: 6), "a digit token is a partial word")
+        expect(between("Wait ", caret: 5), "after a space is between words")
         expect(!between("Hello", caret: 2), "the caret is inside a word")
         expect(!between("Hello world", caret: 6), "a word follows the caret")
+        expect(!between("Hello 5pm", caret: 6), "a digit token follows the caret")
     }
 
     test("a next word types the word and a space, and a space first after a mark") {
@@ -255,12 +262,86 @@ private func wordTests() {
         expectEqual(WordCompletion(word: "cup", partial: "cu")?.deleteCount, 0)
     }
 
-    test("the request sends the paragraph of the caret, with the caret inside it") {
+    test("the request sends the paragraph of the caret, with the caret inside it, and maps candidate ranges back") {
         let context = PredictionContext(
             text: "Dear Sam,\nI love piz now\nBye", caret: 20, mode: .type, said: [])
         let request = CandidateRequest(context: context)
         expectEqual(request.text, "I love piz now")
         expectEqual(request.caret, NSRange(location: 10, length: 0))
+        expectEqual(request.paragraphOffset, 10)
+        expect(!request.prependedZeroWidthSpace)
+        expectEqual(request.contextRange(for: NSRange(location: 7, length: 3)), NSRange(location: 17, length: 3))
+
+        let suppressed = CandidateRequest(context: context, autoCapital: false)
+        expectEqual(suppressed.text, "\u{200B}I love piz now")
+        expectEqual(suppressed.caret, NSRange(location: 11, length: 0))
+        expectEqual(suppressed.paragraphOffset, 10)
+        expect(suppressed.prependedZeroWidthSpace)
+        expectEqual(suppressed.contextRange(for: NSRange(location: 8, length: 3)), NSRange(location: 17, length: 3))
+        expectEqual(suppressed.contextRange(for: NSRange(location: 1, length: 1)), NSRange(location: 10, length: 1))
+        expectEqual(suppressed.contextRange(for: NSRange(location: 0, length: 1)), NSRange(location: 10, length: 1))
+    }
+
+    test("ranged candidates replace the exact digit or word range instead of doubling the digit") {
+        let wait5 = PredictionContext(text: "Wait 5", caret: 6, mode: .type, said: [])
+        let completions = CandidateCompleter.completions(
+            from: [
+                WordCandidate("5 ", range: NSRange(location: 5, length: 1)),
+                WordCandidate("5pm ", range: NSRange(location: 5, length: 1)),
+                WordCandidate("5th ", range: NSRange(location: 5, length: 1)),
+                WordCandidate("five ", range: NSRange(location: 5, length: 1), isCorrection: true),
+            ],
+            for: wait5)
+        expectEqual(completions.map(\.word), ["5pm", "5th", "five"])
+        let pm = completions[0]
+        expectEqual(pm.kind, .completion)
+        expectEqual(pm.replacedText, "5")
+        expectEqual(pm.replacementText, "5pm ")
+        expectEqual(pm.deleteCount, 0)
+        expectEqual(pm.textToType, "pm ")
+
+        let five = completions[2]
+        expectEqual(five.kind, .correction)
+        expectEqual(five.replacedText, "5")
+        expectEqual(five.replacementText, "five ")
+        expectEqual(five.deleteCount, 1)
+        expectEqual(five.textToType, "five ")
+
+        let caseFix = CandidateCompleter.completions(
+            from: [WordCandidate("Monday ", range: NSRange(location: 3, length: 6), isCorrection: true)],
+            for: PredictionContext(text: "on monday", caret: 9, mode: .type, said: []))
+        expectEqual(caseFix.first?.kind, .correction)
+        expectEqual(caseFix.first?.word, "Monday")
+        expectEqual(caseFix.first?.deleteCount, 6)
+    }
+
+    test("candidate casing capitalizes under Shift or auto-Shift and uppercases under Caps Lock or all-caps words") {
+        let partialContext = PredictionContext(text: "I would like a cu", caret: 17, mode: .type, said: [])
+        let candidates = [WordCandidate("cu "), WordCandidate("cup "), WordCandidate("cut ")]
+
+        let shifted = CandidateCompleter.completions(from: candidates, for: partialContext, casing: .capitalized)
+        expectEqual(shifted.map(\.word), ["Cup", "Cut"])
+        expectEqual(shifted.first?.replacedText, "cu")
+        expectEqual(shifted.first?.replacementText, "Cup ")
+        expectEqual(shifted.first?.deleteCount, 2)
+        expectEqual(shifted.first?.textToType, "Cup ")
+
+        let caps = CandidateCompleter.completions(from: candidates, for: partialContext, casing: .uppercased)
+        expectEqual(caps.map(\.word), ["CUP", "CUT"])
+        expectEqual(caps.first?.deleteCount, 2)
+        expectEqual(caps.first?.textToType, "CUP ")
+
+        let allCapsContext = PredictionContext(text: "I would like a CU", caret: 17, mode: .type, said: [])
+        let allCaps = CandidateCompleter.completions(from: candidates, for: allCapsContext, casing: .none)
+        expectEqual(allCaps.map(\.word), ["CUP", "CUT"])
+        expectEqual(allCaps.first?.deleteCount, 0)
+        expectEqual(allCaps.first?.textToType, "P ")
+
+        let nextContext = PredictionContext(text: "Hi. ", caret: 4, mode: .type, said: [])
+        let nextShifted = CandidateCompleter.completions(
+            from: [WordCandidate("there ")], for: nextContext, casing: .capitalized)
+        expectEqual(nextShifted.map(\.word), ["There"])
+        expectEqual(nextShifted.first?.textToType, "There ")
     }
 
     test("the word row gives each word its own width and leaves the rest empty") {
@@ -463,6 +544,31 @@ private func engineTests() async {
         expectEqual(completer.responses, ["accepted cup"])
         engine.submit()
         expectEqual(completer.responses, ["accepted cup"], "a submit records a pick one time")
+    }
+
+    await asyncTest("Return records a picked word with digits as accepted when still present") {
+        final class DigitCompleter: WordCompleting {
+            var responses: [String] = []
+            func completions(for context: PredictionContext) async -> [WordCompletion] {
+                CandidateCompleter.completions(
+                    from: [WordCandidate("5pm ", range: NSRange(location: 5, length: 1))],
+                    for: context)
+            }
+            func record(_ response: WordResponse, to completion: WordCompletion) {
+                responses.append("\(response) \(completion.word)")
+            }
+        }
+        let completer = DigitCompleter()
+        let engine = PredictionEngine(
+            predictor: FakePredictor(answer: tea), completer: completer, delay: .zero, defaults: freshDefaults())
+        engine.update(
+            input: .mirrored(text: "Wait 5", caret: 6, selectionLength: 0), mode: .type, said: [])
+        await engine.settleWords()
+        expectEqual(engine.words.map(\.word), ["5pm"])
+        engine.wordPicked(engine.words[0])
+        engine.update(input: .local(text: "Wait 5pm "), mode: .type, said: [])
+        engine.submit()
+        expectEqual(completer.responses, ["accepted 5pm"])
     }
 
     await asyncTest("a picked word that the user changed is recorded as edited") {
@@ -1058,6 +1164,25 @@ private func candidateTests() async {
     await asyncTest("the system candidates give the next word after a space") {
         let found = await words("I would like a cup of ")
         expect(!found.isEmpty, "no next words")
+    }
+
+    await asyncTest("the system candidates complete a digit token without doubling the digit, and suppress first-word capitals when autoCapital is false") {
+        let wait5 = await completer.completions(
+            for: PredictionContext(text: "Wait 5", caret: 6, mode: .type, said: []))
+        expect(!wait5.isEmpty, "expected completions for Wait 5")
+        if let pm = wait5.first(where: { $0.word == "5pm" }) ?? wait5.first {
+            expectEqual(pm.replacedText, "5")
+            expect(pm.kind != .next, "digit completion must not be a next word")
+        }
+
+        let capitalCompleter = CandidateCompleter(language: { "en" }, autoCapital: { true })
+        let lowerCompleter = CandidateCompleter(language: { "en" }, autoCapital: { false })
+        let start = PredictionContext(text: "hel", caret: 3, mode: .type, said: [])
+        let capWords = await capitalCompleter.completions(for: start)
+        let lowWords = await lowerCompleter.completions(for: start)
+        expect(capWords.contains { $0.word == "Hello" }, "autoCapital on: \(capWords.map(\.word))")
+        expect(lowWords.contains { $0.word == "hello" }, "autoCapital off: \(lowWords.map(\.word))")
+        expect(!lowWords.contains { $0.word == "Hello" }, "autoCapital off suppressed Hello: \(lowWords.map(\.word))")
     }
 
     await asyncTest("the system candidates give nothing with the caret inside a word") {

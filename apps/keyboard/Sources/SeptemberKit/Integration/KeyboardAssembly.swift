@@ -39,6 +39,13 @@ public struct KeyboardAssembly {
         let controller = KeyboardController(
             sink: sink, panels: try PanelStore.bundled(), accents: try AccentTable.bundled("en"),
             privateTexts: privateTexts, talk: TalkSession(said: SaidList(database: database)))
+        settings = KeyboardSettings(defaults: defaults)
+        controller.style = settings.style
+        controller.keySize = settings.keySize
+        controller.talk.returnSpeaks = settings.returnSpeaksInTalk
+        controller.typingAids.autoCapital = settings.autoCapital
+        controller.typingAids.autoSpace = settings.autoSpace
+        controller.typingAids.smartQuotes = settings.smartQuotes
         phrases = try Phrases.bundled()
         session = KeyboardSession(
             controller: controller, predictions: predictions, speaker: speaker,
@@ -48,14 +55,13 @@ public struct KeyboardAssembly {
             reader: reader, write: write, inputBar: InputBarVisibility(scheduler: scheduler),
             clipboard: ClipboardHistory(database: database, defaults: defaults, now: clipboardClock),
             pasteboard: pasteboard, scheduler: scheduler)
-        settings = KeyboardSettings(defaults: defaults)
         subscriptions = [
-            settings.$style.sink { [weak controller] in controller?.style = $0 },
-            settings.$keySize.sink { [weak controller] in controller?.keySize = $0 },
-            settings.$returnSpeaksInTalk.sink { [weak controller] in controller?.talk.returnSpeaks = $0 },
-            settings.$autoCapital.sink { [weak controller] in controller?.typingAids.autoCapital = $0 },
-            settings.$autoSpace.sink { [weak controller] in controller?.typingAids.autoSpace = $0 },
-            settings.$smartQuotes.sink { [weak controller] in controller?.typingAids.smartQuotes = $0 },
+            settings.$style.dropFirst().sink { [weak controller] in controller?.style = $0 },
+            settings.$keySize.dropFirst().sink { [weak controller] in controller?.keySize = $0 },
+            settings.$returnSpeaksInTalk.dropFirst().sink { [weak controller] in controller?.talk.returnSpeaks = $0 },
+            settings.$autoCapital.dropFirst().sink { [weak controller] in controller?.typingAids.autoCapital = $0 },
+            settings.$autoSpace.dropFirst().sink { [weak controller] in controller?.typingAids.autoSpace = $0 },
+            settings.$smartQuotes.dropFirst().sink { [weak controller] in controller?.typingAids.smartQuotes = $0 },
         ]
     }
 }

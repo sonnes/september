@@ -81,6 +81,8 @@ public final class PredictionEngine: ObservableObject {
     private var input: InputMirror = .local(text: "")
     private var mode: PredictionMode = .type
     private var isPrivate = false
+    private var autoCapital = true
+    private var casing: CandidateCasing = .none
     /// The input and the mode when the focus came to the field. It is `nil`
     /// until the first input after a focus move.
     private var baseline: (input: InputMirror, mode: PredictionMode)?
@@ -137,14 +139,22 @@ public final class PredictionEngine: ObservableObject {
     /// true while private text is in the focused field.
     public func update(
         input: InputMirror, mode: PredictionMode, said: [String], isPrivate: Bool = false,
-        screen: ScreenContext? = nil
+        screen: ScreenContext? = nil,
+        autoCapital: Bool = true, casing: CandidateCasing = .none
     ) {
         let context = isPrivate ? nil : PredictionContext(input: input, mode: mode, said: said, screen: screen)
-        let changed =
+        let inputChanged =
             input != self.input || mode != self.mode || context != self.context || isPrivate != self.isPrivate
-        if changed || baseline == nil { noteTyping(input, mode: mode) }
+        let wordOptionsChanged = autoCapital != self.autoCapital || casing != self.casing
+        if inputChanged || baseline == nil { noteTyping(input, mode: mode) }
         if input.text.isEmpty { counted = [] }
-        guard changed else { return }
+        guard inputChanged || wordOptionsChanged else { return }
+        self.autoCapital = autoCapital
+        self.casing = casing
+        guard inputChanged else {
+            refreshWords()
+            return
+        }
         self.input = input
         self.mode = mode
         self.context = context
@@ -265,11 +275,29 @@ public final class PredictionEngine: ObservableObject {
         // the word at the caret, so a press never types the wrong letters.
         // Between words, no old word fits.
         let partial = context.partialWord
-        words = partial.isEmpty ? [] : words.compactMap { WordCompletion(word: $0.word, partial: partial) }
+        let effectiveCasing: CandidateCasing =
+            CandidateCompleter.isAllCapsWord(partial) ? .uppercased : casing
+        words =
+            partial.isEmpty
+            ? []
+            : words.compactMap { existing in
+                let targetWord =
+                    effectiveCasing == .none
+                    ? existing.word.localizedLowercase
+                    : CandidateCompleter.applyCasing(effectiveCasing, to: existing.word)
+                return WordCompletion(
+                    word: targetWord,
+                    partial: partial,
+                    keepsWordCase: effectiveCasing != .none
+                )
+            }
         let generation = wordGeneration
         let completer = completer
+        let autoCapital = autoCapital
+        let casing = casing
         wordRequest = Task { [weak self] in
-            let found = await completer.completions(for: context)
+            let found = await completer.completions(
+                for: context, autoCapital: autoCapital, casing: casing)
             guard let self, self.wordGeneration == generation else { return }
             self.words = found
         }
@@ -277,7 +305,7 @@ public final class PredictionEngine: ObservableObject {
 
     private static func words(of text: String) -> [String] {
         text.lowercased()
-            .split { !($0.isLetter || $0 == "'" || $0 == "\u{2019}") }
+            .split { !($0.isLetter || $0.isNumber || $0 == "'" || $0 == "\u{2019}") }
             .map(String.init)
     }
 
