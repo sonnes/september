@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.11.0
+
+### Predictions
+
+- A personal language model learns from the sentences you send, and predicts the next word, a phrase, and a prompt. Turning the history off wipes the model.
+- Word suggestions follow the Apple Accessibility Keyboard. Digits count as parts of words, so a pick such as `5pm` replaces the `5`, and the casing updates live with Shift and Caps Lock.
+
+### Typing
+
+- Automatic Shift latches only after you type a space after the end of a sentence, or after an automatic punctuation space. It no longer latches when you enter a field.
+- Automatic spaces stay before a digit after a word or after punctuation, and are left out in numbers, times, emails, and web addresses.
+- Modifier keys match the faces of the Accessibility Keyboard, and Shift updates the digit keys.
+- With the shortcut bar open, Shift, Control, Option, and Command filter the shortcuts.
+
+### Fixes
+
+- The text near the caret is read correctly in Chromium, Electron, and WebKit editors with inline chips.
+
 ## 0.10.1
 
 ### Write
