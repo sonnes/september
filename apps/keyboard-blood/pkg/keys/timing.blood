@@ -1,0 +1,68 @@
+namespace keys;
+
+/// The key settings of macOS that change what a held key does: key repeat,
+/// press and hold, and Slow Keys.
+@derive(Copy, Eq, Show)
+pub struct KeyTiming {
+    /// The time that a key is held before it repeats or shows its accents.
+    pub hold_delay: std.time.Duration
+    /// The time between two repeats, or `None` when key repeat is off.
+    pub repeat_interval: Option<std.time.Duration>
+    /// True when a held letter shows its accents instead of repeating.
+    pub press_and_hold: bool
+    /// The time that a key is held before it acts, or `None` when Slow Keys
+    /// is off.
+    pub slow_keys_delay: Option<std.time.Duration>
+}
+
+/// The defaults of macOS: `InitialKeyRepeat` 25 and `KeyRepeat` 6, in
+/// sixtieths of a second.
+pub const KeyTiming.STANDARD: KeyTiming = KeyTiming {
+    hold_delay: std.time.Duration { ns: 416_666_667 },
+    repeat_interval: .Some(std.time.Duration { ns: 100_000_000 }),
+    press_and_hold: true,
+    slow_keys_delay: .None,
+}
+
+/// The values that macOS stores.
+@derive(Copy)
+pub struct MacKeySettings {
+    /// `NSEvent.keyRepeatDelay`, in seconds.
+    pub repeat_delay: f64
+    /// `NSEvent.keyRepeatInterval`, in seconds.
+    pub repeat_interval: f64
+    /// `ApplePressAndHoldEnabled` of the global domain. A missing value means
+    /// on.
+    pub press_and_hold: Option<bool> = .None
+    /// `slowKey` of `com.apple.universalaccess`.
+    pub slow_keys: bool = false
+    /// `slowKeyDelay` of `com.apple.universalaccess`, in milliseconds.
+    pub slow_key_delay: Option<i64> = .None
+}
+
+/// System Settings turns key repeat off with a delay or an interval of hours.
+/// A value above this limit means that key repeat is off.
+const REPEAT_OFF_LIMIT: f64 = 60.0
+
+pub fn KeyTiming.from_settings(s: MacKeySettings) -> KeyTiming {
+    let is_off: bool = s.repeat_delay > REPEAT_OFF_LIMIT || s.repeat_interval > REPEAT_OFF_LIMIT
+    KeyTiming {
+        hold_delay: if s.repeat_delay > REPEAT_OFF_LIMIT {
+            KeyTiming.STANDARD.hold_delay
+        } else {
+            from_seconds(s.repeat_delay)
+        },
+        repeat_interval: if is_off { .None } else { .Some(from_seconds(s.repeat_interval)) },
+        press_and_hold: s.press_and_hold ?? true,
+        slow_keys_delay: if s.slow_keys { .Some(std.time.millis(s.slow_key_delay ?? 0)) } else { .None },
+    }
+}
+
+fn from_seconds(seconds: f64) -> std.time.Duration {
+    std.time.Duration { ns: std.f64.round(seconds * 1_000_000_000.0).to_i64() }
+}
+
+/// The time `delay` after `now`.
+fn after(now: std.time.Instant, delay: std.time.Duration) -> std.time.Instant {
+    std.time.Instant { ns: now.ns + delay.ns.to_u64() }
+}

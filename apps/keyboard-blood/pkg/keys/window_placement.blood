@@ -1,0 +1,204 @@
+namespace keys;
+
+/// Where a window button of the Text keypad puts the focused window.
+@derive(Copy, Eq, Hash, Show)
+pub enum WindowPlace {
+    LeftHalf,
+    RightHalf,
+    Center,
+}
+
+pub fn WindowPlace.name(p: WindowPlace) -> str {
+    match p {
+        .LeftHalf => "left-half",
+        .RightHalf => "right-half",
+        .Center => "center",
+    }
+}
+
+pub fn WindowPlace.from_name(name: str) -> Option<WindowPlace> {
+    match name {
+        "left-half" => .Some(.LeftHalf),
+        "right-half" => .Some(.RightHalf),
+        "center" => .Some(.Center),
+        _ => .None,
+    }
+}
+
+/// A screen: its whole frame and its visible frame, with no menu bar and no
+/// Dock.
+@derive(Copy, Eq, Show)
+pub struct ScreenArea {
+    pub frame: Rect
+    pub visible_frame: Rect
+}
+
+// The frames of the window buttons, as Rectangle places windows. A half press
+// puts the window on that side at 1/2 of the work area. A repeated press on a
+// window that kept the frame of the last press cycles the width 1/2, 2/3, 1/3.
+// Center keeps the size and centres the window.
+
+/// The widths of a half press, as fractions of the work area, in order.
+const HALF_WIDTHS: [f64; 3] = [1.0 / 2.0, 2.0 / 3.0, 1.0 / 3.0]
+
+/// The distance in points by which a frame can differ from the frame of the
+/// last press and still count as the same.
+const FRAME_TOLERANCE: f64 = 2.0
+
+/// One press: its place, its step of the cycle, and the frame of the window.
+@derive(Copy, Eq, Show)
+priv struct PlaceStep {
+    place: WindowPlace
+    step: u64
+    frame: Rect
+}
+
+/// The frame of `place` for a window at `window` in `work_area`.
+priv fn target_step(place: WindowPlace, window: Rect, work_area: Rect, last: Option<PlaceStep>) -> PlaceStep {
+    if place is .Center {
+        let size: Size = Size {
+            width: std.f64.min(window.width, work_area.width),
+            height: std.f64.min(window.height, work_area.height),
+        }
+        return PlaceStep { place, step: 0, frame: centred(size, work_area) }
+    }
+    let step: u64 = 0
+    if last is .Some(l) && l.place == place && window.is_near(l.frame) { step = (l.step + 1) % HALF_WIDTHS.len() }
+    let width: f64 = std.f64.round(work_area.width * HALF_WIDTHS[step])
+    let x: f64 = if place is .LeftHalf { work_area.x } else { work_area.max_x() - width }
+    PlaceStep { place, step, frame: Rect { x, y: work_area.y, width, height: work_area.height } }
+}
+
+/// The frame of a window that keeps `size`, such as a fixed-size window: at
+/// the edge of the side of `place` and at the top of `work_area`, or in the
+/// centre for Center. A window larger than the work area keeps its top left
+/// corner in it.
+pub fn aligned_frame(size: Size, place: WindowPlace, work_area: Rect) -> Rect {
+    if place is .Center { return centred(size, work_area) }
+    let x: f64 = if place is .LeftHalf {
+        work_area.x
+    } else {
+        std.f64.max(work_area.x, work_area.max_x() - size.width)
+    }
+    Rect.at(Point { x, y: work_area.max_y() - size.height }, size)
+}
+
+/// True when the two frames differ by no more than `FRAME_TOLERANCE`.
+fn Rect.is_near(a: Rect, b: Rect) -> bool {
+    std.f64.abs(a.x - b.x) <= FRAME_TOLERANCE && std.f64.abs(a.y - b.y) <= FRAME_TOLERANCE
+        && a.size().is_near(b.size())
+}
+
+fn Size.is_near(a: Size, b: Size) -> bool {
+    std.f64.abs(a.width - b.width) <= FRAME_TOLERANCE && std.f64.abs(a.height - b.height) <= FRAME_TOLERANCE
+}
+
+/// The part of the keyboard window that a placed window must not cover: from
+/// the bottom of `window` up to the top of the input bar. The sentence
+/// predictions above the bar do not count. `input_bar` is the frame of the bar
+/// in the window, with the origin at the top left. An empty bar frame, before
+/// the bar is laid out, gives the whole window.
+pub fn keyboard_frame(window: Rect, input_bar: Rect) -> Rect {
+    if input_bar.width <= 0.0 || input_bar.height <= 0.0 { return window }
+    Rect { height: window.height - std.f64.clamp(input_bar.y, 0.0, window.height), ..window }
+}
+
+/// The area where a window goes: the visible frame of the screen that holds
+/// most of `window`, less the part under the keyboard. `keyboard` holds the
+/// frames of the shown keyboard windows: the keyboard window up to its input
+/// bar (see `keyboard_frame`) and the shortcut panels. Those on the same
+/// screen raise the bottom of the area to their highest top edge. `None` when
+/// the window is on no screen.
+pub fn work_area(window: Rect, screens: [ScreenArea], keyboard: [Rect]) -> Option<Rect> {
+    let .Some(held) = screen_holding(window, screens) else { return .None }
+    let area: Rect = screens[held].visible_frame
+    let top: Option<f64> = .None
+    for frame in keyboard {
+        if screen_holding(frame, screens) == Option.Some(held) {
+            top = .Some(std.f64.max(top ?? frame.max_y(), frame.max_y()))
+        }
+    }
+    if top is .Some(y) && y > area.y && y < area.max_y() {
+        return .Some(Rect { y, height: area.max_y() - y, ..area })
+    }
+    .Some(area)
+}
+
+/// The index of the screen with the largest part of `rect`.
+fn screen_holding(rect: Rect, screens: [ScreenArea]) -> Option<u64> {
+    let best: Option<u64> = .None
+    let largest: f64 = 0.0
+    for i in 0..screens.len() {
+        let part: f64 = screens[i].frame.shared_area(rect)
+        if part > largest {
+            largest = part
+            best = .Some(i)
+        }
+    }
+    best
+}
+
+/// A frame turned between the coordinates of AppKit (origin at the bottom left
+/// of the main screen) and of Accessibility (origin at the top left of the
+/// main screen). The turn is its own inverse.
+pub fn Rect.flipped(r: Rect, main_screen_height: f64) -> Rect { Rect { y: main_screen_height - r.max_y(), ..r } }
+
+fn centred(size: Size, area: Rect) -> Rect {
+    Rect.at(
+        Point {
+            x: std.f64.round(area.x + area.width / 2.0 - size.width / 2.0),
+            y: std.f64.round(area.y + area.height / 2.0 - size.height / 2.0),
+        },
+        size,
+    )
+}
+
+/// Places the focused window for the window buttons, and keeps the last press
+/// for the cycle of the halves. The app moves the window:
+///
+/// 1. `begin` gives the frame of the press. `None` means a beep.
+/// 2. The app sets the frame and reads the frame that the window took.
+/// 3. `correction` gives a second frame for a window that keeps its own size.
+/// 4. `finish` keeps the frame that the window took.
+@derive(Copy)
+pub struct WindowPlacer {
+    priv last: Option<PlaceStep> = .None
+}
+
+/// A press of a window button that the app carries out.
+@derive(Eq, Show)
+pub struct Placement {
+    priv step: PlaceStep
+    priv work_area: Rect
+}
+
+pub fn Placement.frame(p: Placement) -> Rect { p.step.frame }
+
+pub fn WindowPlacer.new() -> WindowPlacer { WindowPlacer {} }
+
+/// The placement of `window`, the focused window of the app in front. `None`
+/// when no window has the focus or the window is on no screen.
+pub fn WindowPlacer.begin(
+    p: WindowPlacer,
+    place: WindowPlace,
+    window: Option<Rect>,
+    screens: [ScreenArea],
+    keyboard: [Rect],
+) -> Option<Placement> {
+    let .Some(frame) = window else { return .None }
+    let .Some(area) = work_area(frame, screens, keyboard) else { return .None }
+    .Some(Placement { step: target_step(place, frame, area, p.last), work_area: area })
+}
+
+/// The frame at the edge of its side, for a window that keeps its own size.
+/// `None` when the window took the frame of the press.
+pub fn Placement.correction(p: Placement, took: Rect) -> Option<Rect> {
+    if took.size().is_near(p.step.frame.size()) { return .None }
+    let aligned: Rect = aligned_frame(took.size(), p.step.place, p.work_area)
+    if took.is_near(aligned) { .None } else { .Some(aligned) }
+}
+
+/// The window took `frame`, so the next press on the same side can cycle.
+pub fn WindowPlacer.finish(mut p: WindowPlacer, placement: Placement, frame: Rect) {
+    p.last = .Some(PlaceStep { frame, ..placement.step })
+}

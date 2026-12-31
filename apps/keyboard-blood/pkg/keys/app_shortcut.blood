@@ -1,0 +1,131 @@
+namespace keys;
+
+/// The keys of a menu item, as accessibility reports them: the attributes
+/// `AXMenuItemCmdChar`, `AXMenuItemCmdVirtualKey`, and `AXMenuItemCmdModifiers`.
+@derive(Eq, Show)
+pub struct MenuKeys {
+    /// The character of the chord, such as "L". `None` for a key with no
+    /// character.
+    pub character: Option<str> = .None
+    /// The `kVK_*` code, for a key with no character.
+    pub virtual_key: Option<u16> = .None
+    /// The modifier mask of the menu item. Command is on unless the mask says
+    /// otherwise.
+    pub modifiers: u64 = 0
+}
+
+// The bits of `AXMenuItemCmdModifiers`, from `kAXMenuItemModifier*`.
+const MENU_SHIFT: u64 = 1
+const MENU_OPTION: u64 = 2
+const MENU_CONTROL: u64 = 4
+const MENU_NO_COMMAND: u64 = 8
+
+/// The chord that presses the menu item, or `None` if the keys name no key.
+pub fn MenuKeys.shortcut(k: MenuKeys) -> Option<Shortcut> {
+    let held: Modifiers = Modifiers.NONE
+    if k.modifiers & MENU_SHIFT != 0 { held = held.union(Modifiers.SHIFT) }
+    if k.modifiers & MENU_OPTION != 0 { held = held.union(Modifiers.OPTION) }
+    if k.modifiers & MENU_CONTROL != 0 { held = held.union(Modifiers.CONTROL) }
+    if k.modifiers & MENU_NO_COMMAND == 0 { held = held.union(Modifiers.COMMAND) }
+
+    // A key with no character, such as esc, reports a glyph as its character
+    // and the key code beside it. The key code wins.
+    if k.virtual_key is .Some(code) && VirtualKey.from_code(code) is .Some(key) {
+        return .Some(Shortcut.key(held, key))
+    }
+    let .Some(character) = k.character else { return .None }
+    if characters(character).len() != 1 { return .None }
+    for c in character.chars() {
+        let scalar: u32 = c
+        if scalar <= 32 || scalar == 127 { return .None }
+    }
+    .Some(Shortcut.character(held, std.text.lower(character)))
+}
+
+/// A menu, a menu item, or the menu bar, as the app reads it.
+pub struct MenuNode {
+    pub label: Option<str> = .None
+    pub keys: Option<MenuKeys> = .None
+    pub is_enabled: bool = true
+    pub children: Vec<MenuNode> = []
+}
+
+/// A chord of the app in front with its name, such as "New Tab" for Command-T.
+/// The place of the input bar shows these as suggestions when no text field
+/// has focus, and when Command or Control is on.
+@derive(Eq, Show)
+pub struct AppShortcut {
+    pub name: str
+    pub shortcut: Shortcut
+}
+
+/// The name and the keys, for VoiceOver.
+pub fn AppShortcut.accessibility_label(a: AppShortcut) -> str { "${a.name}, ${a.shortcut.spoken_name()}" }
+
+/// The modifiers that choose the suggestions. Caps lock and fn do not.
+pub const AppShortcut.FILTER_MODIFIERS: Modifiers = Modifiers { bits: 1 | 2 | 4 | 8 }
+
+/// The menu items of a menu bar that have a chord and are on, in menu bar
+/// order. The Apple menu is left out, because it holds Log Out, Lock Screen,
+/// and Force Quit. The app menu, with Hide and Quit, comes last. A second item
+/// with the same chord is left out.
+pub fn AppShortcut.menu(menu_bar: MenuNode) -> Vec<AppShortcut> {
+    let found: Vec<AppShortcut> = []
+    let seen: Set<Shortcut> = Set.new()
+    let count: u64 = menu_bar.children.len()
+    for i in 2..count { collect_shortcuts(menu_bar.children[i], mut found, mut seen) }
+    if count > 1 { collect_shortcuts(menu_bar.children[1], mut found, mut seen) }
+    found
+}
+
+fn collect_shortcuts(node: MenuNode, mut found: Vec<AppShortcut>, mut seen: Set<Shortcut>) {
+    if node.is_enabled && node.keys is .Some(menu_keys) && node.label is .Some(name) {
+        if menu_keys.shortcut() is .Some(shortcut) && seen.insert(shortcut.clone()) {
+            found.push(AppShortcut { name: name.clone(), shortcut })
+        }
+    }
+    for child in node.children { collect_shortcuts(child, mut found, mut seen) }
+}
+
+/// The ID that counts the presses of this shortcut in the app with
+/// `bundle_id`. It holds the bundle ID and the keys, not the name.
+pub fn AppShortcut.usage_id(a: AppShortcut, bundle_id: str) -> str {
+    "$bundle_id ${keys.shortcut_spec.format([a.shortcut.clone()])}"
+}
+
+/// The menu shortcuts of the app with `bundle_id`, the most pressed first.
+/// Shortcuts with the same count keep the menu bar order. `uses` gives the
+/// count of a usage ID.
+pub fn AppShortcut.ranked(menu: [AppShortcut], bundle_id: str, uses: (str) -> f64) -> Vec<AppShortcut> {
+    rank_by_uses(menu, { a => uses(a.usage_id(bundle_id)) })
+}
+
+/// The suggestions from the menu shortcuts. When modifiers are on, only the
+/// chords that hold all of them stay. A chord in `excluding`, such as a button
+/// of a keypad, does not show.
+pub fn AppShortcut.suggestions(
+    menu: [AppShortcut],
+    modifiers: Modifiers,
+    excluding: Set<Shortcut>,
+) -> Vec<AppShortcut> {
+    let required: Modifiers = modifiers.intersection(AppShortcut.FILTER_MODIFIERS)
+    let kept: Vec<AppShortcut> = []
+    for a in menu {
+        if a.shortcut.modifiers.contains(required) && !excluding.contains(a.shortcut) { kept.push(a.clone()) }
+    }
+    kept
+}
+
+/// The items with the most uses first. Items with the same count keep their
+/// order.
+fn rank_by_uses<T: std.Clone>(items: [T], uses: (T) -> f64) -> Vec<T> {
+    let counts: Vec<f64> = []
+    for item in items { counts.push(uses(item)) }
+    let order: Vec<u64> = [i for i in 0..items.len()]
+    order.sort_by({ a, b =>
+        if counts[a] > counts[b] { .Less } else if counts[a] < counts[b] { .Greater } else { .Equal }
+    })
+    let ranked: Vec<T> = []
+    for i in order { ranked.push(items[i].clone()) }
+    ranked
+}

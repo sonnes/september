@@ -1,0 +1,99 @@
+namespace keys;
+
+/// Latching modifiers, the way Apple's Sticky Keys works: one tap holds the
+/// modifier for the next keystroke, a second tap locks it, a third clears it.
+/// Without this a one-pointer user cannot press ⌘C at all.
+@derive(Copy, Eq, Show)
+pub struct ModifierState {
+    pub latched: Modifiers = Modifiers.NONE
+    pub locked: Modifiers = Modifiers.NONE
+    /// True when Shift was latched by auto-capitalization rather than a tap.
+    /// Tapping Shift clears it instead of locking Shift.
+    pub is_auto_shifted: bool = false
+    /// The modifiers that macOS holds: the modifier keys that the user holds
+    /// on the hardware keyboard. They change only when macOS reports new
+    /// flags.
+    pub mac: Modifiers = Modifiers.NONE
+}
+
+pub fn ModifierState.own(s: ModifierState) -> Modifiers { s.latched.union(s.locked) }
+
+pub fn ModifierState.active(s: ModifierState) -> Modifiers { s.own().union(s.mac) }
+
+/// The modifiers that the keyboard holds at the OS: its own, without caps lock
+/// (macOS owns its toggle) and without auto-Shift (which shifts only letter
+/// keys on the next press instead of holding OS Shift).
+pub fn ModifierState.own_flags(s: ModifierState) -> Modifiers {
+    let flags: Modifiers = s.own().minus(Modifiers.CAPS_LOCK)
+    if s.is_auto_shifted && !s.locked.contains(Modifiers.SHIFT) { flags.minus(Modifiers.SHIFT) } else { flags }
+}
+
+/// The modifiers that a posted key holds. Caps lock is not one, because macOS
+/// owns its toggle.
+pub fn ModifierState.flags(s: ModifierState) -> Modifiers { s.active().minus(Modifiers.CAPS_LOCK) }
+
+/// The modifiers that make a key a shortcut, such as ⌘C. Shift alone only
+/// types the shifted character.
+pub fn ModifierState.chord(s: ModifierState) -> Modifiers { s.flags().minus(Modifiers.SHIFT) }
+
+/// True when a modifier other than caps lock is on. Then the F-row sends
+/// F-keys, not media keys.
+pub fn ModifierState.holds_chord(s: ModifierState) -> bool { !s.flags().is_empty() }
+
+pub fn ModifierState.is_caps_lock_on(s: ModifierState) -> bool { s.locked.contains(Modifiers.CAPS_LOCK) }
+
+pub fn ModifierState.tap(mut s: ModifierState, modifier: Modifiers) {
+    if modifier == Modifiers.CAPS_LOCK {
+        if s.is_caps_lock_on() {
+            s.locked = s.locked.minus(modifier)
+        } else {
+            s.locked = s.locked.union(modifier)
+            s.clear_auto_shift()
+        }
+    } else if modifier == Modifiers.SHIFT && s.is_auto_shifted {
+        s.clear_auto_shift()
+    } else if s.locked.contains(modifier) {
+        s.locked = s.locked.minus(modifier)
+    } else if s.latched.contains(modifier) {
+        s.latched = s.latched.minus(modifier)
+        s.locked = s.locked.union(modifier)
+    } else {
+        s.latched = s.latched.union(modifier)
+    }
+}
+
+/// Latches Shift for the next key when neither Shift nor Caps Lock is active.
+pub fn ModifierState.latch_auto_shift(mut s: ModifierState) {
+    if s.is_caps_lock_on() || s.active().contains(Modifiers.SHIFT) { return }
+    s.latched = s.latched.union(Modifiers.SHIFT)
+    s.is_auto_shifted = true
+}
+
+/// Clears Shift only if auto-capitalization latched it.
+pub fn ModifierState.clear_auto_shift(mut s: ModifierState) {
+    if !s.is_auto_shifted { return }
+    s.latched = s.latched.minus(Modifiers.SHIFT)
+    s.is_auto_shifted = false
+}
+
+/// Called after a non-modifier key: latched modifiers expire, locked stay.
+pub fn ModifierState.consume(mut s: ModifierState) {
+    s.latched = Modifiers.NONE
+    s.is_auto_shifted = false
+}
+
+/// Case of a typed character under the current shift / caps lock state. Shift
+/// and caps lock together cancel out, as on a hardware keyboard.
+pub fn ModifierState.apply(s: ModifierState, character: str) -> str {
+    if s.active().contains(Modifiers.SHIFT) != s.is_caps_lock_on() {
+        uppercase(character)
+    } else {
+        std.text.lower(character)
+    }
+}
+
+/// True when Shift is on and not only by auto-capitalization.
+fn ModifierState.has_manual_shift(s: ModifierState) -> bool {
+    s.active().contains(Modifiers.SHIFT)
+        && (!s.is_auto_shifted || s.mac.contains(Modifiers.SHIFT) || s.locked.contains(Modifiers.SHIFT))
+}

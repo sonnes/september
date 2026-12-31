@@ -1,0 +1,281 @@
+namespace keys;
+
+test "focus on a field, and Return with no sentence end before it, leave auto-Shift off" {
+    let b = aided_board()
+    for text in ["", "See you soon. "] {
+        b.keyboard.focus_moved()
+        b.focus(chat_field(text))
+        assert !has_shift(b)
+        b.tap(["return"])
+        assert !has_shift(b)
+    }
+}
+
+test "typing a period after a word adds a space, latches Shift, and ignores late mirrors" {
+    let b = aided_board()
+    b.focus(chat_field("Hi"))
+    b.tap(["key-."])
+    assert b.typed == [".", " "]
+    assert is_auto_shifted(b)
+    assert b.posted.is_empty()
+    b.tap(["key-a"])
+    assert b.downs() == [56, 0]
+    assert b.last_flags() == Modifiers.SHIFT
+    assert !has_shift(b)
+    // A late mirror from before "a" does not latch Shift again.
+    b.focus(chat_field("Hi. "))
+    assert !has_shift(b)
+    b.focus(chat_field("Hi. A"))
+    assert !has_shift(b)
+}
+
+test "when auto-space is off, Space or Return after a period latches auto-Shift" {
+    for id in ["space", "return"] {
+        let b = aided_board()
+        b.keyboard.set_typing_aids(TypingAids { auto_space: false })
+        b.focus(chat_field("Hi"))
+        b.tap(["key-."])
+        assert !is_auto_shifted(b)
+        b.tap([id.clone()])
+        assert is_auto_shifted(b)
+    }
+}
+
+test "a space after a closing quote leaves auto-Shift off" {
+    let b = aided_board()
+    b.focus(chat_field("He said \u{201C}hi"))
+    b.tap(["key-."])
+    assert is_auto_shifted(b)
+    // The first tap clears auto-Shift, and the second latches Shift for `"`.
+    b.tap(["shift-left", "shift-left", "key-'"])
+    assert !is_auto_shifted(b)
+    b.tap(["space"])
+    assert !is_auto_shifted(b)
+    b.keyboard.set_typing_aids(TypingAids { auto_space: false, smart_quotes: false })
+    b.keyboard.focus_moved()
+    b.focus(chat_field("He said \"hi.\""))
+    b.tap(["space"])
+    assert !is_auto_shifted(b)
+}
+
+test "tapping Shift or Caps Lock cancels auto-Shift without locking Shift" {
+    let b = aided_board()
+    b.focus(chat_field("Hi"))
+    b.tap(["key-."])
+    b.tap(["shift-left"])
+    assert !has_shift(b)
+    b.keyboard.focus_moved()
+    b.focus(chat_field("Hi"))
+    b.tap(["key-."])
+    assert is_auto_shifted(b)
+    b.tap(["capslock"])
+    assert !is_auto_shifted(b)
+    b.tap(["shift-left"])
+    b.reset()
+    b.tap(["key-a"])
+    assert b.downs() == [0]
+    assert !b.last_flags().contains(Modifiers.SHIFT)
+}
+
+test "a navigation key or a delete clears auto-Shift and goes out with no Shift" {
+    let moves = [
+        "arrow-left", "arrow-right", "arrow-up", "arrow-down", "home", "end", "page-up", "page-down", "delete",
+        "forward-delete",
+    ]
+    for id in moves {
+        let b = aided_board()
+        b.focus(chat_field("Hi"))
+        b.tap(["key-."])
+        assert is_auto_shifted(b)
+        b.tap([id.clone()])
+        assert !has_shift(b)
+        assert b.posted.all({ e => !e.flags.contains(Modifiers.SHIFT) })
+    }
+}
+
+/// Something other than a key that ends auto-Shift.
+fn Board.interrupt(mut b: Board, event: str) {
+    match event {
+        "word" => b.keep(b.keyboard.word_inserted()),
+        "focus" => b.keyboard.focus_moved(),
+        "app" => b.keyboard.app_changed(.Some("Notes")),
+        "mode" => b.set_mode(.Talk),
+        "other" => b.keep(b.keyboard.other_input_pressed()),
+        "mac shift" => b.mac(Modifiers.SHIFT),
+        "mac caps" => b.mac(Modifiers.CAPS_LOCK),
+        "aid off" => b.keyboard.set_typing_aids(TypingAids { auto_capital: false }),
+        _ => b.press_private(.Some("1 Main Street")),
+    }
+}
+
+test "a picked word, a change of context, another input, and private text clear auto-Shift" {
+    for event in ["word", "focus", "app", "mode", "other", "mac shift", "mac caps", "aid off", "private"] {
+        let b = aided_board()
+        b.focus(chat_field("Hi"))
+        b.tap(["key-."])
+        assert is_auto_shifted(b)
+        b.interrupt(event)
+        assert !is_auto_shifted(b)
+    }
+}
+
+test "local echo gets auto-space and no auto-Shift" {
+    let b = aided_board()
+    b.tap(["key-a", "key-."])
+    assert b.typed == [".", " "]
+    assert !is_auto_shifted(b)
+}
+
+test "VS Code, search fields, and combo boxes turn automatic capitals off in Type mode" {
+    let fields = [
+        FocusedField { bundle_identifier: .Some("com.microsoft.VSCode"), ..chat_field("Hi") },
+        FocusedField { role: "AXSearchField", ..chat_field("Hi") },
+        FocusedField { role: "AXComboBox", ..chat_field("Hi") },
+        FocusedField { role: "AXTextField", subrole: "AXSearchField", ..chat_field("Hi") },
+    ]
+    for field in fields {
+        let b = aided_board()
+        b.focus(field)
+        assert !b.keyboard.allows_auto_capital()
+        b.tap(["key-."])
+        assert !is_auto_shifted(b)
+        b.set_mode(.Talk)
+        assert b.keyboard.allows_auto_capital()
+    }
+}
+
+test "a password field gets no auto-space and no auto-Shift" {
+    let b = aided_board()
+    b.focus(password())
+    b.tap(["key-a", "key-."])
+    assert b.typed == ["."]
+    assert !is_auto_shifted(b)
+}
+
+test "numbers after a picked word or a mark keep the space, and auto-Shift does not shift a digit" {
+    let b = aided_board()
+    b.focus(chat_field("Wait "))
+    b.keep(b.keyboard.word_inserted())
+    b.tap(["key-1"])
+    assert b.deletes() == 0
+    b.keyboard.focus_moved()
+    b.focus(chat_field("Step"))
+    b.tap(["shift-left", "key-;", "key-1"])
+    assert b.deletes() == 0
+    b.keyboard.focus_moved()
+    b.focus(chat_field("Done"))
+    b.tap(["key-."])
+    assert is_auto_shifted(b)
+    b.reset()
+    b.tap(["key-1"])
+    assert b.downs() == [18]
+    assert b.last_flags() == Modifiers.NONE
+    assert !is_auto_shifted(b)
+}
+
+test "Space right after an automatic space replaces it, and a second Space does not" {
+    let b = aided_board()
+    b.focus(chat_field("Hi"))
+    b.tap(["key-.", "space"])
+    assert b.deletes() == 1
+    assert is_auto_shifted(b)
+    b.reset()
+    b.tap(["space"])
+    assert b.deletes() == 0
+    assert !is_auto_shifted(b)
+}
+
+test "Return right after an automatic space deletes it, submits the text, and latches auto-Shift" {
+    let b = aided_board()
+    b.focus(chat_field("Hi"))
+    b.tap(["key-."])
+    b.reset()
+    b.tap(["return"])
+    assert b.downs() == [VirtualKey.Delete.code(), VirtualKey.Return.code()]
+    assert b.last_flags() == Modifiers.NONE
+    assert b.others == [.Submit]
+    assert is_auto_shifted(b)
+}
+
+test "a comma right after a picked word replaces the space" {
+    let b = aided_board()
+    b.focus(chat_field("thanks "))
+    b.keep(b.keyboard.word_inserted())
+    b.tap(["key-,"])
+    assert b.deletes() == 1
+    assert b.typed == [",", " "]
+}
+
+test "a word that the input method replaced keeps its space tracked, in a field and in the echo" {
+    let b = aided_board()
+    b.focus(chat_field("I recieve"))
+    b.keyboard.word_replaced("recieve", "receive ")
+    b.keep(b.keyboard.word_inserted())
+    b.tap(["key-,"])
+    assert b.deletes() == 1
+    let echo = aided_board()
+    echo.perform(.Text("recieve"))
+    echo.keyboard.word_replaced("recieve", "receive ")
+    assert echo.shows("receive ")
+}
+
+test "a late mirror after a mark keeps the automatic space tracked" {
+    let b = aided_board()
+    b.focus(chat_field("thanks"))
+    b.tap(["key-,"])
+    // The app reports the comma before the space lands.
+    b.focus(chat_field("thanks,"))
+    b.reset()
+    b.tap(["key-."])
+    assert b.deletes() == 1
+    assert b.typed == ["."]
+}
+
+test "a caret that moves away clears the tracked space, also at another space" {
+    let b = aided_board()
+    b.focus(chat_field("Hello world. Hi"))
+    b.tap(["key-."])
+    b.focus(chat_field("Hello world. Hi. "))
+    b.focus(FocusedField { selection: .Some(TextRange { location: 6 }), ..chat_field("Hello world. Hi. ") })
+    b.tap(["key-,"])
+    assert b.deletes() == 0
+}
+
+test "a change of focus, app, or mode, and another input clear the tracked space" {
+    for event in ["focus", "app", "mode", "other"] {
+        let b = aided_board()
+        b.focus(chat_field("thanks "))
+        b.keep(b.keyboard.word_inserted())
+        b.interrupt(event)
+        if event == "mode" { b.set_mode(.Type) }
+        b.focus(chat_field("thanks "))
+        b.tap(["key-,"])
+        assert b.deletes() == 0
+    }
+}
+
+test "a correction deletes the typed word with no modifier" {
+    let b = board()
+    b.perform(.Text("helo"))
+    b.keep(b.keyboard.delete_backward(2))
+    assert b.deletes() == 2
+    assert b.shows("he")
+}
+
+test "a late mirror after a delete keeps what the keyboard deleted" {
+    let b = aided_board()
+    b.focus(chat_field("Done. "))
+    b.tap(["delete"])
+    b.focus(chat_field("Done. "))
+    b.tap(["space"])
+    assert is_auto_shifted(b)
+}
+
+test "a mirror shorter than the last edit is a change by the user, and clears the tracked space" {
+    let b = aided_board()
+    b.focus(chat_field("Hi"))
+    b.tap(["key-."])
+    b.focus(chat_field("H"))
+    b.tap(["key-,"])
+    assert b.deletes() == 0
+}

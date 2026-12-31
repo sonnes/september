@@ -1,0 +1,234 @@
+namespace keys;
+
+const QUICK: KeyTiming = KeyTiming {
+    hold_delay: std.time.Duration { ns: 500_000_000 },
+    repeat_interval: .Some(std.time.Duration { ns: 250_000_000 }),
+    press_and_hold: true,
+    slow_keys_delay: .None,
+}
+
+const SLOW: KeyTiming = KeyTiming {
+    slow_keys_delay: .Some(std.time.Duration { ns: 250_000_000 }),
+    ..QUICK
+}
+
+fn at_ms(ms: u64) -> std.time.Instant { std.time.Instant { ns: ms * 1_000_000 } }
+
+/// What a presser did, as "act", "again", or the accents.
+struct Pressed {
+    presser: KeyPresser = KeyPresser {}
+    log: Vec<str> = []
+}
+
+fn Pressed.note(mut p: Pressed, event: Option<PressEvent>) {
+    if event is .Some(e) {
+        p.log.push(match e {
+            .Act => "act",
+            .Again => "again",
+            .Choices(choices) => std.text.join(choices, ""),
+        })
+    }
+}
+
+fn Pressed.down(mut p: Pressed, move hold: HoldBehavior, key: str, timing: KeyTiming, sticky: bool, ms: u64) -> u64 {
+    let start = p.presser.down(hold, .Some(key.clone()), timing, sticky, at_ms(ms))
+    p.note(start.event)
+    start.press
+}
+
+/// Runs each tick up to `ms`, as the app does.
+fn Pressed.wait_until(mut p: Pressed, ms: u64) {
+    while p.presser.deadline() is .Some(at) {
+        if at > at_ms(ms) { return }
+        let event = p.presser.tick(at)
+        p.note(event)
+    }
+}
+
+test "a key acts when the button goes down, and a key that acts once does not repeat" {
+    let p = Pressed {}
+    let press = p.down(.Once, "return", QUICK, false, 0)
+    assert p.log == ["act"]
+    p.wait_until(5000)
+    p.presser.up(press)
+    assert p.log == ["act"]
+}
+
+test "a held key repeats after the delay, at the interval, until it goes up" {
+    let p = Pressed {}
+    let press = p.down(.Repeats, "delete", QUICK, false, 0)
+    p.wait_until(250)
+    assert p.log == ["act"]
+    p.wait_until(500)
+    assert p.log == ["act", "again"]
+    p.wait_until(1000)
+    assert p.log == ["act", "again", "again", "again"]
+    p.presser.up(press)
+    p.wait_until(3000)
+    assert p.log.len() == 4
+}
+
+test "a late tick does one repeat" {
+    let p = Pressed {}
+    p.down(.Repeats, "delete", QUICK, false, 0)
+    p.note(p.presser.tick(at_ms(5000)))
+    p.note(p.presser.tick(at_ms(5000)))
+    assert p.log == ["act", "again"]
+    assert p.presser.deadline() == .Some(at_ms(5250))
+}
+
+test "a held key does not repeat when key repeat is off" {
+    let p = Pressed {}
+    p.down(.Repeats, "delete", KeyTiming { repeat_interval: .None, ..QUICK }, false, 0)
+    p.wait_until(5000)
+    assert p.log == ["act"]
+}
+
+test "a held letter shows its accents after the delay and does not repeat" {
+    let p = Pressed {}
+    p.down(.Letter(["é", "è"]), "key-e", QUICK, false, 0)
+    p.wait_until(250)
+    assert p.log == ["act"]
+    p.wait_until(3000)
+    assert p.log == ["act", "éè"]
+}
+
+test "a letter with no accents does not repeat while press and hold is on" {
+    let p = Pressed {}
+    p.down(.Letter([]), "key-b", QUICK, false, 0)
+    p.wait_until(3000)
+    assert p.log == ["act"]
+}
+
+test "a letter that goes up before the delay shows no accents" {
+    let p = Pressed {}
+    let press = p.down(.Letter(["é"]), "key-e", QUICK, false, 0)
+    p.wait_until(250)
+    p.presser.up(press)
+    p.wait_until(3000)
+    assert p.log == ["act"]
+}
+
+test "a held letter repeats when press and hold is off" {
+    let p = Pressed {}
+    p.down(.Letter(["é"]), "key-e", KeyTiming { press_and_hold: false, ..QUICK }, false, 0)
+    p.wait_until(750)
+    assert p.log == ["act", "again", "again"]
+}
+
+test "with Slow Keys, a key acts only after the acceptance delay, and then the repeat delay starts" {
+    let p = Pressed {}
+    p.down(.Repeats, "delete", SLOW, false, 0)
+    assert p.log.is_empty()
+    p.wait_until(250)
+    assert p.log == ["act"]
+    p.wait_until(500)
+    assert p.log == ["act"]
+    p.wait_until(750)
+    assert p.log == ["act", "again"]
+}
+
+test "with Slow Keys, a key that goes up before the delay does nothing" {
+    let p = Pressed {}
+    let press = p.down(.Repeats, "delete", SLOW, false, 0)
+    p.wait_until(125)
+    p.presser.up(press)
+    p.wait_until(3000)
+    assert p.log.is_empty()
+}
+
+test "a new press ends the press before it, and an up of the old press does not end the new press" {
+    let p = Pressed {}
+    let old = p.down(.Repeats, "delete", QUICK, false, 0)
+    p.down(.Repeats, "space", QUICK, false, 0)
+    p.presser.up(old)
+    p.wait_until(1000)
+    assert p.log == ["act", "act", "again", "again", "again"]
+}
+
+test "with sticky repeat on, a tap on a key that repeats keeps it repeating until the next tap on it" {
+    let p = Pressed {}
+    let first = p.down(.Repeats, "delete", QUICK, true, 0)
+    p.presser.up(first)
+    p.wait_until(750)
+    assert p.presser.is_sticky_repeating()
+    assert p.log == ["act", "again", "again"]
+    let second = p.down(.Repeats, "delete", QUICK, true, 750)
+    p.presser.up(second)
+    p.wait_until(3000)
+    assert p.log.len() == 3
+    assert !p.presser.is_sticky_repeating()
+}
+
+test "with sticky repeat on, a tap on another control stops the repeat and acts" {
+    let p = Pressed {}
+    let first = p.down(.Repeats, "delete", QUICK, true, 0)
+    p.presser.up(first)
+    p.wait_until(500)
+    let other = p.down(.Once, "return", QUICK, true, 500)
+    p.presser.up(other)
+    p.wait_until(3000)
+    assert p.log == ["act", "again", "act"]
+    assert !p.presser.is_sticky_repeating()
+}
+
+test "key timing takes the repeat delay and interval of macOS" {
+    let timing = KeyTiming.from_settings(MacKeySettings {
+        repeat_delay: 0.5,
+        repeat_interval: 0.25,
+        press_and_hold: .Some(false),
+        slow_key_delay: .Some(250),
+    })
+    assert timing == KeyTiming { press_and_hold: false, ..QUICK }
+}
+
+test "an interval or a delay of hours means that key repeat is off, and accents still show" {
+    let interval = KeyTiming.from_settings(MacKeySettings { repeat_delay: 0.5, repeat_interval: 4500.0 })
+    assert interval.repeat_interval == .None
+    assert interval.hold_delay == QUICK.hold_delay
+    let delay = KeyTiming.from_settings(MacKeySettings { repeat_delay: 4500.0, repeat_interval: 0.1 })
+    assert delay.repeat_interval == .None
+    assert delay.hold_delay == KeyTiming.STANDARD.hold_delay
+    assert delay.press_and_hold
+}
+
+test "Slow Keys takes its delay in milliseconds" {
+    let on = MacKeySettings { repeat_delay: 0.5, repeat_interval: 0.25, slow_keys: true, slow_key_delay: .Some(250) }
+    assert KeyTiming.from_settings(on) == SLOW
+}
+
+test "what a held key or button does depends on its key and modifiers" {
+    for m in [Modifiers.NONE, Modifiers.SHIFT, Modifiers.OPTION, Modifiers.FUNCTION] {
+        assert PanelAction.Shortcut(Shortcut.key(m, .Down)).hold_behavior() == .Repeats
+    }
+    assert PanelAction.Shortcut(bare_key(.Delete)).hold_behavior() == .Repeats
+    assert PanelAction.Scroll(.Down).hold_behavior() == .Repeats
+    let once: Vec<PanelAction> = [
+        .Shortcut(Shortcut.key(Modifiers.CONTROL.union(Modifiers.OPTION), .Down)),
+        .Shortcut(Shortcut.key(Modifiers.COMMAND, .Down)),
+        .Shortcut(bare_key(.Return)),
+        .Shortcut(chord(Modifiers.COMMAND, "c")),
+        .Sequence([bare_key(.Down)]),
+        .Text("hi"),
+    ]
+    for action in once { assert action.hold_behavior() == .Once }
+}
+
+test "the pointer rests after it stays still for the rest delay, or at once on a click" {
+    let first = Point { x: 1.0, y: 1.0 }
+    let second = Point { x: 2.0, y: 2.0 }
+    let rest = PointerRest {}
+    rest.moved(first, at_ms(0))
+    rest.tick(at_ms(200))
+    assert rest.point == .None
+    rest.moved(second, at_ms(200))
+    rest.tick(at_ms(400))
+    assert rest.point == .None
+    assert rest.deadline() == .Some(at_ms(600))
+    rest.tick(at_ms(600))
+    assert rest.point == .Some(second)
+    rest.moved(second, at_ms(700))
+    rest.clicked(first)
+    assert rest.point == .Some(first)
+    assert rest.deadline() == .None
+}

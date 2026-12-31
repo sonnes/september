@@ -1,0 +1,102 @@
+namespace keys.shortcut_spec;
+
+// Keys as the user types them in the settings: `cmd+shift+v`, `⇧⌘V`,
+// `ctrl+c ctrl+c`, or `esc esc`. A space separates the steps of a sequence.
+
+/// The shortcuts in the text, or `None` when a step names no known key.
+pub fn parse(text: str) -> Option<Vec<keys.Shortcut>> {
+    let steps: Vec<str> = split_words(text)
+    if steps.is_empty() { return .None }
+    let shortcuts: Vec<keys.Shortcut> = []
+    for step in steps {
+        let .Some(shortcut) = parse_step(step) else { return .None }
+        shortcuts.push(shortcut)
+    }
+    .Some(shortcuts)
+}
+
+/// The spec that `parse` reads back to the same shortcuts.
+pub fn format(shortcuts: [keys.Shortcut]) -> str {
+    let steps: Vec<str> = []
+    for s in shortcuts {
+        let names: Vec<str> = [h.name() for h in s.modifiers.held_keys()]
+        names.push(s.key.name())
+        steps.push(std.text.join(names, "+"))
+    }
+    std.text.join(steps, " ")
+}
+
+fn split_words(text: str) -> Vec<str> {
+    let words: Vec<str> = []
+    let word: str = ""
+    for c in keys.characters(text) {
+        if keys.starts_with_whitespace(c) {
+            if !word.is_empty() { words.push(std.mem.take(mut word)) }
+        } else {
+            word.push(c)
+        }
+    }
+    if !word.is_empty() { words.push(word) }
+    words
+}
+
+fn modifier_named(name: str) -> Option<keys.Modifiers> {
+    match std.text.lower(name) {
+        "cmd" | "command" | "⌘" => .Some(keys.Modifiers.COMMAND),
+        "shift" | "⇧" => .Some(keys.Modifiers.SHIFT),
+        "ctrl" | "control" | "⌃" => .Some(keys.Modifiers.CONTROL),
+        "opt" | "option" | "alt" | "⌥" => .Some(keys.Modifiers.OPTION),
+        "fn" | "function" => .Some(keys.Modifiers.FUNCTION),
+        _ => .None,
+    }
+}
+
+fn alias(name: str) -> Option<keys.VirtualKey> {
+    match name {
+        "esc" | "⎋" => .Some(.Escape),
+        "enter" | "↩" => .Some(.Return),
+        "⇥" => .Some(.Tab),
+        "backspace" | "⌫" => .Some(.Delete),
+        "del" | "⌦" => .Some(.ForwardDelete),
+        "pgup" | "⇞" => .Some(.PageUp),
+        "pgdn" | "⇟" => .Some(.PageDown),
+        "←" => .Some(.Left),
+        "→" => .Some(.Right),
+        "↑" => .Some(.Up),
+        "↓" => .Some(.Down),
+        "␣" => .Some(.Space),
+        _ => .None,
+    }
+}
+
+fn parse_step(step: str) -> Option<keys.Shortcut> {
+    let modifiers: keys.Modifiers = keys.Modifiers.NONE
+    let glyphs: Vec<str> = keys.characters(step)
+    let name: str = step.clone()
+    if step.contains("+") && glyphs.len() > 1 {
+        let parts: Vec<str> = step.split("+")
+        for i in 0..parts.len() - 1 {
+            let .Some(modifier) = modifier_named(parts[i]) else { return .None }
+            modifiers = modifiers.union(modifier)
+        }
+        name = parts[parts.len() - 1].clone()
+    } else {
+        // Symbol form: the modifier glyphs, then the key.
+        let from: u64 = 0
+        while from + 1 < glyphs.len() {
+            let .Some(modifier) = modifier_named(glyphs[from]) else { break }
+            modifiers = modifiers.union(modifier)
+            from += 1
+        }
+        name = std.text.join(glyphs.slice(from, glyphs.len()), "")
+    }
+    let .Some(key) = key_named(name) else { return .None }
+    .Some(keys.Shortcut { modifiers, key })
+}
+
+fn key_named(name: str) -> Option<keys.ShortcutKey> {
+    let lower: str = std.text.lower(name)
+    if alias(lower) is .Some(key) { return .Some(.Virtual(key)) }
+    if keys.VirtualKey.from_lower_name(lower) is .Some(key) { return .Some(.Virtual(key)) }
+    if keys.characters(name).len() == 1 { .Some(.Character(lower)) } else { .None }
+}

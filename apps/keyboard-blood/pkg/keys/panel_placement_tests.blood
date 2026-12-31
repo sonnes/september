@@ -1,0 +1,61 @@
+namespace keys;
+
+const SCREEN: Rect = Rect { x: 0.0, y: 0.0, width: 3000.0, height: 1600.0 }
+const KEY_CARD: Rect = Rect { x: 1000.0, y: 24.0, width: 1000.0, height: 400.0 }
+const PANEL: Size = Size { width: 174.0, height: 340.0 }
+
+fn panel_sizes(panels: [DetachedPanel]) -> Map<DetachedPanel, Size> {
+    let sizes: Map<DetachedPanel, Size> = Map.new()
+    for p in panels { sizes.insert(p, PANEL) }
+    sizes
+}
+
+fn holds(outer: Rect, inner: Rect) -> bool {
+    inner.x >= outer.x && inner.y >= outer.y && inner.max_x() <= outer.max_x() && inner.max_y() <= outer.max_y()
+}
+
+test "Text sits at the right of the keys, and the other panels at the left, with the tops in line" {
+    let frames = arranged_panel_frames(KEY_CARD, panel_sizes(DETACHED_PANELS), SCREEN)
+    assert frames.get(.Text)?.x > KEY_CARD.max_x()
+    assert frames.get(.System)?.max_x() == KEY_CARD.x - keys.metrics.detached.GAP
+    assert frames.get(.Mine)?.max_x() < frames.get(.System)?.x
+    assert frames.get(.Phrases)?.max_x() < frames.get(.Mine)?.x
+    for p in DETACHED_PANELS { assert frames.get(p)?.max_y() == KEY_CARD.max_y() }
+}
+
+test "the shortcut panels show in Type mode and hide in Talk mode and at a key size that folds away" {
+    assert shows_panels(.Type, .Regular)
+    assert !shows_panels(.Talk, .Regular)
+    for size in KEY_SIZES { assert shows_panels(.Type, size) == !size.folds_away() }
+}
+
+test "arranging puts the panels around the keys where the keyboard is now" {
+    let moved = Rect { x: KEY_CARD.x - 400.0, y: KEY_CARD.y + 300.0, ..KEY_CARD }
+    let sizes = panel_sizes([.Text, .System, .Mine])
+    let arranged = arranged_panel_frames(moved, sizes, SCREEN)
+    let default = default_panel_frames(moved, sizes)
+    for p in [DetachedPanel.Text, .System, .Mine] { assert arranged.get(p)? == default.get(p)? }
+}
+
+test "arranging keeps every panel on the screen" {
+    let sizes = panel_sizes([.Text, .System, .Mine])
+    for card in [Rect { x: 1900.0, y: 1300.0, ..KEY_CARD }, Rect { x: 50.0, ..KEY_CARD }] {
+        let frames = arranged_panel_frames(card, sizes, SCREEN)
+        for p in [DetachedPanel.Text, .System, .Mine] { assert holds(SCREEN, frames.get(p)?) }
+    }
+}
+
+test "the group of keys and panels is centred on the screen" {
+    let sizes = panel_sizes([.Text, .System, .Mine])
+    let origin = centred_keys_origin(KEY_CARD.size(), sizes, SCREEN, 0.0, 24.0)
+    let frames = default_panel_frames(Rect.at(origin, KEY_CARD.size()), sizes)
+    let left = frames.get(.Mine)?.x
+    let right = frames.get(.Text)?.max_x()
+    assert std.f64.abs((left + right) / 2.0 - 1500.0) < 1.0
+    assert origin.y == 24.0
+}
+
+test "a saved frame on no screen is not visible" {
+    assert !Rect { x: 9000.0, y: 9000.0, width: 174.0, height: 340.0 }.is_on([SCREEN])
+    assert Rect { x: 100.0, y: 100.0, width: 174.0, height: 340.0 }.is_on([SCREEN])
+}

@@ -1,0 +1,146 @@
+// Tokens from the keyboard design system.
+//
+// The dark values are the design system's own (issue #10). It defines no light
+// appearance, so the light column mirrors each dark value's role rather than
+// its hex: surfaces invert, and text inverts.
+namespace keys.tokens;
+
+pub const BACKGROUND: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex(0xEDEDF2),
+    dark: keys.Rgba.hex(0x1C1C1E),
+}
+pub const KEY: keys.ThemeColor = keys.ThemeColor { light: keys.Rgba.hex(0xFFFFFF), dark: keys.Rgba.hex(0x1A1A20) }
+pub const KEY_SPECIAL: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex(0xE4E4EC),
+    dark: keys.Rgba.hex(0x141418),
+}
+pub const KEY_TEXT: keys.ThemeColor = keys.ThemeColor { light: keys.Rgba.hex(0x1C1C22), dark: keys.Rgba.hex(0xF0F0F5) }
+pub const LABEL_SECONDARY: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex(0x5A5A66),
+    dark: keys.Rgba.hex(0xA0A0B0),
+}
+pub const DUAL_SECONDARY: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex(0x6E6E7A),
+    dark: keys.Rgba.hex(0x808090),
+}
+pub const SHORTCUT_LABEL: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex(0x3C3C46),
+    dark: keys.Rgba.hex(0xC0C0CC),
+}
+pub const ACCENT: keys.ThemeColor = keys.ThemeColor { light: keys.Rgba.hex(0x0064D2), dark: keys.Rgba.hex(0x0A84FF) }
+
+/// Text and symbols on the accent: the label of Speak, a primary action
+/// of the Write desk, and the glyph of a Settings sidebar icon.
+pub const ON_ACCENT: keys.ThemeColor = keys.ThemeColor { light: keys.Rgba.hex(0xFFFFFF), dark: keys.Rgba.hex(0xFFFFFF) }
+
+/// A latched or locked modifier key.
+pub const KEY_ACTIVE: keys.ThemeColor = ACCENT.opacity(0.18)
+
+/// A locked modifier key. It is not in the design system. It is the
+/// accent, stronger than `keyActive`, so a lock looks different from a
+/// modifier that is on for one key.
+pub const KEY_LOCKED: keys.ThemeColor = ACCENT.opacity(0.36)
+
+/// The selection the focused field reports, drawn behind the mirrored text.
+/// It is not in the design system. It is the accent, dimmed so the text
+/// stays readable.
+pub const SELECTION: keys.ThemeColor = keys.ThemeColor {
+    light: ACCENT.light.opacity(0.24),
+    dark: ACCENT.dark.opacity(77.0 / 255.0),
+}
+
+/// Warnings — the permission banner.
+pub const WARNING: keys.ThemeColor = keys.ThemeColor { light: keys.Rgba.hex(0xB25000), dark: keys.Rgba.hex(0xFF9F4A) }
+pub const WARNING_SURFACE: keys.ThemeColor = WARNING.opacity(0.12)
+
+/// The dot beside the app Keyboard is typing into.
+pub const POSITIVE: keys.ThemeColor = keys.ThemeColor { light: keys.Rgba.hex(0x1B8A55), dark: keys.Rgba.hex(0x5CD6A0) }
+
+/// Strokes and shadows are the light against dark, dark against light.
+pub const STROKE_STANDARD: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex8(0x00000018),
+    dark: keys.Rgba.hex8(0xFFFFFF18),
+}
+pub const STROKE_SPECIAL: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex8(0x00000012),
+    dark: keys.Rgba.hex8(0xFFFFFF12),
+}
+pub const KEY_SHADOW: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex8(0x00000018),
+    dark: keys.Rgba.hex8(0x00000040),
+}
+pub const KEY_GLOW: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex8(0xFFFFFF00),
+    dark: keys.Rgba.hex8(0xFFFFFF08),
+}
+
+/// Panel chrome — the surrounding surfaces in the mock, one step below the keys.
+pub const PANEL_BACKGROUND: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex(0xF7F7FA),
+    dark: keys.Rgba.hex(0x0F0F12),
+}
+pub const PANEL_STROKE: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex8(0x0000000F),
+    dark: keys.Rgba.hex8(0xFFFFFF0F),
+}
+pub const SECTION_LABEL: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex(0x6A6A76),
+    dark: keys.Rgba.hex(0x606070),
+}
+
+/// Rainbow key labels, one hue per row. The hues assume a dark key, so the
+/// light column takes each one down to hold its contrast on a white key.
+pub const ROW_FUNCTION: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex(0xC01829),
+    dark: keys.Rgba.hex(0xFF6B7A),
+}
+pub const ROW_NUMBER: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex(0xA35400),
+    dark: keys.Rgba.hex(0xFF9F4A),
+}
+pub const ROW_QWERTY: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex(0x866200),
+    dark: keys.Rgba.hex(0xF5D06B),
+}
+pub const ROW_HOME: keys.ThemeColor = keys.ThemeColor { light: keys.Rgba.hex(0x0F7A48), dark: keys.Rgba.hex(0x5CD6A0) }
+pub const ROW_SHIFT: keys.ThemeColor = keys.ThemeColor { light: keys.Rgba.hex(0x0A6E96), dark: keys.Rgba.hex(0x5AC8FA) }
+pub const ROW_BOTTOM: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex(0x4A46D6),
+    dark: keys.Rgba.hex(0x8B8BFF),
+}
+
+/// The shadow under the name that shows above a button.
+pub const TIP_SHADOW: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex8(0x0000004D),
+    dark: keys.Rgba.hex8(0x0000004D),
+}
+
+/// The surface of a calm notice in the prediction stack: the panel
+/// colour, as in the mock.
+pub const NOTICE_CALM_SURFACE: keys.ThemeColor = PANEL_BACKGROUND.opacity(0.88)
+
+/// A row of the history column: the green of `positive`, from the
+/// one-app mock.
+pub const HISTORY_ROW_FILL: keys.ThemeColor = POSITIVE.opacity(0.10)
+pub const HISTORY_ROW_STROKE: keys.ThemeColor = POSITIVE.opacity(0.45)
+pub const HISTORY_ROW_ICON: keys.ThemeColor = POSITIVE
+
+/// A row of the model column: the indigo of `rowBottom`.
+pub const MODEL_ROW_FILL: keys.ThemeColor = ROW_BOTTOM.opacity(0.08)
+pub const MODEL_ROW_STROKE: keys.ThemeColor = ROW_BOTTOM.opacity(0.40)
+pub const MODEL_ROW_ICON: keys.ThemeColor = ROW_BOTTOM
+
+// The fills of the icons in the sidebar of the Settings window. The mock
+// uses the same fill in light and dark.
+pub const SETTINGS_BLUE_ICON: keys.ThemeColor = keys.ThemeColor.solid(ACCENT.dark)
+pub const SETTINGS_PURPLE_ICON: keys.ThemeColor = keys.ThemeColor.solid(keys.Rgba.hex(0x8B5CF6))
+pub const SETTINGS_ORANGE_ICON: keys.ThemeColor = keys.ThemeColor.solid(keys.Rgba.hex(0xFF9F0A))
+pub const SETTINGS_TEAL_ICON: keys.ThemeColor = keys.ThemeColor.solid(ROW_SHIFT.dark)
+pub const SETTINGS_INDIGO_ICON: keys.ThemeColor = keys.ThemeColor.solid(keys.Rgba.hex(0x5E5CE6))
+pub const SETTINGS_PINK_ICON: keys.ThemeColor = keys.ThemeColor.solid(keys.Rgba.hex(0xFF375F))
+
+/// The keys chip of a settings row: `--w-control` of the mock.
+pub const USER_PANEL_CHIP: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex(0xE4E4EC),
+    dark: keys.Rgba.hex(0x3A3A3E),
+}

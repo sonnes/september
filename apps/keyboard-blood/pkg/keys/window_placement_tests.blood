@@ -1,0 +1,158 @@
+namespace keys;
+
+const AREA: Rect = Rect { x: 0.0, y: 100.0, width: 1200.0, height: 800.0 }
+const WINDOW: Rect = Rect { x: 300.0, y: 300.0, width: 500.0, height: 400.0 }
+const SMALL: Size = Size { width: 300.0, height: 200.0 }
+
+fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect { Rect { x, y, width, height } }
+
+/// The screen of a window that the placer moves.
+fn one_screen() -> Vec<ScreenArea> { [ScreenArea { frame: rect(0.0, 0.0, 1200.0, 900.0), visible_frame: AREA }] }
+
+fn main_screen() -> ScreenArea {
+    ScreenArea { frame: rect(0.0, 0.0, 1440.0, 900.0), visible_frame: rect(0.0, 80.0, 1440.0, 795.0) }
+}
+
+fn second_screen() -> ScreenArea {
+    ScreenArea {
+        frame: rect(-1920.0, -300.0, 1920.0, 1080.0),
+        visible_frame: rect(-1920.0, -300.0, 1920.0, 1055.0),
+    }
+}
+
+/// Presses a window button. The window takes the frames that it gets.
+fn placed(mut placer: WindowPlacer, place: WindowPlace, window: Rect) -> Rect fails { std.NotFound } {
+    let .Some(p) = placer.begin(place, .Some(window), one_screen(), []) else { fail std.NotFound {} }
+    placer.finish(p, p.frame())
+    p.frame()
+}
+
+test "a half press puts the window on its side at half the width and the full height" {
+    assert placed(mut WindowPlacer {}, .LeftHalf, WINDOW)? == rect(0.0, 100.0, 600.0, 800.0)
+    assert placed(mut WindowPlacer {}, .RightHalf, WINDOW)? == rect(600.0, 100.0, 600.0, 800.0)
+}
+
+test "a repeated half press cycles the width 1/2, 2/3, 1/3, then 1/2, at the same edge" {
+    let placer = WindowPlacer {}
+    let frame = WINDOW
+    let widths: Vec<f64> = []
+    for _ in 0..4 {
+        frame = placed(mut placer, .RightHalf, frame)?
+        widths.push(frame.width)
+        assert frame.max_x() == AREA.max_x()
+    }
+    assert widths == [600.0, 800.0, 400.0, 600.0]
+}
+
+test "a window that moved since the last press starts again at 1/2" {
+    let placer = WindowPlacer {}
+    let first = placed(mut placer, .LeftHalf, WINDOW)?
+    assert placed(mut placer, .LeftHalf, Rect { x: first.x + 40.0, ..first })?.width == 600.0
+}
+
+test "a frame within the tolerance of the last press still cycles" {
+    let placer = WindowPlacer {}
+    let first = placed(mut placer, .LeftHalf, WINDOW)?
+    let near = rect(first.x + 0.5, first.y + 0.5, first.width - 1.0, first.height - 1.0)
+    assert placed(mut placer, .LeftHalf, near)?.width == 800.0
+}
+
+test "a press on the other side starts at 1/2 on that side" {
+    let placer = WindowPlacer {}
+    let first = placed(mut placer, .LeftHalf, WINDOW)?
+    assert placed(mut placer, .RightHalf, first)? == rect(600.0, 100.0, 600.0, 800.0)
+}
+
+test "Center keeps the size of the window and centres it in the work area" {
+    assert placed(mut WindowPlacer {}, .Center, WINDOW)? == rect(350.0, 300.0, 500.0, 400.0)
+}
+
+test "a window larger than the work area is cut to it" {
+    let wide = rect(-50.0, 0.0, 1500.0, 300.0)
+    assert placed(mut WindowPlacer {}, .Center, wide)? == rect(0.0, 350.0, 1200.0, 300.0)
+    let big = rect(-50.0, 0.0, 1500.0, 1000.0)
+    assert placed(mut WindowPlacer {}, .LeftHalf, big)? == rect(0.0, 100.0, 600.0, 800.0)
+}
+
+test "a fixed-size window keeps its size and aligns to the edge of its side, at the top" {
+    assert aligned_frame(SMALL, .RightHalf, AREA) == rect(900.0, 700.0, 300.0, 200.0)
+    assert aligned_frame(SMALL, .LeftHalf, AREA) == rect(0.0, 700.0, 300.0, 200.0)
+    assert aligned_frame(SMALL, .Center, AREA) == rect(450.0, 400.0, 300.0, 200.0)
+    let wide = aligned_frame(Size { width: 1400.0, height: 900.0 }, .RightHalf, AREA)
+    assert wide.x == AREA.x
+    assert wide.max_y() == AREA.max_y()
+}
+
+test "the placer moves a fixed-size window to the edge of its side, and a second press keeps it there" {
+    let placer = WindowPlacer {}
+    let .Some(p) = placer.begin(.RightHalf, .Some(rect(300.0, 300.0, 300.0, 200.0)), one_screen(), []) else {
+        fail std.NotFound {}
+    }
+    // A window takes its position from its top left corner.
+    let took = rect(600.0, 700.0, 300.0, 200.0)
+    let edge = rect(900.0, 700.0, 300.0, 200.0)
+    assert p.correction(took) == .Some(edge)
+    placer.finish(p, edge)
+    let .Some(next) = placer.begin(.RightHalf, .Some(edge), one_screen(), []) else { fail std.NotFound {} }
+    let again = rect(next.frame().x, 700.0, 300.0, 200.0)
+    assert next.correction(again) == .Some(edge)
+}
+
+test "a window that took its frame needs no second frame" {
+    let .Some(p) = WindowPlacer {}.begin(.LeftHalf, .Some(WINDOW), one_screen(), []) else { fail std.NotFound {} }
+    assert p.correction(p.frame()) == .None
+}
+
+test "the placer keeps the window above the keyboard" {
+    let keyboard = [rect(200.0, 100.0, 800.0, 250.0)]
+    let .Some(p) = WindowPlacer {}.begin(.LeftHalf, .Some(WINDOW), one_screen(), keyboard) else {
+        fail std.NotFound {}
+    }
+    assert p.frame() == rect(0.0, 350.0, 600.0, 550.0)
+}
+
+test "the placer gives no frame when there is no focused window" {
+    assert WindowPlacer {}.begin(.Center, .None, one_screen(), []) == .None
+}
+
+test "Accessibility coordinates flip the frame about the height of the main screen, both ways" {
+    let frame = rect(10.0, 100.0, 300.0, 200.0)
+    assert frame.flipped(1000.0) == rect(10.0, 700.0, 300.0, 200.0)
+    assert frame.flipped(1000.0).flipped(1000.0) == frame
+    assert rect(-1920.0, 1000.0, 400.0, 300.0).flipped(1000.0).y == -300.0
+}
+
+test "the work area is the visible frame of the screen that holds most of the window" {
+    let window = rect(-300.0, 100.0, 500.0, 400.0)
+    assert work_area(window, [main_screen(), second_screen()], []) == .Some(second_screen().visible_frame)
+}
+
+test "the keyboard on the screen of the window cuts the work area at its top" {
+    let window = rect(100.0, 300.0, 500.0, 400.0)
+    let keyboard = [rect(300.0, 90.0, 800.0, 300.0), rect(1120.0, 90.0, 200.0, 360.0)]
+    let work = work_area(window, [main_screen(), second_screen()], keyboard)
+    assert work == .Some(rect(0.0, 450.0, 1440.0, 425.0))
+}
+
+test "the keyboard on another screen does not cut the work area" {
+    let window = rect(100.0, 300.0, 500.0, 400.0)
+    let keyboard = [rect(-1500.0, -290.0, 800.0, 300.0)]
+    assert work_area(window, [main_screen(), second_screen()], keyboard) == .Some(main_screen().visible_frame)
+}
+
+test "a half on a second screen with a negative origin stays on that screen" {
+    let window = rect(-1000.0, 0.0, 500.0, 400.0)
+    let screens = [main_screen(), second_screen()]
+    let .Some(p) = WindowPlacer {}.begin(.RightHalf, .Some(window), screens, []) else { fail std.NotFound {} }
+    assert p.frame() == rect(-960.0, -300.0, 960.0, 1055.0)
+}
+
+test "a window off every screen has no work area" {
+    assert work_area(rect(5000.0, 5000.0, 100.0, 100.0), [main_screen()], []) == .None
+}
+
+test "the keyboard window counts only up to the top of its input bar" {
+    let window = rect(300.0, 90.0, 800.0, 500.0)
+    assert keyboard_frame(window, rect(120.0, 180.0, 600.0, 44.0)) == rect(300.0, 90.0, 800.0, 320.0)
+    assert keyboard_frame(window, rect(0.0, 0.0, 0.0, 0.0)) == window
+}

@@ -1,0 +1,35 @@
+namespace keys;
+
+priv fn us_probe(code: u16, modifiers: Modifiers) -> str {
+    match (code, modifiers.contains(Modifiers.SHIFT)) {
+        (0, false) => "a",
+        (0, true) => "A",
+        (18, false) => "1",
+        (18, true) => "!",
+        (24, false) => "=",
+        (24, true) => "+",
+        _ => "",
+    }
+}
+
+test "unshifted characters map to their key" {
+    let map: KeyCodeMap = KeyCodeMap.from_probe(us_probe)
+    assert map.keystroke("a") == .Some(ResolvedKey { virtual_key: 0, modifiers: Modifiers.NONE })
+}
+
+test "shifted characters carry the shift flag" {
+    let map: KeyCodeMap = KeyCodeMap.from_probe(us_probe)
+    assert map.keystroke("!") == .Some(ResolvedKey { virtual_key: 18, modifiers: Modifiers.SHIFT })
+    assert map.keystroke("A") == .Some(ResolvedKey { virtual_key: 0, modifiers: Modifiers.SHIFT })
+}
+
+test "characters the layout cannot produce return nothing" {
+    let map: KeyCodeMap = KeyCodeMap.from_probe(us_probe)
+    assert map.keystroke("π").is_none()
+}
+
+test "a shortcut falls back to the ASCII-capable layout" {
+    let map: KeyCodeMap = KeyCodeMap.new({ code, _ => if code == 6 { "я" } else { "" } }, us_probe, us_probe)
+    assert map.keystroke("a").is_none()
+    assert map.shortcut_keystroke("a") == .Some(ResolvedKey { virtual_key: 0, modifiers: Modifiers.NONE })
+}

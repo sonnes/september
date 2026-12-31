@@ -1,0 +1,18 @@
+namespace keys;
+
+/// Why a panel file, an action, or a context rule does not load. A name in it
+/// comes from the file, but the text of an action never does.
+@derive(Eq, Show)
+pub enum PanelError {
+    UnknownModifier { name: str }
+    UnknownKey { name: str }
+    /// A shifted key names "shift" among the modifiers.
+    UppercaseKey { name: str }
+    UnknownAction { name: str }
+    UnknownDirection { name: str }
+    UnknownPlace { name: str }
+    EmptySequence
+    DuplicateButton { id: str }
+    /// A private text action has no ID in its JSON.
+    PrivateTextWithoutId
+}

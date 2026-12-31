@@ -1,0 +1,149 @@
+namespace keys;
+
+const AIDS: TypingAids = TypingAids {}
+
+priv fn us() -> TypingLocale { TypingLocale {} }
+
+priv fn fr() -> TypingLocale {
+    TypingLocale {
+        decimal_separator: ",",
+        grouping_separator: "\u{202F}",
+        quotation_end: "»",
+        alternate_quotation_end: "»",
+    }
+}
+
+priv fn de() -> TypingLocale {
+    TypingLocale {
+        decimal_separator: ",",
+        grouping_separator: ".",
+        quotation_end: "“",
+        alternate_quotation_end: "‘",
+    }
+}
+
+priv fn plan_us(typed: str, before: str) -> TypingPlan { AIDS.plan(typed, before, "", .None, us()) }
+
+priv fn plan_tracked(typed: str, before: str, move tracked: AutoSpace) -> TypingPlan {
+    AIDS.plan(typed, before, "", .Some(tracked), us())
+}
+
+priv fn after_mark(mark: str, before: str) -> AutoSpace {
+    AutoSpace.Punctuation { mark: mark.clone(), before: before.clone() }
+}
+
+/// A plan that adds no space.
+priv fn types(text: str, delete_before: u64) -> TypingPlan { TypingPlan { delete_before, text: text.clone() } }
+
+/// A plan that types `mark` and a space.
+priv fn spaces(mark: str, before: str, delete_before: u64) -> TypingPlan {
+    TypingPlan { delete_before, text: "$mark ", auto_space: .Some(after_mark(mark, before)) }
+}
+
+test "sentence enders, clause marks, closing brackets, non-breaking space, and end quotes add a space" {
+    let marks: str = ".,;:?!)]}\u{00A0}\u{0589}\u{06D4}\u{0964}\u{1362}\u{166E}\u{203C}\u{203D}\u{2048}\u{2049}\u{3002}\u{FF01}\u{FF0E}\u{FF1F}\u{FF61}"
+    assert characters(marks).len() == 24
+    for mark in characters(marks) { assert plan_us(mark, "Hello") == spaces(mark, "o", 0) }
+    assert AIDS.plan("»", "Bonjour", "", .None, fr()) == spaces("»", "r", 0)
+}
+
+test "empty before, whitespace after the caret, emails, and URLs suppress adding a space" {
+    assert plan_us(".", "") == types(".", 0)
+    let afters: [str; 4] = [" world", "\tworld", "\nworld", "\r\nworld"]
+    for after in afters { assert AIDS.plan(".", "Hello", after, .None, us()) == types(".", 0) }
+    let befores: [str; 4] = ["ravi@x", "https://x", "www.x", "(www.x"]
+    for before in befores { assert plan_us(".", before) == types(".", 0) }
+    let schemes: [str; 3] = ["http", "https", "mailto"]
+    for scheme in schemes { assert plan_us(":", scheme) == types(":", 0) }
+}
+
+test "decimal and grouping separators and colons after digits follow the locale while other marks add a space" {
+    for mark in characters(".,:") { assert plan_us(mark, "3") == types(mark, 0) }
+    assert plan_us("1", "3.") == types("1", 0)
+    assert plan_us("0", "3:") == types("0", 0)
+    for mark in characters("!?;)]}") { assert plan_us(mark, "3") == spaces(mark, "3", 0) }
+    assert AIDS.plan(",", "3", "", .None, fr()) == types(",", 0)
+    assert AIDS.plan("1", "3,", "", .None, fr()) == types("1", 0)
+    assert AIDS.plan(".", "3", "", .None, fr()) == spaces(".", "3", 0)
+}
+
+test "digits keep suggestion spaces and post-word punctuation spaces, and only delete post-digit separator spaces" {
+    assert plan_tracked("5", "Wait ", .Suggestion) == types("5", 0)
+    assert plan_tracked("1", "Step: ", after_mark(":", "p")) == types("1", 0)
+    assert plan_tracked("2", "Done. ", after_mark(".", "e")) == types("2", 0)
+    assert plan_tracked("4", "3! ", after_mark("!", "3")) == types("4", 0)
+    assert plan_tracked("0", "3: ", after_mark(":", "3")) == types("0", 0)
+    assert plan_tracked("1", "3. ", after_mark(".", "3")) == types("1", 1)
+    assert plan_tracked("0", "1, ", after_mark(",", "1")) == types("0", 1)
+    assert AIDS.plan("1", "3, ", "", .Some(after_mark(",", "3")), fr()) == types("1", 1)
+    assert AIDS.plan("1", "3. ", "", .Some(after_mark(".", "3")), fr()) == types("1", 0)
+}
+
+test "math expressions suppress a space, and a closing bracket after a word adds one" {
+    assert plan_us("+", "1") == types("+", 0)
+    assert plan_us("-", "+") == types("-", 0)
+    assert plan_us(")", "f(") == types(")", 0)
+    assert plan_us(")", "1+") == types(")", 0)
+    assert plan_us(")", "(x") == spaces(")", "x", 0)
+}
+
+test "a second mark deletes the automatic space and adds no new space" {
+    assert plan_tracked("!", "Wow! ", after_mark("!", "w")) == types("!", 1)
+    assert plan_tracked(".", "Wait. ", after_mark(".", "t")) == types(".", 1)
+    assert plan_us(".", "Wait..") == types(".", 0)
+    // Punctuation after a closing quote still gets a space.
+    assert plan_tracked(".", "say “hi” ", after_mark("”", "i")) == spaces(".", "”", 1)
+}
+
+test "hyphens and dashes after an automatic space keep the space" {
+    for dash in characters("-\u{2010}\u{2012}\u{2013}\u{2014}") {
+        assert plan_tracked(dash, "thanks ", .Suggestion).delete_before == 0
+        assert plan_tracked(dash, "Hello, ", after_mark(",", "o")).delete_before == 0
+    }
+}
+
+test "punctuation, space, and end-of-line newline remove a tracked space while letters and user spaces keep it" {
+    assert plan_tracked(",", "thanks ", .Suggestion) == spaces(",", "s", 1)
+    assert plan_tracked(")", "(thanks ", .Suggestion) == spaces(")", "s", 1)
+    assert plan_tracked("w", "Hello, ", after_mark(",", "o")) == types("w", 0)
+    assert plan_us(",", "thanks ").delete_before == 0
+    assert plan_tracked(" ", "Hi. ", after_mark(".", "i")) == types(" ", 1)
+    assert plan_tracked("\n", "Hi. ", after_mark(".", "i")) == types("\n", 1)
+    assert AIDS.plan("\n", "Hi. ", "\nnext", .Some(after_mark(".", "i")), us()) == types("\n", 1)
+    assert AIDS.plan("\n", "Hi. ", "next", .Some(after_mark(".", "i")), us()) == types("\n", 0)
+}
+
+test "straight quotes become smart quotes, and a closing double quote adds a space" {
+    assert plan_us("\"", "").text == "“"
+    assert plan_us("\"", "say ").text == "“"
+    assert AIDS.plan("\"", "say ", "", .None, de()).text == "“"
+    assert plan_us("\"", "say “hi") == spaces("”", "i", 0)
+    assert AIDS.plan("\"", "say “hi", "", .None, fr()) == spaces("”", "i", 0)
+    assert plan_tracked("\"", "say “hi ", .Suggestion) == spaces("”", "i", 1)
+    assert plan_us("'", "it").text == "’"
+    assert plan_tracked("'", "it ", .Suggestion) == types("’", 1)
+    assert plan_us("'", "(").text == "‘"
+}
+
+test "each aid turns off on its own" {
+    let off: TypingAids = TypingAids { auto_space: false, smart_quotes: false }
+    assert off.plan(".", "Hello", "", .None, us()).text == "."
+    assert off.plan("\"", "", "", .None, us()).text == "\""
+    assert off.plan(",", "thanks ", "", .Some(.Suggestion), us()).delete_before == 0
+}
+
+test "auto-Shift triggers on whitespace right after a sentence ender or on the space after a sentence ender" {
+    let none: TypingPlan = types("", 0)
+    for ender in characters(".!?।。\u{203D}！") {
+        assert AIDS.should_auto_shift(ender, "Hi", plan_us(ender, "Hi"))
+        assert AIDS.should_auto_shift(" ", "Hi$ender", none)
+        assert AIDS.should_auto_shift("\n", "Hi$ender", none)
+    }
+    // A closing quote or bracket after a sentence ender does not trigger it.
+    let befores: [str; 7] = ["", "Hi", "Hi,", "He said \"hi.\"", "He said “hi.”", "Done (really!)", "See you soon. "]
+    for before in befores {
+        assert !AIDS.should_auto_shift(" ", before, none)
+        assert !AIDS.should_auto_shift("\n", before, none)
+    }
+    assert !AIDS.should_auto_shift(",", "Hi", plan_us(",", "Hi"))
+}

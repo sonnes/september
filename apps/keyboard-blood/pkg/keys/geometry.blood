@@ -1,0 +1,52 @@
+namespace keys;
+
+// Points and sizes are in points of the screen. Frames use the coordinates of
+// AppKit, with the origin at the bottom left of the main screen.
+
+@derive(Copy, Eq, Show)
+pub struct Point {
+    pub x: f64
+    pub y: f64
+}
+
+@derive(Copy, Eq, Show)
+pub struct Size {
+    pub width: f64
+    pub height: f64
+}
+
+@derive(Copy, Eq, Show)
+pub struct Rect {
+    pub x: f64
+    pub y: f64
+    pub width: f64
+    pub height: f64
+}
+
+pub fn Rect.at(origin: Point, size: Size) -> Rect {
+    Rect { x: origin.x, y: origin.y, width: size.width, height: size.height }
+}
+
+pub fn Rect.max_x(r: Rect) -> f64 { r.x + r.width }
+
+pub fn Rect.max_y(r: Rect) -> f64 { r.y + r.height }
+
+pub fn Rect.origin(r: Rect) -> Point { Point { x: r.x, y: r.y } }
+
+pub fn Rect.size(r: Rect) -> Size { Size { width: r.width, height: r.height } }
+
+/// The area that both frames cover. It is 0 when they only touch.
+pub fn Rect.shared_area(a: Rect, b: Rect) -> f64 {
+    let width: f64 = std.f64.min(a.max_x(), b.max_x()) - std.f64.max(a.x, b.x)
+    let height: f64 = std.f64.min(a.max_y(), b.max_y()) - std.f64.max(a.y, b.y)
+    if width <= 0.0 || height <= 0.0 { 0.0 } else { width * height }
+}
+
+/// The frame moved by the least distance so that it is inside `screen`.
+pub fn Rect.moved_onto(r: Rect, screen: Rect) -> Rect {
+    Rect {
+        x: std.f64.min(std.f64.max(r.x, screen.x), screen.max_x() - r.width),
+        y: std.f64.min(std.f64.max(r.y, screen.y), screen.max_y() - r.height),
+        ..r
+    }
+}

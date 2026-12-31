@@ -1,0 +1,73 @@
+namespace keys;
+
+/// A row of a grid: one cell across the grid, or cells one column wide each.
+/// `None` is an empty slot.
+@derive(Eq, Show)
+pub enum KeypadRow<T> {
+    Wide { cell: T }
+    Cells { cells: Vec<Option<T>> }
+}
+
+/// The cells in rows of `columns` cells.
+pub fn KeypadRow.of_cells<T: std.Clone>(cells: [T], columns: u64) -> Vec<KeypadRow<T>> {
+    let rows: Vec<KeypadRow<T>> = []
+    let row: Vec<Option<T>> = []
+    for cell in cells {
+        row.push(.Some(cell.clone()))
+        if row.len() >= columns {
+            rows.push(.Cells(row))
+            row = []
+        }
+    }
+    if !row.is_empty() { rows.push(.Cells(row)) }
+    rows
+}
+
+// The grid of a Write panel and of Mine: `PANEL_COLUMNS` columns and
+// `PANEL_ROWS` rows. A key button takes one slot, and a text button takes a
+// whole row.
+
+pub const PANEL_COLUMNS: u64 = 2
+pub const PANEL_ROWS: u64 = 6
+pub const PANEL_SLOTS: u64 = PANEL_COLUMNS * PANEL_ROWS
+
+/// The slots that a button with this action fills.
+pub fn PanelAction.span(a: PanelAction) -> u64 { if a.is_text() { PANEL_COLUMNS } else { 1 } }
+
+/// The buttons that fit in the grid, in order. A button that does not fit is
+/// skipped, so a smaller button after it can still fit.
+pub fn fitting_buttons(buttons: [PanelButton]) -> Vec<PanelButton> {
+    let used: u64 = 0
+    let kept: Vec<PanelButton> = []
+    for b in buttons {
+        if used + b.action.span() <= PANEL_SLOTS {
+            used += b.action.span()
+            kept.push(b.clone())
+        }
+    }
+    kept
+}
+
+/// The full grid of the items, then empty rows up to `PANEL_ROWS`, so the grid
+/// keeps its height when it holds few items. A wide item takes a row of its
+/// own. A single item fills the gap that an earlier single item left.
+pub fn panel_grid<T: std.Clone>(items: [T], is_wide: (T) -> bool) -> Vec<KeypadRow<T>> {
+    let rows: Vec<KeypadRow<T>> = []
+    let gap: Option<u64> = .None
+    for item in items {
+        if is_wide(item) {
+            rows.push(.Wide(item.clone()))
+        } else if gap is .Some(at) {
+            if rows[at] is .Cells(cells) {
+                let first: Vec<Option<T>> = cells.clone()
+                rows[at] = .Cells([first[0].clone(), .Some(item.clone())])
+            }
+            gap = .None
+        } else {
+            gap = .Some(rows.len())
+            rows.push(.Cells([.Some(item.clone()), .None]))
+        }
+    }
+    while rows.len() < PANEL_ROWS { rows.push(.Cells([.None, .None])) }
+    rows
+}

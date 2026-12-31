@@ -1,0 +1,716 @@
+namespace keys;
+
+/// Something that the user presses.
+pub enum PressTarget {
+    Key { key: KeyDefinition }
+    /// A button of a panel, of My Panel, or of the shortcut suggestions.
+    Button { id: str, action: PanelAction }
+    /// Another control of the app, such as a prediction. Its press gives only
+    /// `Effect.Pressed`.
+    Control { id: str }
+}
+
+fn PressTarget.id(t: PressTarget) -> str {
+    match t {
+        .Key(key) => key.id.clone(),
+        .Button { id, .. } => id.clone(),
+        .Control(id) => id.clone(),
+    }
+}
+
+/// The one place a press turns into effects, and all that the keyboard shows.
+///
+/// Read the fields to draw the keyboard. Change them only with the functions
+/// below, except for the fields of the settings. A function that can post an
+/// event returns its effects, and the app carries them out in order.
+///
+/// It has no `Show`, so that no log can hold a text.
+pub struct Keyboard {
+    // The settings. The app writes these.
+    pub style: KeyboardStyle = .Rainbow
+    pub key_size: KeySize = .Regular
+    pub typing_locale: TypingLocale = TypingLocale {}
+    /// The key settings of macOS. Read them again before each press.
+    pub timing: KeyTiming = KeyTiming.STANDARD
+    pub sticky_repeat: bool = false
+    pub accents: AccentTable
+    /// The map of the current input source.
+    pub key_map: KeyCodeMap
+
+    // What the keyboard shows.
+    pub modifiers: ModifierState = ModifierState {}
+    /// What the input bar shows: the focused field mirrored back, our own
+    /// echo, or nothing for a password field.
+    pub input: InputMirror = .Local("")
+    /// The text field the app in front has focused, as far as accessibility
+    /// can tell us.
+    pub focused_field: Option<FocusedField> = .None
+    /// The name of the app in front. `None` until an app reports its name.
+    pub app_name: Option<str> = .None
+    /// True after a private text button typed into the focused field, until
+    /// the focus moves. The bar hides the field, and the keyboard keeps none
+    /// of its text, so predictions and learning never see it.
+    pub is_field_private: bool = false
+    /// In Talk mode, the keys type into `talk` and the app in front gets no
+    /// events.
+    pub mode: KeyboardMode = .Type
+    /// The accents of a held letter, shown until the user presses a key. Empty
+    /// when no accents show.
+    pub accent_choices: Vec<str> = []
+    pub talk: TalkBar = TalkBar {}
+    /// Where the pointer rests outside the keyboard. The app reports each move
+    /// and click to it. A scroll button scrolls that place.
+    pub pointer: PointerRest = PointerRest {}
+    pub typing_aids: TypingAids = TypingAids {}
+
+    /// The modifiers that the keyboard holds down at the OS. A tapped modifier
+    /// goes down at once, so a click or a key from another source gets it too,
+    /// as with Sticky Keys of macOS.
+    priv held: Modifiers = Modifiers.NONE
+    /// What we have typed since the last Return. Only shown when the app in
+    /// front exposes no text of its own.
+    priv echo: str = ""
+    priv tracker: TypingTracker = TypingTracker {}
+    priv presser: KeyPresser = KeyPresser {}
+    /// The press that `presser` runs, and its number.
+    priv target: Option<PressTarget> = .None
+    priv press_number: u64 = 0
+    /// The last key pressed, with the modifiers it had, so a repeat types the
+    /// same thing after the latched modifiers are used up.
+    priv last_key: str = ""
+    priv last_modifiers: ModifierState = ModifierState {}
+    /// True while a held key repeats, so its events are repeats.
+    priv is_repeating: bool = false
+    /// The effects of the call that runs now.
+    priv effects: Vec<Effect> = []
+}
+
+pub fn Keyboard.new(move accents: AccentTable, move key_map: KeyCodeMap) -> Keyboard { Keyboard { accents, key_map } }
+
+/// True while the bar hides the text of the field: private text, or a password
+/// field. This is the one privacy check. The predictions, Speak, the text on
+/// screen, the clipboard history, and the Debug panel get no text of the field
+/// then.
+pub fn Keyboard.hides_field_text(k: Keyboard) -> bool { k.input is .Secure }
+
+// Pressing
+
+/// The button went down on a control. The settings in `timing` give when the
+/// control acts and repeats.
+pub fn Keyboard.down(mut k: Keyboard, move target: PressTarget, now: std.time.Instant) -> Vec<Effect> {
+    let hold: HoldBehavior = match target {
+        .Key(key) => k.hold_behavior(key),
+        .Button { action, .. } => action.hold_behavior(),
+        .Control(_) => .Once,
+    }
+    let start: PressStart = k.presser.down(hold, .Some(target.id()), k.timing, k.sticky_repeat, now)
+    k.press_number = start.press
+    k.target = .Some(target)
+    k.run(start.event)
+    k.flush()
+}
+
+/// The button of the control with this ID went up. An up of an old press does
+/// not end a newer one.
+pub fn Keyboard.up(mut k: Keyboard, id: str) {
+    if k.target is .Some(target) && target.id() == id { k.presser.up(k.press_number) }
+}
+
+/// The time of the next `tick`, or `None` when nothing waits. The app starts
+/// the timer.
+pub fn Keyboard.deadline(k: Keyboard) -> Option<std.time.Instant> {
+    let .Some(press) = k.presser.deadline() else { return k.pointer.deadline() }
+    let .Some(rest) = k.pointer.deadline() else { return .Some(press) }
+    if rest < press { .Some(rest) } else { .Some(press) }
+}
+
+/// Runs what is due at `now`: Slow Keys, a repeat, the accents of a held
+/// letter, or the rest of the pointer.
+pub fn Keyboard.tick(mut k: Keyboard, now: std.time.Instant) -> Vec<Effect> {
+    k.pointer.tick(now)
+    let event: Option<PressEvent> = k.presser.tick(now)
+    k.run(event)
+    k.flush()
+}
+
+/// True while a sticky repeat goes on after its button went up.
+pub fn Keyboard.is_sticky_repeating(k: Keyboard) -> bool { k.presser.is_sticky_repeating() }
+
+/// A press that acts at once, with no hold: a press of an assistive app, or
+/// the release of a key that `acts_on_release`.
+pub fn Keyboard.press(mut k: Keyboard, target: PressTarget) -> Vec<Effect> {
+    k.act(target)
+    k.flush()
+}
+
+fn Keyboard.run(mut k: Keyboard, event: Option<PressEvent>) {
+    let .Some(e) = event else { return }
+    let .Some(target) = k.target.clone() else { return }
+    match e {
+        .Act => k.act(target),
+        .Again => {
+            if target is .Key(key) { k.repeat_key(key) } else { k.act(target) }
+        }
+        .Choices(choices) => k.accent_choices = choices.clone(),
+    }
+}
+
+fn Keyboard.act(mut k: Keyboard, target: PressTarget) {
+    match target {
+        .Key(key) => k.press_key(key),
+        .Button { id, action } => {
+            k.emit(.Pressed(id.clone()))
+            k.run_action(action)
+        }
+        .Control(id) => k.emit(.Pressed(id.clone())),
+    }
+}
+
+fn Keyboard.emit(mut k: Keyboard, move effect: Effect) { k.effects.push(effect) }
+
+/// The effects of the call that ends.
+fn Keyboard.flush(mut k: Keyboard) -> Vec<Effect> { std.mem.take(mut k.effects) }
+
+fn Keyboard.press_key(mut k: Keyboard, key: KeyDefinition) {
+    k.accent_choices = []
+    k.last_key = key.id.clone()
+    k.last_modifiers = k.modifiers
+    let tracked: Option<AutoSpace> = k.tracker.take_space()
+    let modifiers: ModifierState = k.modifiers
+    k.apply(key, mut modifiers, tracked)
+    k.modifiers = modifiers
+    k.sync_held()
+}
+
+/// Types `key` again while the user holds it, with the modifiers of its first
+/// press.
+fn Keyboard.repeat_key(mut k: Keyboard, key: KeyDefinition) {
+    if k.last_key != key.id {
+        k.press_key(key)
+        return
+    }
+    let modifiers: ModifierState = k.last_modifiers
+    let tracked: Option<AutoSpace> = k.tracker.take_space()
+    k.is_repeating = true
+    k.apply(key, mut modifiers, tracked)
+    k.is_repeating = false
+}
+
+/// What `key` does while the user holds it. This is read before the press,
+/// because a press uses up the latched modifiers.
+fn Keyboard.hold_behavior(k: Keyboard, key: KeyDefinition) -> HoldBehavior {
+    match key.action {
+        .Modifier(_) | .System(_) => .Once,
+        .Virtual(virtual) => HoldBehavior.for_key(virtual, k.modifiers.flags()),
+        .Function(number) => {
+            let media: Option<MediaKey> = media_of(number, k.modifiers)
+            if media is .Some(m) && m.repeats_when_held() { .Repeats } else { .Once }
+        }
+        .Character(character) => {
+            if !k.modifiers.chord().is_empty() { return .Once }
+            if !is_letter(character) { return .Repeats }
+            .Letter(k.accents.choices_for(k.modifiers.apply(character)))
+        }
+    }
+}
+
+fn is_letter(character: str) -> bool {
+    if characters(character).len() != 1 { return false }
+    for c in character.chars() { return std.text.is_alphabetic(c) }
+    false
+}
+
+/// The media key of an F-key. While a modifier other than caps lock is on, the
+/// F-key posts the F-key with the modifiers.
+fn media_of(number: u8, modifiers: ModifierState) -> Option<MediaKey> {
+    if modifiers.holds_chord() { .None } else { MediaKey.on_function_key(number) }
+}
+
+fn Keyboard.apply(mut k: Keyboard, key: KeyDefinition, mut modifiers: ModifierState, tracked: Option<AutoSpace>) {
+    // A press that controls the Mac, not the text, acts in Type and Talk mode,
+    // and it keeps a latched modifier for the next key.
+    if key.action is .System(system) {
+        k.post_events(Keystroke.events(system.virtual_key(), system.modifiers(), k.held_at_os()))
+        return
+    }
+    if key.action is .Function(number) && media_of(number, modifiers) is .Some(media) {
+        k.emit(.PressMedia(media))
+        return
+    }
+    if k.mode is .Talk {
+        let spoken: Option<str> = k.talk.press(key, mut modifiers, k.key_map)
+        if spoken is .Some(text) { k.emit(.Speak { text, is_new: true }) }
+        return
+    }
+    match key.action {
+        .Modifier(modifier) => modifiers.tap(modifier),
+        .Character(character) => k.type_character(character, key.secondary_label, mut modifiers, tracked),
+        .Virtual(virtual) => k.type_virtual(virtual, mut modifiers, tracked),
+        .Function(number) => {
+            k.post_key(.F(number), modifiers.flags())
+            modifiers.consume()
+        }
+        .System(_) => {}
+    }
+}
+
+fn Keyboard.type_virtual(
+    mut k: Keyboard,
+    virtual: VirtualKey,
+    mut modifiers: ModifierState,
+    tracked: Option<AutoSpace>,
+) {
+    let is_chord: bool = !modifiers.chord().is_empty()
+    if !is_chord {
+        modifiers.clear_auto_shift()
+        if k.is_repeating { k.modifiers.clear_auto_shift() }
+    }
+    let typed: str = match virtual {
+        .Space => " ",
+        .Return => "\n",
+        _ => "",
+    }
+    let before: Option<str> = .None
+    let plan: Option<TypingPlan> = .None
+    if !typed.is_empty() && !is_chord && k.aided_context() is .Some(context) {
+        before = .Some(context.before.clone())
+        if modifiers.flags().is_empty() && !k.is_repeating {
+            let p: TypingPlan = k.typing_aids.plan(typed, context.before, context.after, tracked, k.typing_locale)
+            k.post_deletes(p.delete_before)
+            plan = .Some(p)
+        }
+    }
+    if virtual is .Return && modifiers.flags().is_empty() { k.emit(.Submit) }
+    k.post_key(virtual, modifiers.flags())
+    modifiers.consume()
+    if is_chord {
+        k.tracker.forget_edit()
+        return
+    }
+    if before is .Some(text) {
+        let deleted: u64 = if plan is .Some(p) { p.delete_before } else { 0 }
+        k.track_edit(deleted, typed)
+        if !k.is_repeating && k.can_auto_shift() && k.starts_sentence(typed, text, plan) {
+            modifiers.latch_auto_shift()
+        }
+    } else if virtual is .Delete {
+        k.track_edit(1, "")
+        modifiers.clear_auto_shift()
+    } else if typed.is_empty() {
+        k.tracker.forget_edit()
+    }
+}
+
+/// True when the typed whitespace starts a sentence. Without a plan, no
+/// automatic space was there.
+fn Keyboard.starts_sentence(k: Keyboard, typed: str, before: str, plan: Option<TypingPlan>) -> bool {
+    let done: TypingPlan = plan ?? TypingPlan { text: typed.clone() }
+    k.typing_aids.should_auto_shift(typed, before, done)
+}
+
+fn Keyboard.type_character(
+    mut k: Keyboard,
+    base: str,
+    secondary: Option<str>,
+    mut modifiers: ModifierState,
+    tracked: Option<AutoSpace>,
+) {
+    let chord: Modifiers = modifiers.chord()
+    if !chord.is_empty() {
+        // A chord (⌘C) sends the base key with every active modifier, the way
+        // a hardware keyboard would.
+        let shift: Modifiers = if modifiers.has_manual_shift() { Modifiers.SHIFT } else { Modifiers.NONE }
+        k.tracker.forget_edit()
+        if !k.post_character(base, chord.union(shift)) { return }
+        if chord == Modifiers.OPTION && k.key_map.display(base, chord.union(shift)) is .Some(produced) {
+            k.append_echo(produced)
+        }
+        modifiers.consume()
+        return
+    }
+    let text: str = typed_text(base, secondary, modifiers, k.key_map)
+    let .Some(context) = k.aided_context() else {
+        k.send(text)
+        k.append_echo(text)
+        modifiers.consume()
+        return
+    }
+    let plan: TypingPlan = k.typing_aids.plan(text, context.before, context.after, tracked, k.typing_locale)
+    k.post_deletes(plan.delete_before)
+    for character in characters(plan.text) { k.send(character) }
+    k.append_echo(plan.text)
+    k.track_edit(plan.delete_before, plan.text)
+    modifiers.consume()
+    if k.is_repeating { return }
+    k.tracker.typed_space(plan.auto_space.clone())
+    if k.can_auto_shift() && k.typing_aids.should_auto_shift(text, context.before, plan) {
+        modifiers.latch_auto_shift()
+    }
+}
+
+/// Replaces the held letter with `choice`, as the press and hold menu of macOS
+/// does.
+pub fn Keyboard.choose_accent(mut k: Keyboard, choice: str) -> Vec<Effect> {
+    k.accent_choices = []
+    if k.mode is .Talk {
+        k.talk.replace_last(choice)
+    } else {
+        k.post_key(.Delete, Modifiers.NONE)
+        k.send(choice)
+        k.append_echo(choice)
+        k.track_edit(1, choice)
+    }
+    k.flush()
+}
+
+// Panel buttons
+
+/// Runs the action of a button, or types a prediction as `.Text`. The button
+/// sends only its own shortcut. A latched, locked, or held modifier does not
+/// add to it. The press uses up the latched modifiers.
+pub fn Keyboard.perform(mut k: Keyboard, action: PanelAction) -> Vec<Effect> {
+    k.run_action(action)
+    k.flush()
+}
+
+fn Keyboard.run_action(mut k: Keyboard, action: PanelAction) {
+    k.accent_choices = []
+    match action {
+        // A scroll and a window button act in both modes, press no key, and
+        // keep a latched modifier.
+        .Scroll(direction) => {
+            if k.pointer.point is .Some(point) { k.emit(.Scroll { direction, point }) } else { k.emit(.Beep) }
+            return
+        }
+        .Window(place) => {
+            k.emit(.PlaceWindow(place))
+            return
+        }
+        .Text(text) => {
+            if k.mode is .Talk {
+                k.talk.insert(text)
+            } else {
+                k.emit(.TypeText(text.clone()))
+                k.append_echo(text)
+                k.track_edit(0, text)
+                k.tracker.forget_space()
+            }
+        }
+        .Shortcut(shortcut) => {
+            if k.mode is .Type && !k.post_steps([shortcut.clone()]) { return }
+        }
+        .Sequence(steps) => {
+            if k.mode is .Type && !k.post_steps(steps) { return }
+        }
+        .PrivateText(id) => {
+            if k.mode is .Type {
+                k.emit(.ReadPrivateText(id.clone()))
+                return
+            }
+        }
+    }
+    k.consume_modifiers()
+}
+
+/// The text for `Effect.ReadPrivateText`, or `None` when the Keychain has no
+/// text or does not give it. The bar then hides the field.
+pub fn Keyboard.private_text_read(mut k: Keyboard, move text: Option<str>) -> Vec<Effect> {
+    if text is .Some(private) {
+        k.emit(.TypeText(private.clone()))
+        k.is_field_private = true
+        k.tracker.forget()
+        k.modifiers.clear_auto_shift()
+        k.focused_field = without_text_of(k.focused_field)
+        k.set_echo("")
+        k.consume_modifiers()
+    } else {
+        k.emit(.Beep)
+    }
+    k.flush()
+}
+
+fn without_text_of(field: Option<FocusedField>) -> Option<FocusedField> {
+    if field is .Some(f) { .Some(f.without_text()) } else { .None }
+}
+
+/// The app typed a picked word and its space. Punctuation next replaces that
+/// space, and latched modifiers expire.
+pub fn Keyboard.word_inserted(mut k: Keyboard) -> Vec<Effect> {
+    k.consume_modifiers()
+    if k.typing_aids.auto_space { k.tracker.picked_word(k.input) } else { k.tracker.forget_space() }
+    k.flush()
+}
+
+/// The input method replaced the end of the text of the field with a picked
+/// word, and the app has not reported the new text. Call `word_inserted` after
+/// this.
+pub fn Keyboard.word_replaced(mut k: Keyboard, replaced: str, replacement: str) {
+    let count: u64 = characters(replaced).len()
+    k.track_edit(count, replacement)
+    if k.shows_echo() { k.set_echo("${drop_last(k.echo, count)}$replacement") }
+}
+
+/// Presses Delete `count` times with no modifier, such as before a correction
+/// replaces the typed word.
+pub fn Keyboard.delete_backward(mut k: Keyboard, count: u64) -> Vec<Effect> {
+    k.post_deletes(count)
+    if count > 0 { k.track_edit(count, "") }
+    k.flush()
+}
+
+// Talk mode and settings
+
+/// Changes between Type and Talk mode. In Talk mode the app in front gets no
+/// events, so the OS holds no modifier for the keyboard.
+pub fn Keyboard.set_mode(mut k: Keyboard, mode: KeyboardMode) -> Vec<Effect> {
+    k.accent_choices = []
+    if mode != k.mode {
+        k.mode = mode
+        k.tracker.forget()
+        k.modifiers.clear_auto_shift()
+    }
+    k.sync_held()
+    k.flush()
+}
+
+pub fn Keyboard.set_typing_aids(mut k: Keyboard, aids: TypingAids) {
+    k.typing_aids = aids
+    if !aids.auto_capital { k.modifiers.clear_auto_shift() }
+    if !aids.auto_space { k.tracker.forget_space() }
+}
+
+/// Speaks the Talk bar. An empty bar does nothing.
+pub fn Keyboard.speak(mut k: Keyboard) -> Vec<Effect> {
+    if k.talk.speak() is .Some(text) { k.emit(.Speak { text, is_new: true }) }
+    k.flush()
+}
+
+/// Speaks a line of the Said list again, or a phrase in Type mode. The bar does
+/// not change.
+pub fn Keyboard.say(mut k: Keyboard, text: str) -> Vec<Effect> {
+    k.talk.keep_text()
+    k.emit(.Speak { text: text.clone(), is_new: false })
+    k.flush()
+}
+
+/// Ends the speech. The text stays in the bar.
+pub fn Keyboard.stop_speech(mut k: Keyboard) -> Vec<Effect> {
+    k.talk.keep_text()
+    k.emit(.StopSpeech)
+    k.flush()
+}
+
+// Modifiers at the OS
+
+/// A key from another source, such as the hardware keyboard, or a click outside
+/// the keyboard. It uses up the latched modifiers, as Sticky Keys of macOS
+/// does.
+pub fn Keyboard.other_input_pressed(mut k: Keyboard) -> Vec<Effect> {
+    k.tracker.forget()
+    k.consume_modifiers()
+    k.flush()
+}
+
+/// macOS reports the modifier keys that the hardware holds. The keys show these
+/// modifiers, and the next key carries them.
+pub fn Keyboard.mac_modifiers_changed(mut k: Keyboard, mac: Modifiers) -> Vec<Effect> {
+    if mac != k.modifiers.mac {
+        if mac.overlaps(Modifiers.SHIFT.union(Modifiers.CAPS_LOCK)) { k.modifiers.clear_auto_shift() }
+        k.modifiers.mac = mac
+        k.sync_held()
+    }
+    k.flush()
+}
+
+/// Releases each modifier that the keyboard holds at the OS. Call this before
+/// the app quits, or the modifiers stay down.
+pub fn Keyboard.release_modifiers(mut k: Keyboard) -> Vec<Effect> {
+    k.hold(Modifiers.NONE)
+    k.flush()
+}
+
+/// The modifiers that are down at the OS: those that the keyboard holds and
+/// those that macOS holds. A key event posts no down or up for them.
+fn Keyboard.held_at_os(k: Keyboard) -> Modifiers { k.held.union(k.modifiers.mac) }
+
+fn Keyboard.consume_modifiers(mut k: Keyboard) {
+    k.modifiers.consume()
+    k.sync_held()
+}
+
+/// Posts the downs and ups that make the OS hold the active modifiers. A
+/// modifier that macOS holds gets no down and no up until macOS lets go of it.
+/// Auto-Shift is never held, so a change of it alone posts nothing.
+fn Keyboard.sync_held(mut k: Keyboard) {
+    let wanted: Modifiers = if k.mode is .Type { k.modifiers.own_flags() } else { Modifiers.NONE }
+    let mac: Modifiers = k.modifiers.mac
+    k.hold(wanted.minus(mac).union(k.held.intersection(mac)))
+}
+
+fn Keyboard.hold(mut k: Keyboard, modifiers: Modifiers) {
+    if modifiers == k.held { return }
+    k.emit(.PostKeys(Keystroke.modifier_changes(k.held, modifiers)))
+    k.held = modifiers
+}
+
+// Mirroring the focused field
+
+/// A different app comes to the front. Everything on screen belonged to the app
+/// we just left: the mirrored field is gone, and our own echo was typed into
+/// that app, not this one.
+pub fn Keyboard.app_changed(mut k: Keyboard, move name: Option<str>) {
+    k.app_name = name
+    k.accent_choices = []
+    k.focused_field = .None
+    k.focus_moved()
+}
+
+/// Focus lands on a different element. Private text stays in the field it went
+/// into, so the bar can show the new field.
+pub fn Keyboard.focus_moved(mut k: Keyboard) {
+    k.is_field_private = false
+    k.tracker.forget()
+    k.modifiers.clear_auto_shift()
+    k.set_echo("")
+}
+
+/// Accessibility reports a different focused field, or new text in the one we
+/// are already watching.
+pub fn Keyboard.focus_changed(mut k: Keyboard, move field: Option<FocusedField>) {
+    let shows_text: bool = false
+    if field is .Some(f) {
+        shows_text = f.display().is_some()
+        if f.app_name.is_some() { k.app_name = f.app_name.clone() }
+    }
+    k.focused_field = if k.is_field_private { without_text_of(field) } else { field }
+    // Whatever we typed belongs to the field we were on; a password must never
+    // linger in our buffer.
+    if shows_text { k.set_echo("") } else { k.refresh_input() }
+    if !k.can_auto_shift() { k.modifiers.clear_auto_shift() }
+    k.tracker.mirrored(k.input, k.focused_field.is_some())
+}
+
+/// Empties the bar when it shows our own echo.
+pub fn Keyboard.clear_echo(mut k: Keyboard) { k.set_echo("") }
+
+/// True while the field itself is showing us its text. Our echo would only be a
+/// second, staler copy of it.
+fn Keyboard.is_mirroring(k: Keyboard) -> bool {
+    if k.focused_field is .Some(field) { field.display().is_some() } else { false }
+}
+
+/// Our own text only stands in for fields that show us nothing, and never for a
+/// password.
+fn Keyboard.shows_echo(k: Keyboard) -> bool { !k.is_mirroring() && !k.is_field_private }
+
+fn Keyboard.append_echo(mut k: Keyboard, text: str) { if k.shows_echo() { k.set_echo("${k.echo}$text") } }
+
+fn Keyboard.set_echo(mut k: Keyboard, move echo: str) {
+    k.echo = echo
+    k.refresh_input()
+}
+
+fn Keyboard.refresh_input(mut k: Keyboard) {
+    let shown: Option<InputMirror> = if k.is_field_private { .Some(.Secure) } else { k.field_display() }
+    k.input = shown ?? InputMirror.Local(k.echo.clone())
+}
+
+fn Keyboard.field_display(k: Keyboard) -> Option<InputMirror> {
+    if k.focused_field is .Some(field) { field.display() } else { .None }
+}
+
+// Typing aids
+
+/// True when automatic capitalization is on for the active input. The app gives
+/// this to the suggestions.
+pub fn Keyboard.allows_auto_capital(k: Keyboard) -> bool {
+    if !k.typing_aids.auto_capital { return false }
+    if k.mode is .Talk { return true }
+    let .Some(field) = k.focused_field else { return true }
+    if field.bundle_identifier == Option.Some("com.microsoft.VSCode") { return false }
+    !(field.role is "AXSearchField" | "AXComboBox") && field.subrole != "AXSearchField"
+}
+
+fn Keyboard.can_auto_shift(k: Keyboard) -> bool {
+    k.mode is .Type && k.allows_auto_capital() && !k.is_field_private && k.input is .Mirrored { .. }
+}
+
+/// The text before and after the caret, or `None` when the aids must not act.
+fn Keyboard.aided_context(k: Keyboard) -> Option<CaretRuns> {
+    if k.mode is .Talk { return .None }
+    match k.input {
+        .Mirrored { text, caret, selection_length } => .Some(k.tracker.context(text, caret, selection_length)),
+        .Local(text) => .Some(CaretRuns { before: text.clone() }),
+        .Secure => .None,
+    }
+}
+
+fn Keyboard.track_edit(mut k: Keyboard, deleted: u64, inserted: str) {
+    if k.mode is .Type && !k.is_field_private { k.tracker.edited(k.input, deleted, inserted) }
+}
+
+// Turning presses into keystrokes
+
+fn Keyboard.post_deletes(mut k: Keyboard, count: u64) {
+    for _ in 0..count { k.post_key(.Delete, Modifiers.NONE) }
+}
+
+/// Posts the events of one key. During a repeat, the events of the key itself
+/// are repeats. The modifier keys around it are not.
+fn Keyboard.post_events(mut k: Keyboard, move events: Vec<Keystroke>) {
+    if k.is_repeating {
+        for i in 0..events.len() { events[i].is_repeat = !is_modifier_key(events[i].virtual_key) }
+    }
+    k.emit(.PostKeys(events))
+}
+
+fn is_modifier_key(virtual_key: u16) -> bool { virtual_key is 55 | 56 | 58 | 59 | 63 }
+
+fn Keyboard.send(mut k: Keyboard, text: str) {
+    if k.key_map.keystroke(text) is .Some(resolved) {
+        k.post_events(Keystroke.events(resolved.virtual_key, resolved.modifiers, k.held_at_os()))
+    } else {
+        k.emit(.TypeText(text.clone()))
+    }
+}
+
+/// Posts a named key. Without a chord, the echo follows what the key does to
+/// the text.
+fn Keyboard.post_key(mut k: Keyboard, virtual: VirtualKey, modifiers: Modifiers) {
+    k.post_events(Keystroke.events(virtual.code(), modifiers, k.held_at_os()))
+    if !k.shows_echo() || !modifiers.minus(Modifiers.SHIFT).is_empty() { return }
+    match virtual {
+        .Delete => k.set_echo(drop_last(k.echo, 1)),
+        .Return => k.set_echo(""),
+        .Space => k.append_echo(" "),
+        _ => {}
+    }
+}
+
+/// Returns false, and beeps, when no layout has a key for `character`. macOS
+/// uses the ASCII-capable layout for a shortcut on a layout without Latin
+/// letters.
+fn Keyboard.post_character(mut k: Keyboard, character: str, modifiers: Modifiers) -> bool {
+    let .Some(resolved) = k.key_map.shortcut_keystroke(character) else {
+        k.emit(.Beep)
+        return false
+    }
+    let all: Modifiers = modifiers.union(resolved.modifiers)
+    k.post_events(Keystroke.events(resolved.virtual_key, all, k.held_at_os()))
+    true
+}
+
+/// Posts each shortcut in order. Returns false at the first one with no key.
+fn Keyboard.post_steps(mut k: Keyboard, steps: [Shortcut]) -> bool {
+    k.tracker.forget_space()
+    k.tracker.forget_edit()
+    for step in steps {
+        match step.key {
+            .Virtual(virtual) => k.post_key(virtual, step.modifiers),
+            .Character(character) => {
+                if !k.post_character(character, step.modifiers) { return false }
+            }
+        }
+    }
+    true
+}

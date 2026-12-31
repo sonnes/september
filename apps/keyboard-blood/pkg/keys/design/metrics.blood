@@ -1,0 +1,367 @@
+// The sizes of the keyboard, in points, and its times, in seconds. They are the
+// values of `Metrics` of the Swift app.
+namespace keys.metrics;
+
+pub const KEY_CORNER_RADIUS: f64 = 6.0
+
+/// The surfaces that hold keys: the keyboard block, the screen, the viewer.
+pub const KEYBOARD_CORNER_RADIUS: f64 = 12.0
+pub const SURFACE_CORNER_RADIUS: f64 = 16.0
+pub const SURFACE_PADDING: f64 = 16.0
+pub const PRESS_ANIMATION: f64 = 0.08
+pub const ACTIVE_ANIMATION: f64 = 0.12
+pub const ROW_SPACING: f64 = 3.0
+pub const SECTION_SPACING: f64 = 16.0
+pub const KEYBOARD_WIDTH: f64 = 980.0
+
+/// The Debug panel, which sits at the right edge of the
+/// screen and takes its height from the keyboard beside it.
+pub const TREE_VIEWER_WIDTH: f64 = 320.0
+pub const DUAL_LABEL_GAP: f64 = 2.0
+
+/// The bar under the label of a locked modifier key. It is not in the
+/// design system.
+pub const LOCK_BAR_SIZE: keys.Size = keys.Size { width: 12.0, height: 2.0 }
+pub const DUAL_SECONDARY_LABEL_SIZE: f64 = 11.0
+
+/// The dashes of the border of an empty slot in the word row.
+pub const EMPTY_SLOT_DASH: [f64; 2] = [4.0, 3.0]
+
+/// A special key with a symbol for its label, such as ⌘, as large as a
+/// letter.
+pub const SYMBOL_LABEL_SIZE: f64 = 18.0
+
+namespace keys.metrics.keyboard;
+
+// The QWERTY block and the accent line that marks each rainbow row.
+
+pub const PADDING: f64 = 8.0
+pub const ROW_ACCENT_WIDTH: f64 = 2.0
+pub const ROW_ACCENT_OFFSET: f64 = -5.0
+pub const ROW_ACCENT_OPACITY: f64 = 0.5
+
+namespace keys.metrics.input;
+
+pub const HEIGHT: f64 = 48.0
+
+/// The shortcut suggestions that fit in the place of the bar: panel
+/// buttons with the gap of a panel between them.
+pub const SHORTCUT_COUNT: u64 = std.f64.floor(
+    (keys.metrics.KEYBOARD_WIDTH + keys.metrics.keypad.GAP)
+        / (keys.metrics.keypad.BUTTON_WIDTH + keys.metrics.keypad.GAP),
+).to_u64()
+pub const CORNER_RADIUS: f64 = 24.0
+pub const SPACING: f64 = 12.0
+pub const HORIZONTAL_PADDING: f64 = 18.0
+pub const CARET_GAP: f64 = 2.0
+pub const CARET: keys.Size = keys.Size { width: 1.5, height: 20.0 }
+pub const CARET_BLINK: f64 = 0.6
+
+namespace keys.metrics.banner;
+
+pub const HEIGHT: f64 = 36.0
+pub const CORNER_RADIUS: f64 = 10.0
+pub const SPACING: f64 = 10.0
+pub const HORIZONTAL_PADDING: f64 = 16.0
+
+namespace keys.metrics.panel;
+
+// The titles of the keypads.
+
+pub const TITLE_SPACING: f64 = 8.0
+
+/// The title of a keypad, such as "EDIT". The title and the gap under
+/// it are as tall as the tabs of the My Panel window and the gap
+/// under them. Then the buttons of the keypads and My Panel start at
+/// the same height, and System, Text, and My Panel end at the same
+/// height.
+pub const TITLE_HEIGHT: f64 = keys.metrics.detached.TAB_HEIGHT + keys.metrics.detached.TABS_BOTTOM - TITLE_SPACING
+
+namespace keys.metrics.tree;
+
+pub const PADDING: f64 = 12.0
+pub const SPACING: f64 = 10.0
+pub const HEADER_SPACING: f64 = 8.0
+pub const TITLE_SPACING: f64 = 2.0
+pub const REFRESH_BUTTON: f64 = 28.0
+pub const ROW_GAP: f64 = 1.0
+pub const LIST_BOTTOM: f64 = 8.0
+pub const COLUMN_SPACING: f64 = 6.0
+pub const INDENT: f64 = 10.0
+pub const DISCLOSURE_WIDTH: f64 = 6.0
+pub const ROW_VERTICAL_PADDING: f64 = 2.0
+pub const ROW_HORIZONTAL_PADDING: f64 = 4.0
+pub const ROW_CORNER_RADIUS: f64 = 4.0
+
+namespace keys.metrics.debug;
+
+// The Debug panel, around the tree above.
+
+pub const TABS_PADDING: f64 = 2.0
+pub const TABS_CORNER_RADIUS: f64 = 9.0
+pub const TAB_CORNER_RADIUS: f64 = 7.0
+pub const TAB_VERTICAL_PADDING: f64 = 5.0
+pub const GROUP_SPACING: f64 = 12.0
+pub const ITEM_SPACING: f64 = 4.0
+pub const BOX_PADDING: f64 = 8.0
+pub const BOX_CORNER_RADIUS: f64 = 8.0
+pub const KEY_COLUMN: f64 = 52.0
+pub const CHIP_HORIZONTAL_PADDING: f64 = 6.0
+pub const CHIP_VERTICAL_PADDING: f64 = 2.0
+
+/// A long table name shrinks to this share of its size to fit a chip.
+pub const CHIP_SCALE: f64 = 0.8
+
+namespace keys.metrics.detached;
+
+// The shortcut panels in windows of their own, from frame 1 of the
+// keyboard predictions mock.
+
+/// The gap between the keys and a panel, and between two panels.
+pub const GAP: f64 = 24.0
+pub const CORNER_RADIUS: f64 = 14.0
+
+/// The padding of a panel card. The top holds the grip.
+pub const TOP_PADDING: f64 = 18.0
+pub const SIDE_PADDING: f64 = 12.0
+
+/// The keys card has less padding at the sides.
+pub const KEYS_SIDE_PADDING: f64 = 8.0
+pub const GRIP: keys.Size = keys.Size { width: 28.0, height: 4.0 }
+pub const GRIP_TOP: f64 = 7.0
+pub const GRIP_OPACITY: f64 = 0.35
+
+/// The gap between the tabs and the grid of the My Panel window.
+pub const TABS_BOTTOM: f64 = 8.0
+pub const TAB_SPACING: f64 = 4.0
+pub const TAB_HEIGHT: f64 = 26.0
+pub const TAB_CORNER_RADIUS: f64 = 7.0
+
+namespace keys.metrics.top_row;
+
+// The input bar row: the bar, Speak in Talk mode, and the mode buttons.
+
+pub const SPACING: f64 = 16.0
+
+/// The gap between the prediction stack and the bar.
+pub const STACK_BOTTOM: f64 = 14.0
+
+/// The gap between the bar row and the keys.
+pub const KEYS_TOP: f64 = 16.0
+pub const MODE_SPACING: f64 = 12.0
+
+/// Settings stands a little apart from the modes.
+pub const SETTINGS_GAP: f64 = 8.0
+pub const MODE_CIRCLE: f64 = 44.0
+pub const MODE_LABEL_SPACING: f64 = 5.0
+pub const MODE_BORDER: f64 = 1.0
+pub const MODE_BORDER_ON: f64 = 2.0
+
+namespace keys.metrics.screen;
+
+// The keyboard window: the clipboard buttons, the bar, and the keys.
+
+pub const CLIPBOARD_REACH: f64 = keys.metrics.clipboard.BUTTONS_WIDTH + keys.metrics.top_row.SPACING
+
+/// The space from the left edge of the keys card to the keys, in
+/// Type mode.
+pub const TYPE_CARD_KEYS_INSET: f64 = keys.metrics.detached.KEYS_SIDE_PADDING
+
+/// The space from the left edge of the Talk card to the keys: the
+/// Phrases panel and the gap after it.
+pub const TALK_CARD_KEYS_INSET: f64 =
+    keys.metrics.SURFACE_PADDING + keys.metrics.keypad.WIDTH + keys.metrics.SECTION_SPACING
+
+namespace keys.metrics.keypad;
+
+// The keypads, Mine, and the Write panels: buttons that show only their
+// keys, in two columns, or in three for System. A footer block fits its
+// columns in the width of its keypad.
+
+/// The height of the grid. Mine and a message in place of a
+/// panel take the same height, so the window does not change size.
+pub const GRID_HEIGHT: f64 = BUTTON_HEIGHT * 6.0 + GAP * 5.0
+
+pub const WIDTH: f64 = 150.0
+pub const GAP: f64 = 6.0
+pub const BUTTON_HEIGHT: f64 = 44.0
+pub const BUTTON_WIDTH: f64 = (WIDTH - GAP) / 2.0
+
+/// A keypad with three columns.
+pub const WIDE_WIDTH: f64 = BUTTON_WIDTH * 3.0 + GAP * 2.0
+pub const CORNER_RADIUS: f64 = 8.0
+
+/// The icon of a button that places a window: a small screen with
+/// the part of the window filled.
+pub const REGION_ICON: keys.Size = keys.Size { width: 26.0, height: 18.0 }
+pub const REGION_ICON_CORNER_RADIUS: f64 = 3.0
+pub const REGION_ICON_STROKE: f64 = 1.25
+
+/// The space between the edge of the screen and the filled part.
+pub const REGION_ICON_INSET: f64 = 2.5
+pub const REGION_CORNER_RADIUS: f64 = 1.5
+
+/// Long keys, such as a sequence, shrink to fit the button.
+pub const KEYS_MINIMUM_SCALE: f64 = 0.7
+pub const EMPTY_SLOT_DASH: f64 = 3.0
+pub const TEXT_PADDING: f64 = 8.0
+
+/// The name that shows above a button under the pointer.
+pub const TIP_GAP: f64 = 8.0
+pub const TIP_HORIZONTAL_PADDING: f64 = 10.0
+pub const TIP_VERTICAL_PADDING: f64 = 6.0
+pub const TIP_CORNER_RADIUS: f64 = 8.0
+pub const TIP_ARROW: keys.Size = keys.Size { width: 10.0, height: 5.0 }
+pub const TIP_SHADOW_RADIUS: f64 = 6.0
+pub const TIP_SHADOW_Y: f64 = 4.0
+
+namespace keys.metrics.predictions;
+
+// The prediction stack above the input bar and the word row above the
+// keys, from frames 1 and 8 of the keyboard predictions mock.
+
+/// The gap between the rows of the stack.
+pub const ROW_SPACING: f64 = 8.0
+
+/// The gap between the history column and the model column.
+pub const COLUMN_SPACING: f64 = 16.0
+
+/// The width of one column: half of the keys.
+pub const COLUMN_WIDTH: f64 = (keys.metrics.KEYBOARD_WIDTH - COLUMN_SPACING) / 2.0
+
+/// The gap between the icon of the source and the first tile.
+pub const ICON_SPACING: f64 = 8.0
+
+/// The gap between the tiles of a row.
+pub const TILE_SPACING: f64 = 6.0
+pub const TILE_HEIGHT: f64 = 44.0
+pub const TILE_HORIZONTAL_PADDING: f64 = 14.0
+pub const TILE_CORNER_RADIUS: f64 = 8.0
+pub const STROKE_WIDTH: f64 = 1.0
+
+/// The mark in place of the words that the field already holds.
+pub const LEAD_IN_PADDING: f64 = 2.0
+pub const LEAD_IN_OPACITY: f64 = 0.7
+
+/// One row for each prediction. The stack keeps this height, so the
+/// input bar does not move when the predictions change.
+pub const STACK_HEIGHT: f64 = TILE_HEIGHT * 3.0 + ROW_SPACING * 2.0
+pub const NOTICE_HEIGHT: f64 = 58.0
+pub const NOTICE_HORIZONTAL_PADDING: f64 = 18.0
+pub const NOTICE_CORNER_RADIUS: f64 = 14.0
+pub const NOTICE_SPACING: f64 = 12.0
+
+/// The space at each side of a word in its button.
+pub const WORD_PADDING: f64 = 14.0
+
+/// The least width of a word button, so a short word is easy to hit.
+pub const WORD_MIN_WIDTH: f64 = 52.0
+pub const WORD_FONT_SIZE: f64 = 17.0
+pub const WORD_HEIGHT: f64 = 40.0
+pub const WORD_SPACING: f64 = 6.0
+pub const WORD_CORNER_RADIUS: f64 = 8.0
+
+/// The space between the words and the line under them.
+pub const WORD_ROW_LINE_PADDING: f64 = 4.0
+
+/// The space between the line and the first row of keys.
+pub const WORD_ROW_BOTTOM_SPACING: f64 = 2.0
+
+/// An accent of a held letter is a square tile as high as a word.
+pub const ACCENT_TILE: f64 = WORD_HEIGHT
+
+namespace keys.metrics.clipboard;
+
+// Cut, Copy, Paste, and History at the left of the input bar, and the
+// clipboard history in the place of the prediction stack, from the
+// clipboard history mock.
+
+pub const BUTTON_COUNT: u64 = 4
+pub const BUTTONS_WIDTH: f64 =
+    keys.metrics.top_row.MODE_CIRCLE * BUTTON_COUNT.to_f64()
+        + keys.metrics.top_row.MODE_SPACING * (BUTTON_COUNT.to_f64() - 1.0)
+pub const SPACING: f64 = keys.metrics.predictions.ROW_SPACING
+pub const CLIP_HEIGHT: f64 = keys.metrics.predictions.TILE_HEIGHT
+pub const CLIP_HORIZONTAL_PADDING: f64 = 12.0
+pub const CLIP_CORNER_RADIUS: f64 = keys.metrics.predictions.TILE_CORNER_RADIUS
+
+/// The gap between a copied text and its age.
+pub const CLIP_AGE_SPACING: f64 = 10.0
+
+/// The column of Newer, the page number, and Older.
+pub const PAGER_WIDTH: f64 = 92.0
+pub const PAGER_SPACING: f64 = 6.0
+pub const DISABLED_OPACITY: f64 = 0.4
+
+namespace keys.metrics.talk;
+
+// Talk mode: the Phrases panel, the Said list, and the Talk bar.
+
+pub const SAID_ROW_CORNER_RADIUS: f64 = 8.0
+pub const SAID_WIDTH: f64 = 432.0
+pub const SAID_ROW_MIN_HEIGHT: f64 = 48.0
+pub const SAID_ROW_SPACING: f64 = 6.0
+pub const SAID_ROW_GAP: f64 = 10.0
+pub const SAID_ROW_VERTICAL_PADDING: f64 = 8.0
+pub const SAID_ROW_HORIZONTAL_PADDING: f64 = 10.0
+
+/// The list shows the newest lines that fit beside the keys.
+pub const SAID_VISIBLE_ROWS: u64 = 5
+
+/// The accent border that shows that the text is in the keyboard.
+pub const BAR_BORDER: f64 = 2.0
+pub const CHIP_CORNER_RADIUS: f64 = 10.0
+pub const CHIP_VERTICAL_PADDING: f64 = 3.0
+pub const CHIP_HORIZONTAL_PADDING: f64 = 8.0
+pub const WORD_HIGHLIGHT_CORNER_RADIUS: f64 = 4.0
+
+namespace keys.metrics.speak;
+
+// The Speak button at the right of the Talk bar.
+
+pub const BUTTON: keys.Size = keys.Size { width: 132.0, height: 48.0 }
+pub const CONTENT_SPACING: f64 = 8.0
+pub const SPEAKER_ICON: f64 = 18.0
+pub const STOP_ICON: f64 = 14.0
+
+/// The accent ring of Stop.
+pub const STOP_BORDER: f64 = 2.0
+
+namespace keys.metrics.speech_settings;
+
+// The Voice and Speech pages of the Settings window.
+
+pub const ROW_SPACING: f64 = 12.0
+pub const DETAIL_SPACING: f64 = 2.0
+pub const RADIO: f64 = 16.0
+pub const VALUE_WIDTH: f64 = 44.0
+
+namespace keys.metrics.settings;
+
+// The Settings window. It uses the standard macOS controls, so only the
+// window and the sidebar icons have sizes of their own.
+
+pub const WINDOW_SIZE: keys.Size = keys.Size { width: 700.0, height: 560.0 }
+pub const SIDEBAR_WIDTH: f64 = 200.0
+pub const ICON_SIZE: f64 = 20.0
+pub const ICON_CORNER_RADIUS: f64 = 5.0
+
+namespace keys.metrics.user_panel;
+
+// Mine, the My Panel settings page, and the import window. From frame 3
+// of the mock.
+
+/// The gap between the lock and the name of a private button.
+pub const LOCK_SPACING: f64 = 6.0
+
+/// The keys chip at the start of a settings row.
+pub const CHIP_MIN_WIDTH: f64 = 64.0
+pub const CHIP_CORNER_RADIUS: f64 = 6.0
+pub const CHIP_HORIZONTAL_PADDING: f64 = 8.0
+pub const CHIP_VERTICAL_PADDING: f64 = 3.0
+pub const ROW_SPACING: f64 = 12.0
+pub const ROW_DETAIL_SPACING: f64 = 2.0
+pub const ACTION_SPACING: f64 = 8.0
+pub const IMPORT_WIDTH: f64 = 520.0
+pub const SHEET_WIDTH: f64 = 420.0
+pub const SHEET_PADDING: f64 = 20.0

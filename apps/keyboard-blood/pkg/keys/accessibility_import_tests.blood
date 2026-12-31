@@ -1,0 +1,226 @@
+namespace keys;
+
+// Fixture panels for the import from the Accessibility Keyboard. They are
+// written by hand from the format of the panels that ship with macOS. None of
+// them comes from the panels of a user.
+
+const FLAG_SHIFT: u64 = 0x20000
+const FLAG_CONTROL: u64 = 0x40000
+const FLAG_OPTION: u64 = 0x80000
+const FLAG_COMMAND: u64 = 0x100000
+const FLAG_FN: u64 = 0x800000
+
+fn entry(key: str, value: str) -> str { "<key>$key</key>$value" }
+fn dict(entries: [str]) -> str { "<dict>${std.text.join(entries.to_vec(), "")}</dict>" }
+fn array(items: [str]) -> str { "<array>${std.text.join(items.to_vec(), "")}</array>" }
+fn string(text: str) -> str { "<string>$text</string>" }
+
+fn press_action(code: str, flags: u64) -> str {
+    let param: str = dict([code.clone(), entry("Modifiers", "<integer>$flags</integer>")])
+    dict([entry("ActionType", string("ActionPressKeyCode")), entry("ActionParam", param)])
+}
+
+fn mac_press(code: u64, flags: u64) -> str {
+    press_action("<key>UsesMacKeyCode</key><true/><key>MacKeyCode</key><integer>$code</integer>", flags)
+}
+
+fn usb_press(usage: u64, flags: u64) -> str {
+    press_action("<key>UsesMacKeyCode</key><false/><key>USBKeyCode</key><integer>${0x70000 + usage}</integer>", flags)
+}
+
+fn type_chars(text: str) -> str {
+    let param: str = dict([entry("CharString", string(text))])
+    dict([entry("ActionType", string("ActionPressKeyCharSequence")), entry("ActionParam", param)])
+}
+
+fn macro_of(events: [str]) -> str {
+    let param: str = dict([entry("Events", array(events))])
+    dict([entry("ActionType", string("ActionPerformKeyMacro")), entry("ActionParam", param)])
+}
+
+fn panel_button(label: str, actions: [str]) -> str {
+    dict([entry("DisplayText", string(label)), entry("Actions", array(actions))])
+}
+
+fn panel_file(panels: [str]) -> Vec<u8> {
+    std.bytes.of_str("<plist version=\"1.0\">${dict([entry("Panels", dict(panels))])}</plist>")
+}
+
+fn info_file(name: str) -> Option<Vec<u8>> {
+    .Some(std.bytes.of_str("<plist>${dict([entry("ASCConfigurationDisplayName", string(name))])}</plist>"))
+}
+
+fn fixture_bundles() -> Vec<PanelBundle> {
+    let user: Vec<str> = [
+        panel_button("q", [mac_press(12, 0)]),
+        panel_button("Q", [mac_press(12, FLAG_SHIFT)]),
+        panel_button("up", [usb_press(0x52, FLAG_FN)]),
+        panel_button("Paste as Text", [mac_press(9, FLAG_SHIFT + FLAG_COMMAND)]),
+        panel_button("Word Left", [usb_press(0x50, FLAG_OPTION + FLAG_FN)]),
+        panel_button("Exit", [macro_of([mac_press(8, FLAG_CONTROL), mac_press(8, FLAG_CONTROL)])]),
+        panel_button("Rewind", [macro_of([mac_press(53, 0), mac_press(53, 0)])]),
+        panel_button("Home Address", [type_chars("1 Main Street")]),
+        panel_button("a", [type_chars("a")]),
+        panel_button("", [mac_press(1, FLAG_COMMAND)]),
+        panel_button("hunter2", [type_chars("hunter2")]),
+        panel_button("PIN", [macro_of([mac_press(35, 0), mac_press(34, 0), mac_press(45, 0), mac_press(36, 0)])]),
+        panel_button("More", [dict([entry("ActionType", string("ActionOpenPanel"))])]),
+        panel_button("", [dict([entry("ActionType", string("ActionPlaceholder"))])]),
+        dict([entry("PanelObjects", array([panel_button("Save", [mac_press(1, FLAG_COMMAND)])]))]),
+    ]
+    let system: str = panel_button("Copy", [mac_press(8, FLAG_COMMAND)])
+    let code: Vec<str> = [
+        panel_button("Start", [type_chars("claude")]),
+        panel_button("Clear", [type_chars("/clear")]),
+    ]
+    [
+        PanelBundle {
+            file_name: "Keyboard - ANSI.ascconfig",
+            definitions: panel_file([
+                entry("USER.8F2C", dict([
+                    entry("Name", string("Keyboard - ANSI")),
+                    entry("PanelObjects", array(user)),
+                ])),
+                entry("ACSH.systemPanel.kb.ANSI.small", dict([entry("PanelObjects", array([system]))])),
+            ]),
+            info: info_file("Panels"),
+        },
+        PanelBundle {
+            file_name: "code-bundle.ascconfig",
+            definitions: panel_file([entry("USER.11AA", dict([entry("PanelObjects", array(code))]))]),
+            info: info_file("Code"),
+        },
+    ]
+}
+
+/// A stub layout: the Mac key codes that the fixtures press.
+fn stub_types(code: u16, modifiers: Modifiers) -> Option<str> {
+    let plain: str = match code {
+        0 => "a",
+        1 => "s",
+        8 => "c",
+        9 => "v",
+        12 => "q",
+        34 => "i",
+        35 => "p",
+        45 => "n",
+        _ => return .None,
+    }
+    .Some(if modifiers.contains(Modifiers.SHIFT) { std.text.upper(plain) } else { plain })
+}
+
+fn import_fixture() -> Vec<ImportedPanel> { import_panels(fixture_bundles(), { c, m => stub_types(c, m) }) }
+
+fn has_action(panel: ImportedPanel, action: PanelAction) -> bool {
+    for b in panel.buttons {
+        if b.action == action { return true }
+    }
+    false
+}
+
+/// The one button that a panel with these actions imports.
+fn import_one(actions: [str]) -> Option<PanelAction> {
+    let object: str = panel_button("One", actions)
+    let bundle: PanelBundle = PanelBundle {
+        file_name: "One.ascconfig",
+        definitions: panel_file([entry("USER.1", dict([entry("PanelObjects", array([object]))]))]),
+    }
+    for p in import_panels([bundle], { c, m => stub_types(c, m) }) { return .Some(p.buttons[0].action.clone()) }
+    .None
+}
+
+test "the importer reads the panels of the user by name, not the system panels" {
+    let panels = import_fixture()
+    assert [p.name.clone() for p in panels] == ["Code", "Keyboard - ANSI"]
+    assert panels[1].id == "Keyboard - ANSI.ascconfig/USER.8F2C"
+}
+
+test "the importer makes keys, sequences, and text, and skips the standard keys" {
+    let keyboard = import_fixture()[1].clone()
+    assert has_action(keyboard, .Shortcut(paste_plain()))
+    assert has_action(keyboard, .Shortcut(Shortcut.key(Modifiers.OPTION, .Left)))
+    assert has_action(keyboard, .Sequence([interrupt(), interrupt()]))
+    let escape = Shortcut.key(Modifiers.NONE, .Escape)
+    assert has_action(keyboard, .Sequence([escape.clone(), escape]))
+    assert has_action(keyboard, .Text("1 Main Street"))
+    assert has_action(keyboard, .Text("hunter2"))
+    assert has_action(keyboard, .Text("pin\n"))
+    assert has_action(keyboard, .Shortcut(save_keys()))
+    assert [b.name.clone() for b in keyboard.buttons]
+        == ["Paste as Text", "Word Left", "Exit", "Rewind", "Home Address", "⌘S", "Text 1", "Text 2", "Save"]
+    assert keyboard.key_count() == 4
+    assert keyboard.sequence_count() == 2
+    assert keyboard.text_count() == 3
+    assert keyboard.summary() == "9 of your buttons: 4 keys, 2 sequences, 3 text"
+}
+
+test "a panel with no name takes the name of its bundle" {
+    let code = import_fixture()[0].clone()
+    assert [b.name.clone() for b in code.buttons] == ["Start", "Clear"]
+    assert code.summary() == "2 text buttons"
+}
+
+test "a bundle with no name takes the name of its folder" {
+    let bundles = fixture_bundles()
+    bundles[1].info = .None
+    let panels = import_panels(bundles, { c, m => stub_types(c, m) })
+    assert panels[0].name == "code-bundle"
+}
+
+test "no bundle gives no panels, and a broken one is skipped" {
+    let none: Vec<PanelBundle> = []
+    assert import_panels(none, { c, m => stub_types(c, m) }).is_empty()
+    let bundles = fixture_bundles()
+    bundles.push(PanelBundle { file_name: "Broken.ascconfig", definitions: std.bytes.of_str("not a plist") })
+    assert import_panels(bundles, { c, m => stub_types(c, m) }).len() == 2
+}
+
+test "a button with more than one action presses them in order" {
+    let c: str = mac_press(8, FLAG_CONTROL)
+    assert import_one([c.clone(), c]) == .Some(.Sequence([interrupt(), interrupt()]))
+}
+
+test "a macro with a modifier key, an unknown key, or another action gives no button" {
+    let c: str = mac_press(8, FLAG_CONTROL)
+    assert import_one([macro_of([mac_press(56, 0), c.clone()])]).is_none()
+    assert import_one([macro_of([mac_press(100_000, 0), c.clone()])]).is_none()
+    assert import_one([macro_of([usb_press(0xFF, 0), c.clone()])]).is_none()
+    assert import_one([macro_of([type_chars("x"), c])]).is_none()
+}
+
+test "a shifted key in a macro types its shifted character" {
+    assert import_one([macro_of([mac_press(0, FLAG_SHIFT), mac_press(49, 0), mac_press(1, 0)])]) == .Some(.Text("A s"))
+}
+
+test "a USB key code names the key at its position" {
+    assert mac_key_code(0x7_0004) == .Some(0)
+    assert mac_key_code(0x7_001D) == .Some(6)
+    assert mac_key_code(0x7_0028) == .Some(36)
+    assert mac_key_code(0x7_0045) == .Some(111)
+    assert mac_key_code(0x7_0052) == .Some(126)
+    assert mac_key_code(0x7_0064) == .Some(10)
+    assert mac_key_code(0x7_00E7) == .Some(54)
+    let unknown: Vec<i64> = [0x7_0003, 0x7_0046, 0x7_0053, 0x7_00E8, 0x0C_0004, 4, -1]
+    for code in unknown { assert mac_key_code(code).is_none() }
+}
+
+test "panels sort by name without case, and numbers by value" {
+    assert compare_names("Panel 2", "panel 10") == .Less
+    assert compare_names("alpha", "Beta") == .Less
+    assert compare_names("Code", "code") == .Equal
+    assert compare_names("Code", "Code 2") == .Less
+}
+
+test "the import choice counts the buttons of the chosen panels" {
+    let choice = ImportChoice.new(import_fixture())
+    assert choice.buttons().len() == 11
+    assert choice.text_count() == 5
+    assert choice.text_as_private
+
+    let code: str = choice.panels[0].id.clone()
+    choice.toggle(code)
+    assert choice.buttons().len() == 9
+    assert choice.text_count() == 3
+    choice.toggle(code)
+    assert choice.buttons().len() == 11
+}

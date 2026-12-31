@@ -1,0 +1,103 @@
+namespace keys;
+
+/// The characters on each side of the caret when the client gives no length.
+const NO_LENGTH_RADIUS: u64 = 100
+
+/// Fields longer than this are read as a window around the caret so keystrokes
+/// and polls do not copy whole documents over IPC.
+const WINDOW_THRESHOLD: u64 = 400
+const WINDOW_RADIUS: u64 = 200
+
+/// A length that no real field has. System Settings and some web views give
+/// `Int32.max` with no text.
+const NO_LENGTH: u64 = 2_147_483_647
+
+/// The text of a field as an input client of InputMethodKit gives it: the whole
+/// field, or a window around the caret. It has no `Show`, as `FocusedField`.
+@derive(Eq)
+pub struct FieldSnapshot {
+    pub text: str
+    /// The offset of `text` in the field.
+    pub start: u64
+    /// The selection, in field offsets.
+    pub selection: TextRange
+    /// The length of the field, or `.None` when the client gives none.
+    pub length: Option<u64>
+}
+
+/// The text of a range, and the range that the client gave.
+pub struct ClientText {
+    pub text: str
+    pub range: Option<TextRange>
+}
+
+/// The range to read from a client with this selection and length, with the
+/// rules of the Apple Accessibility Keyboard. It is `.None` when the client has
+/// no usable text. A selection of `NSNotFound` is `.None`.
+pub fn FieldSnapshot.range_to_read(selected_range: Option<TextRange>, length: u64) -> Option<TextRange> {
+    let .Some(selection) = selected_range else { return .None }
+    if length >= NO_LENGTH { return .None }
+    if length > WINDOW_THRESHOLD {
+        return .Some(ReadWindow.around(clamp_range(selection, length), length, WINDOW_RADIUS).window)
+    }
+    if length > 0 { return .Some(TextRange { location: 0, length }) }
+    let before: u64 = std.num.min(selection.location, NO_LENGTH_RADIUS)
+    let selected: u64 = std.num.min(selection.length, NO_LENGTH_RADIUS)
+    .Some(TextRange { location: selection.location - before, length: before + selected + NO_LENGTH_RADIUS })
+}
+
+/// The snapshot from what the client gave for `range_to_read`, or `.None` when
+/// it has no usable text.
+pub fn FieldSnapshot.from_read(
+    selection: TextRange,
+    length: u64,
+    move client_text: Option<ClientText>,
+) -> Option<FieldSnapshot> {
+    let .Some(read) = client_text else {
+        if length == 0 && selection.location == 0 {
+            return .Some(FieldSnapshot { text: "", start: 0, selection, length: .Some(0) })
+        }
+        return .None
+    }
+    let .Some(range) = read.range else { return .None }
+    // The password dialog of macOS gives NUL characters.
+    if range.location > selection.location || read.text.contains("\0") { return .None }
+    .Some(FieldSnapshot {
+        text: read.text,
+        start: range.location,
+        selection,
+        length: if length > 0 { .Some(length) } else { .None },
+    })
+}
+
+/// The field that the input bar mirrors. The selection is in the offsets of
+/// `text`.
+pub fn FieldSnapshot.focused_field(
+    s: FieldSnapshot,
+    move app_name: Option<str>,
+    move bundle_identifier: Option<str>,
+    role: str,
+    subrole: str,
+) -> FocusedField {
+    let location: u64 = if s.selection.location > s.start { s.selection.location - s.start } else { 0 }
+    FocusedField {
+        app_name,
+        bundle_identifier,
+        role: role.clone(),
+        subrole: subrole.clone(),
+        is_editable: true,
+        text: .Some(s.text.clone()),
+        selection: .Some(TextRange { location, length: s.selection.length }),
+    }
+}
+
+/// The range that holds `typed` right before the caret, for one edit that
+/// replaces it, as `insertText:replacementRange:` of the Apple Accessibility
+/// Keyboard. The caller replaces it only when the client gives `typed` for the
+/// range.
+pub fn range_before_caret(typed: str, selection: Option<TextRange>) -> Option<TextRange> {
+    let .Some(caret) = selection else { return .None }
+    let count: u64 = utf16_len(typed)
+    if caret.length != 0 || caret.location < count { return .None }
+    .Some(TextRange { location: caret.location - count, length: count })
+}

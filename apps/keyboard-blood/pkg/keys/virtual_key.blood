@@ -1,0 +1,141 @@
+namespace keys;
+
+/// Keys that type no character, posted by their macOS `kVK_*` code. Keys that
+/// type a character go through `KeyCodeMap`, so they follow the layout of the
+/// user.
+@derive(Copy, Eq, Hash, Show)
+pub enum VirtualKey {
+    Return,
+    Tab,
+    Space,
+    Delete,
+    Escape,
+    ForwardDelete,
+    Home,
+    PageUp,
+    End,
+    PageDown,
+    Left,
+    Right,
+    Down,
+    Up,
+    /// F1 to F12.
+    F { number: u8 },
+}
+
+const NAMED_KEYS: [VirtualKey; 14] = [
+    .Return, .Tab, .Space, .Delete, .Escape, .ForwardDelete, .Home, .PageUp, .End, .PageDown, .Left, .Right, .Down, .Up,
+]
+
+const FUNCTION_CODES: [u16; 12] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111]
+
+pub fn VirtualKey.code(k: VirtualKey) -> u16 {
+    match k {
+        .Return => 36,
+        .Tab => 48,
+        .Space => 49,
+        .Delete => 51,
+        .Escape => 53,
+        .ForwardDelete => 117,
+        .Home => 115,
+        .PageUp => 116,
+        .End => 119,
+        .PageDown => 121,
+        .Left => 123,
+        .Right => 124,
+        .Down => 125,
+        .Up => 126,
+        .F(number) => FUNCTION_CODES[number.to_u64() - 1],
+    }
+}
+
+pub fn VirtualKey.from_code(code: u16) -> Option<VirtualKey> {
+    for k in NAMED_KEYS {
+        if k.code() == code { return .Some(k) }
+    }
+    for n in 1..=12 {
+        let k: VirtualKey = VirtualKey.F(n.to_u8())
+        if k.code() == code { return .Some(k) }
+    }
+    .None
+}
+
+/// The name used in panel JSON ("return", "pageDown", "f5").
+pub fn VirtualKey.name(k: VirtualKey) -> str {
+    match k {
+        .Return => "return",
+        .Tab => "tab",
+        .Space => "space",
+        .Delete => "delete",
+        .Escape => "escape",
+        .ForwardDelete => "forwardDelete",
+        .Home => "home",
+        .PageUp => "pageUp",
+        .End => "end",
+        .PageDown => "pageDown",
+        .Left => "left",
+        .Right => "right",
+        .Down => "down",
+        .Up => "up",
+        .F(number) => "f$number",
+    }
+}
+
+pub fn VirtualKey.from_name(name: str) -> Option<VirtualKey> { key_named({ n => n == name }) }
+
+/// The key whose name is `name` in lowercase.
+pub fn VirtualKey.from_lower_name(name: str) -> Option<VirtualKey> { key_named({ n => std.text.lower(n) == name }) }
+
+fn key_named(matches: (str) -> bool) -> Option<VirtualKey> {
+    for k in NAMED_KEYS {
+        if matches(k.name()) { return .Some(k) }
+    }
+    for n in 1..=12 {
+        let k: VirtualKey = VirtualKey.F(n.to_u8())
+        if matches(k.name()) { return .Some(k) }
+    }
+    .None
+}
+
+pub fn VirtualKey.spoken_name(k: VirtualKey) -> str {
+    match k {
+        .Return => "Return",
+        .Tab => "Tab",
+        .Space => "Space",
+        .Delete => "Delete",
+        .Escape => "Escape",
+        .ForwardDelete => "Forward Delete",
+        .Left => "Left Arrow",
+        .Right => "Right Arrow",
+        .Up => "Up Arrow",
+        .Down => "Down Arrow",
+        .Home => "Home",
+        .End => "End",
+        .PageUp => "Page Up",
+        .PageDown => "Page Down",
+        .F(number) => "F$number",
+    }
+}
+
+/// The glyph shown on a shortcut hint (⌫, ↩, ⇥ …), or the name.
+pub fn VirtualKey.hint(k: VirtualKey) -> str {
+    match k {
+        .Return => "↩",
+        .Tab => "⇥",
+        .Delete => "⌫",
+        .Escape => "⎋",
+        .Space => "␣",
+        .Left => "←",
+        .Right => "→",
+        .Up => "↑",
+        .Down => "↓",
+        .PageUp => "⇞",
+        .PageDown => "⇟",
+        _ => k.spoken_name(),
+    }
+}
+
+/// Keys that repeat while held, as on a hardware keyboard.
+pub fn VirtualKey.repeats_when_held(k: VirtualKey) -> bool {
+    k is .Delete | .ForwardDelete | .Left | .Right | .Up | .Down | .Space
+}

@@ -1,0 +1,113 @@
+namespace keys;
+
+/// A range of UTF-16 units, the unit of `AXSelectedTextRange`.
+@derive(Copy, Eq, Show)
+pub struct TextRange {
+    pub location: u64
+    pub length: u64 = 0
+}
+
+/// What the app in front has focused, as read over the accessibility API. It
+/// has no `Show`, so that no log can hold the text of a field.
+@derive(Eq)
+pub struct FocusedField {
+    /// `.None` when the owning process reports no name.
+    pub app_name: Option<str> = .None
+    /// `.None` when the owning process reports no bundle identifier.
+    pub bundle_identifier: Option<str> = .None
+    /// `AXTextField`, `AXTextArea`, `AXComboBox`, or another role.
+    pub role: str
+    /// `AXSecureTextField`, `AXDesktop`… or empty when the element has none.
+    pub subrole: str = ""
+    pub is_editable: bool = false
+    /// A password field. macOS hides its value from us, and we must not keep
+    /// one of our own.
+    pub is_secure: bool = false
+    /// `.None` when the app exposes no text at all (Terminal, most canvases).
+    pub text: Option<str> = .None
+    pub selection: Option<TextRange> = .None
+}
+
+/// True for the subrole of a password field.
+pub fn is_secure_subrole(subrole: str) -> bool { subrole == "AXSecureTextField" }
+
+/// True when the focused element takes text: a password field, an editable
+/// value, or a text role. Terminal exposes a text area with no settable value,
+/// so the role counts by itself. A button, a list, the desktop, or a web page
+/// that the user only reads is not, even with a selection. The Finder desktop
+/// reports a caret.
+pub fn FocusedField.is_text_input(f: FocusedField) -> bool {
+    if f.subrole == "AXDesktop" { return false }
+    f.is_secure || f.is_editable || f.role is "AXTextField" | "AXTextArea" | "AXComboBox" | "AXSearchField"
+}
+
+/// How the input bar should show this field, or `.None` when the field gives
+/// us nothing to show and our own echo has to stand in.
+pub fn FocusedField.display(f: FocusedField) -> Option<InputMirror> {
+    if f.is_secure { return .Some(InputMirror.Secure) }
+    if !f.is_editable { return .None }
+    let .Some(text) = f.text.clone() else { return .None }
+    let length: u64 = utf16_len(text)
+    // A missing selection means "we do not know": the caret goes where the
+    // next character would land.
+    let r: TextRange = clamp_range(f.selection ?? TextRange { location: length }, length)
+    .Some(InputMirror.Mirrored { text, caret: r.location, selection_length: r.length })
+}
+
+/// The field with no text, for a field that holds private text.
+pub fn FocusedField.without_text(f: FocusedField) -> FocusedField {
+    FocusedField { text: .None, selection: .None, ..f.clone() }
+}
+
+fn clamp_range(r: TextRange, count: u64) -> TextRange {
+    let location: u64 = std.num.min(r.location, count)
+    TextRange { location, length: std.num.min(r.length, count - location) }
+}
+
+/// The part of a long field to read.
+@derive(Copy, Eq, Show)
+pub struct ReadWindow {
+    pub window: TextRange
+    /// The selection, measured from the start of the window.
+    pub selection: TextRange
+}
+
+/// `radius` UTF-16 units on each side of the selection, inside a field of
+/// `count` units.
+pub fn ReadWindow.around(selection: TextRange, count: u64, radius: u64) -> ReadWindow {
+    let start: u64 = std.num.min(if selection.location > radius { selection.location - radius } else { 0 }, count)
+    ReadWindow {
+        window: TextRange { location: start, length: std.num.min(count - start, selection.length + 2 * radius) },
+        selection: TextRange { location: selection.location - start, length: selection.length },
+    }
+}
+
+/// The text of a field and its exact selection.
+@derive(Eq)
+pub struct CleanRead {
+    pub text: str
+    pub selection: TextRange
+}
+
+/// Strips `U+FEFF` void spacers from each slice of a text-marker paragraph
+/// read.
+pub fn CleanRead.from_markers(before: str, selected: str, after: str) -> CleanRead {
+    let text: str = strip_spacers(before)
+    let clean_selected: str = strip_spacers(selected)
+    let selection: TextRange = TextRange { location: utf16_len(text), length: utf16_len(clean_selected) }
+    text.push(clean_selected)
+    text.push(strip_spacers(after))
+    CleanRead { text, selection }
+}
+
+/// Strips `U+FEFF` void spacers from a text while it moves the selection
+/// across the removed spacers. A missing selection is the end of the text.
+pub fn CleanRead.from_text(text: str, selection: Option<TextRange>) -> CleanRead {
+    let count: u64 = utf16_len(text)
+    let r: TextRange = clamp_range(selection ?? TextRange { location: count }, count)
+    let start: u64 = utf16_to_byte(text, r.location)
+    let end: u64 = utf16_to_byte(text, r.location + r.length)
+    CleanRead.from_markers(text[0..start].clone(), text[start..end].clone(), text[end..text.len()].clone())
+}
+
+priv fn strip_spacers(text: str) -> str { text.replace("\u{FEFF}", "") }

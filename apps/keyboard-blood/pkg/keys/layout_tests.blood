@@ -1,0 +1,70 @@
+namespace keys;
+
+priv fn near(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 0.001 }
+
+/// The left and the right edge of a key.
+priv fn edges(id: str) -> (f64, f64) {
+    for row in layout_rows(.Regular) {
+        let widths: Vec<f64> = row.widths(980.0, 3.0)
+        let left: f64 = 0.0
+        for i in 0..row.keys.len() {
+            if row.keys[i].id == id { return (left, left + widths[i]) }
+            left += widths[i] + 3.0
+        }
+    }
+    (0.0, 0.0)
+}
+
+test "key ids are unique so the views can identify them" {
+    let seen: Set<str> = Set.new()
+    for row in layout_rows(.Regular) {
+        for k in row.keys { assert seen.insert(k.id.clone()) }
+    }
+}
+
+test "VoiceOver hears the name of each special key, not its symbol" {
+    let cases: [(str, str); 21] = [
+        ("esc", "Escape"), ("f5", "F5"), ("fn", "Function"), ("capslock", "Caps Lock"), ("return", "Return"),
+        ("delete", "Delete"), ("control-left", "Control"), ("option-left", "Option"), ("command-right", "Command"),
+        ("key-q", "Q"), ("home", "Home"), ("end", "End"), ("page-up", "Page Up"), ("page-down", "Page Down"),
+        ("forward-delete", "Forward Delete"), ("arrow-left", "Left Arrow"), ("arrow-up", "Up Arrow"),
+        ("screenshot", "Screenshot"), ("lock-screen", "Lock Screen"), ("control-right", "Control"),
+        ("key-1", "1, shift for !"),
+    ]
+    for c in cases { assert layout_key(c.0).accessibility_label() == c.1 }
+}
+
+test "every row fills the width it is given" {
+    for row in layout_rows(.Regular) {
+        let filled: f64 = 4.0 * (row.keys.len() - 1).to_f64()
+        for w in row.widths(500.0, 4.0) { filled += w }
+        assert near(filled, 500.0)
+    }
+}
+
+test "each row is 16 units wide, as on a Keychron K2" {
+    for size in KEY_SIZES {
+        for row in layout_rows(size) {
+            let units: f64 = 0.0
+            for k in row.keys { units += k.weight }
+            assert near(units, 16.0)
+        }
+    }
+}
+
+test "the keys of the right column line up from row to row" {
+    let column: [str; 6] = ["lock-screen", "home", "page-up", "page-down", "end", "arrow-right"]
+    let first: (f64, f64) = edges("lock-screen")
+    for id in column {
+        assert near(edges(id).0, first.0)
+        assert near(edges(id).1, 980.0)
+    }
+    assert near(edges("arrow-up").0, edges("arrow-down").0)
+    assert near(edges("arrow-up").1, edges("arrow-down").1)
+}
+
+test "only the Lock Screen key acts when the button comes up" {
+    for row in layout_rows(.Regular) {
+        for k in row.keys { assert k.acts_on_release() == (k.id == "lock-screen") }
+    }
+}

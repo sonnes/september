@@ -1,0 +1,170 @@
+namespace keys;
+
+@derive(Eq, Show)
+pub enum Glyph {
+    Text { text: str },
+    /// An SF Symbol name.
+    Symbol { name: str },
+}
+
+@derive(Copy, Eq, Show)
+pub enum ModifierLook {
+    Off,
+    /// On for the next key only.
+    Latched,
+    /// On until the next tap.
+    Locked,
+}
+
+/// What a key shows for the current modifier state.
+@derive(Eq, Show)
+pub struct KeyFace {
+    pub glyph: Glyph
+    /// The secondary symbol drawn above `glyph` when the key displays two
+    /// layers, or `.None` when the key shows a single full-size character.
+    pub secondary: Option<str> = .None
+    /// True when Shift shapes the displayed character.
+    pub is_shifted: bool
+    /// The state of a modifier key. Other keys are always `.Off`.
+    pub look: ModifierLook = .Off
+    pub accessibility_label: str
+}
+
+pub fn ModifierState.look(s: ModifierState, modifier: Modifiers) -> ModifierLook {
+    if s.locked.contains(modifier) {
+        .Locked
+    } else if s.latched.union(s.mac).contains(modifier) {
+        .Latched
+    } else {
+        .Off
+    }
+}
+
+/// `layout` gives what the keyboard layout of the user displays on the key.
+pub fn KeyDefinition.face(k: KeyDefinition, state: ModifierState, layout: KeyCodeMap) -> KeyFace {
+    let is_shifted: bool = state.active().contains(Modifiers.SHIFT)
+    match k.action {
+        .Function(number) => {
+            if !state.holds_chord() && MediaKey.on_function_key(number) is .Some(media) {
+                return KeyFace {
+                    glyph: Glyph.Symbol(media.symbol_name()),
+                    is_shifted,
+                    accessibility_label: media.spoken_name(),
+                }
+            }
+            KeyFace { glyph: Glyph.Text(k.label.clone()), is_shifted, accessibility_label: k.accessibility_label() }
+        }
+        .System(system) => KeyFace {
+            glyph: Glyph.Symbol(system.symbol_name()),
+            is_shifted,
+            accessibility_label: k.accessibility_label(),
+        },
+        .Modifier(modifier) => {
+            let look: ModifierLook = state.look(modifier)
+            let name: str = k.accessibility_label()
+            KeyFace {
+                glyph: modifier_glyph(k, modifier, look),
+                is_shifted,
+                look,
+                accessibility_label: if look is .Locked { "$name, locked" } else { name },
+            }
+        }
+        .Character(base) => character_face(k, base, state, layout),
+        .Virtual(_) => KeyFace {
+            glyph: Glyph.Text(k.label.clone()),
+            is_shifted,
+            accessibility_label: k.accessibility_label(),
+        },
+    }
+}
+
+priv fn single(text: str, label: str, is_shifted: bool) -> KeyFace {
+    KeyFace { glyph: Glyph.Text(text.clone()), is_shifted, accessibility_label: label.clone() }
+}
+
+/// `secondary` shows only when it adds something to `primary`.
+priv fn layered(primary: str, move secondary: Option<str>, label: str) -> KeyFace {
+    match move secondary {
+        .Some(symbol) => KeyFace {
+            glyph: Glyph.Text(primary.clone()),
+            accessibility_label: "$primary, shift for $symbol",
+            secondary: .Some(symbol),
+            is_shifted: false,
+        },
+        .None => single(primary, label, false),
+    }
+}
+
+priv fn character_face(k: KeyDefinition, base: str, state: ModifierState, layout: KeyCodeMap) -> KeyFace {
+    let active: Modifiers = state.active()
+    let shift_option: Modifiers = Modifiers.SHIFT.union(Modifiers.OPTION)
+    let plain: str = layout.display(base, Modifiers.NONE) ?? std.text.lower(k.label)
+    let upper: str = uppercase(plain)
+    let is_letter: bool = std.text.lower(plain) != upper
+    let has_manual_shift: bool = state.has_manual_shift()
+
+    // 1. Control or Command active: single base key character without Shift or Option symbol layers.
+    if active.overlaps(Modifiers.CONTROL.union(Modifiers.COMMAND)) {
+        return single(plain, if is_letter { upper } else { plain }, false)
+    }
+
+    // 2. Option active without Control or Command.
+    if active.contains(Modifiers.OPTION) {
+        if has_manual_shift {
+            let primary: str = layout.display(base, shift_option) ?? (k.secondary_label.clone() ?? state.apply(plain))
+            return single(primary, primary, true)
+        }
+        let fallback: str = if state.is_auto_shifted { plain } else { state.apply(plain) }
+        let primary: str = layout.display(base, Modifiers.OPTION) ?? fallback
+        let secondary: Option<str> = match layout.display(base, shift_option) {
+            .Some(symbol) if symbol != primary && symbol != uppercase(primary) => .Some(symbol),
+            _ => .None,
+        }
+        return layered(primary, move secondary, primary)
+    }
+
+    // 3. Manual or hardware Shift without Control, Command, or Option.
+    if has_manual_shift {
+        if k.kind is .Standard {
+            let primary: str = state.apply(plain)
+            return single(primary, uppercase(primary), true)
+        }
+        let primary: str = layout.display(base, Modifiers.SHIFT) ?? (k.secondary_label.clone() ?? plain)
+        return single(primary, primary, true)
+    }
+
+    // 4. Auto-Shift: shifts only standard letters; non-letter dual keys show single unshifted glyph.
+    if state.is_auto_shifted {
+        if k.kind is .Standard && is_letter { return single(upper, upper, true) }
+        return single(plain, plain, false)
+    }
+
+    // 5. Plain or Caps Lock only.
+    if k.kind is .Standard {
+        let primary: str = state.apply(plain)
+        return single(primary, if is_letter { upper } else { primary }, false)
+    }
+    let candidate: Option<str> = match layout.display(base, Modifiers.SHIFT) {
+        .Some(symbol) => .Some(symbol),
+        .None => k.secondary_label.clone(),
+    }
+    let secondary: Option<str> = match move candidate {
+        .Some(symbol) if symbol != plain => .Some(symbol),
+        _ => .None,
+    }
+    layered(plain, move secondary, plain)
+}
+
+priv fn modifier_glyph(k: KeyDefinition, modifier: Modifiers, look: ModifierLook) -> Glyph {
+    if modifier == Modifiers.SHIFT {
+        return match look {
+            .Off => Glyph.Symbol("shift"),
+            .Latched => Glyph.Symbol("shift.fill"),
+            .Locked => Glyph.Symbol("capslock.fill"),
+        }
+    }
+    if modifier == Modifiers.CAPS_LOCK {
+        return if look is .Off { Glyph.Symbol("capslock") } else { Glyph.Symbol("capslock.fill") }
+    }
+    Glyph.Text(k.label.clone())
+}

@@ -1,0 +1,121 @@
+namespace keys;
+
+fn password() -> FocusedField { FocusedField { is_secure: true, ..chat_field("") } }
+
+fn shows_field(b: Board, text: str) -> bool {
+    b.keyboard.input == InputMirror.Mirrored { text: text.clone(), caret: utf16_len(text), selection_length: 0 }
+}
+
+/// Presses a private text button, and answers with the text of the Keychain.
+fn Board.press_private(mut b: Board, text: Option<str>) {
+    let asked = b.keyboard.perform(.PrivateText("home"))
+    assert asked == [.ReadPrivateText("home")]
+    b.keep(b.keyboard.private_text_read(text.clone()))
+}
+
+test "with nothing focused the bar shows what we typed ourselves" {
+    let b = board()
+    b.keyboard.focus_changed(.None)
+    b.perform(.Text("x"))
+    assert b.shows("x")
+}
+
+test "a readable field is mirrored in place of our echo, and leaving it gives a fresh echo" {
+    let b = board()
+    b.perform(.Text("x"))
+    b.focus(chat_field("hello"))
+    assert shows_field(b, "hello")
+    b.focus(chat_field("hello!"))
+    assert shows_field(b, "hello!")
+    b.keyboard.focus_changed(.None)
+    assert b.shows("")
+}
+
+test "a secure field shows nothing and clears what we typed" {
+    let b = board()
+    b.perform(.Text("secr"))
+    b.focus(password())
+    assert b.keyboard.input == .Secure
+    assert b.keyboard.hides_field_text()
+    b.perform(.Text("pw"))
+    assert b.typed == ["secr", "pw"]
+    b.keyboard.focus_changed(.None)
+    assert b.shows("")
+}
+
+test "the app name comes from the focused field, and a field with no app name keeps the name we have" {
+    let b = board()
+    assert b.keyboard.app_name == .None
+    b.focus(chat_field("hello"))
+    assert b.keyboard.app_name == .Some("Messages")
+    b.keyboard.app_changed(.Some("Safari"))
+    b.focus(FocusedField { app_name: .None, ..chat_field("hello") })
+    assert b.keyboard.app_name == .Some("Safari")
+    b.keyboard.app_changed(.None)
+    assert b.keyboard.app_name == .None
+}
+
+test "switching apps drops what we typed and the field we were mirroring" {
+    let b = board()
+    b.perform(.Text("draft"))
+    b.keyboard.app_changed(.Some("Safari"))
+    assert b.shows("")
+    b.focus(chat_field("hello"))
+    b.keyboard.app_changed(.Some("Notes"))
+    assert b.shows("")
+    assert b.keyboard.focused_field.is_none()
+}
+
+test "a private text button types the text, echoes nothing, and hides the field" {
+    let b = board()
+    b.focus(chat_field("Hi"))
+    b.press_private(.Some("1 Main Street"))
+    assert b.typed == ["1 Main Street"]
+    assert b.keyboard.is_field_private
+    assert b.keyboard.input == .Secure
+    b.focus(chat_field("Hi 1 Main Street"))
+    assert b.keyboard.input == .Secure
+    let .Some(field) = b.keyboard.focused_field else { fail std.NotFound {} }
+    assert field.text == .None
+    assert field.app_name == .Some("Messages")
+}
+
+test "keys typed after private text are not echoed" {
+    let b = board()
+    b.press_private(.Some("1 Main Street"))
+    b.perform(.Text("!"))
+    b.tap(["key-a"])
+    b.keyboard.focus_changed(.None)
+    assert b.keyboard.input == .Secure
+    assert b.typed == ["1 Main Street", "!"]
+}
+
+test "the private state ends when the focus moves or the app changes" {
+    let b = board()
+    b.press_private(.Some("1 Main Street"))
+    b.keyboard.focus_moved()
+    assert !b.keyboard.is_field_private
+    b.focus(chat_field("New field"))
+    assert shows_field(b, "New field")
+    b.press_private(.Some("1 Main Street"))
+    b.keyboard.app_changed(.Some("Notes"))
+    assert !b.keyboard.is_field_private
+    assert b.shows("")
+}
+
+test "a focus move with no private text clears the local echo" {
+    let b = board()
+    b.perform(.Text("abc"))
+    b.keyboard.focus_moved()
+    assert b.shows("")
+}
+
+test "private text that the Keychain does not give beeps, types nothing, and keeps the modifier" {
+    let b = board()
+    b.tap(["shift-left"])
+    b.press_private(.None)
+    assert b.typed.is_empty()
+    assert !b.keyboard.is_field_private
+    assert b.beeps() == 1
+    assert b.keyboard.modifiers.active() == Modifiers.SHIFT
+}

@@ -1,0 +1,270 @@
+namespace keys;
+
+/// A value of a property list, as far as the import of panels needs it. It has
+/// no `Show`, because the panels often hold passwords as plain text.
+pub enum Plist {
+    Text { text: str }
+    Number { value: i64 }
+    Flag { value: bool }
+    List { items: Vec<Plist> }
+    Dict { entries: Map<str, Plist> }
+    /// A date, a real, data, or a null.
+    Other
+}
+
+/// The bytes are not a property list. It does not say more, because the bytes
+/// can be private.
+@derive(Copy, Eq, Show)
+pub enum PlistError {
+    Malformed
+}
+
+/// The deepest value, and the most values, that a property list can hold. They
+/// stop a file whose values refer to each other in a loop.
+const PLIST_DEPTH: u64 = 64
+const PLIST_VALUES: u64 = 1_000_000
+
+/// Reads a binary or an XML property list.
+pub fn Plist.parse(bytes: [u8]) -> Plist fails { PlistError } {
+    if bytes.len >= 8 && bytes[0..8] == std.bytes.of_str("bplist00").view_of() {
+        BinaryPlist.parse(bytes)?
+    } else {
+        parse_xml_plist(bytes)?
+    }
+}
+
+pub fn Plist.text(p: Plist) -> Option<str> { if p is .Text(text) { .Some(text.clone()) } else { .None } }
+
+pub fn Plist.number(p: Plist) -> Option<i64> { if p is .Number(value) { .Some(value) } else { .None } }
+
+pub fn Plist.flag(p: Plist) -> Option<bool> { if p is .Flag(value) { .Some(value) } else { .None } }
+
+/// The items of a list. Another value gives none.
+pub fn Plist.items(p: Plist) -> Vec<Plist> { if p is .List(items) { items.clone() } else { [] } }
+
+/// The value of a key of a dictionary. `Other` stands for a missing one.
+pub fn Plist.get(p: Plist, key: str) -> Plist {
+    if p is .Dict(entries) { entries.lookup(key) ?? .Other } else { .Other }
+}
+
+pub fn Plist.has(p: Plist, key: str) -> bool { if p is .Dict(entries) { entries.contains(key) } else { false } }
+
+/// The keys of a dictionary, sorted.
+pub fn Plist.sorted_keys(p: Plist) -> Vec<str> {
+    let .Dict(entries) = p else { return [] }
+    let names: Vec<str> = entries.keys_view().to_vec()
+    names.sort()
+    names
+}
+
+// The binary format: a header, the objects, a table with the offset of each
+// object, and a trailer of 32 bytes. All numbers are big-endian.
+
+@derive(Copy)
+struct BinaryPlist {
+    offset_size: u64
+    ref_size: u64
+    count: u64
+    table: u64
+    left: u64
+}
+
+fn BinaryPlist.parse(bytes: [u8]) -> Plist fails { PlistError } {
+    if bytes.len < 40 { fail .Malformed }
+    let trailer: u64 = bytes.len - 32
+    let reader: BinaryPlist = BinaryPlist {
+        offset_size: bytes[trailer + 6].to_u64(),
+        ref_size: bytes[trailer + 7].to_u64(),
+        count: big_endian(bytes, trailer + 8, 8)?,
+        table: big_endian(bytes, trailer + 24, 8)?,
+        left: PLIST_VALUES,
+    }
+    let top: u64 = big_endian(bytes, trailer + 16, 8)?
+    reader.object(bytes, top, 0)?
+}
+
+fn BinaryPlist.object(mut r: BinaryPlist, bytes: [u8], index: u64, depth: u64) -> Plist fails { PlistError } {
+    if index >= r.count || r.count > bytes.len || r.table > bytes.len || depth > PLIST_DEPTH || r.left == 0 {
+        fail .Malformed
+    }
+    r.left -= 1
+    let at: u64 = big_endian(bytes, r.table + index * r.offset_size, r.offset_size)?
+    if at >= bytes.len { fail .Malformed }
+    let kind: u8 = bytes[at] >> 4
+    let low: u64 = (bytes[at] & 15).to_u64()
+    match kind {
+        0 => if low == 8 { .Flag(false) } else if low == 9 { .Flag(true) } else { .Other },
+        1 => {
+            if low > 3 { return .Other }
+            let size: u64 = 1 << low
+            let value: u64 = big_endian(bytes, at + 1, size)?
+            // Only a number of 8 bytes has a sign.
+            let is_negative: bool = value >> 63 == 1
+            .Number(if is_negative { -(value ^ std.u64.MAX).to_i64() - 1 } else { value.to_i64() })
+        }
+        5 => {
+            let (start, length) = object_length(bytes, at, low)?
+            let run: [u8] = slice_of(bytes, start, length)?
+            .Text(std.text.from_utf8_slice(run) catch { _ => fail PlistError.Malformed })
+        }
+        6 => {
+            let (start, length) = object_length(bytes, at, low)?
+            if length > bytes.len { fail .Malformed }
+            .Text(utf16_be_text(slice_of(bytes, start, length * 2)?))
+        }
+        10 => {
+            let (start, length) = object_length(bytes, at, low)?
+            let items: Vec<Plist> = []
+            for i in 0..length {
+                let item: u64 = big_endian(bytes, start + i * r.ref_size, r.ref_size)?
+                items.push(r.object(bytes, item, depth + 1)?)
+            }
+            .List(items)
+        }
+        13 => {
+            let (start, length) = object_length(bytes, at, low)?
+            let entries: Map<str, Plist> = Map.new()
+            for i in 0..length {
+                let key: u64 = big_endian(bytes, start + i * r.ref_size, r.ref_size)?
+                let value: u64 = big_endian(bytes, start + (length + i) * r.ref_size, r.ref_size)?
+                let .Text(name) = r.object(bytes, key, depth + 1)? else { fail .Malformed }
+                entries.insert(name, r.object(bytes, value, depth + 1)?)
+            }
+            .Dict(entries)
+        }
+        _ => .Other,
+    }
+}
+
+/// Where the content of an object starts, and its length. A length of 15 or
+/// more comes as a number object after the marker.
+fn object_length(bytes: [u8], at: u64, low: u64) -> (u64, u64) fails { PlistError } {
+    if low < 15 { return (at + 1, low) }
+    let marker: u64 = big_endian(bytes, at + 1, 1)?
+    if marker >> 4 != 1 || marker & 15 > 3 { fail .Malformed }
+    let size: u64 = 1 << (marker & 15)
+    let length: u64 = big_endian(bytes, at + 2, size)?
+    if length > bytes.len { fail .Malformed }
+    (at + 2 + size, length)
+}
+
+fn slice_of(bytes: [u8], start: u64, length: u64) -> [u8] fails { PlistError } {
+    if start > bytes.len || length > bytes.len - start { fail .Malformed }
+    bytes[start..start + length]
+}
+
+fn big_endian(bytes: [u8], at: u64, size: u64) -> u64 fails { PlistError } {
+    if size == 0 || size > 8 { fail .Malformed }
+    let value: u64 = 0
+    for b in slice_of(bytes, at, size)? { value = value << 8 | b.to_u64() }
+    value
+}
+
+fn utf16_be_text(units: [u8]) -> str {
+    let out: str = ""
+    let count: u64 = units.len / 2
+    let i: u64 = 0
+    while i < count {
+        let unit: u32 = std.bytes.load_u16_be(units, i * 2).to_u32()
+        i += 1
+        let scalar: u32 = unit
+        if unit >= 0xD800 && unit < 0xE000 {
+            scalar = 0xFFFD
+            if unit < 0xDC00 && i < count {
+                let low: u32 = std.bytes.load_u16_be(units, i * 2).to_u32()
+                if low >= 0xDC00 && low < 0xE000 {
+                    scalar = 0x10000 + (unit - 0xD800) * 0x400 + (low - 0xDC00)
+                    i += 1
+                }
+            }
+        }
+        std.text.push_char(mut out, std.text.Char(scalar))
+    }
+    out
+}
+
+// The XML format: `<plist>` holds one value.
+
+fn parse_xml_plist(bytes: [u8]) -> Plist fails { PlistError } {
+    let scanner: xml.Scanner = xml.Scanner.new()
+    scanner.push(bytes)
+    scanner.finish()
+    loop {
+        let token: xml.Token = next_token(mut scanner)?
+        if token.kind == .StartTag && token.named(scanner.buffer(), "plist") { break }
+        if token.kind == .StartTag || token.kind == .EmptyTag { fail .Malformed }
+    }
+    let first: xml.Token = next_tag(mut scanner)?
+    xml_value(mut scanner, first, 0)?
+}
+
+fn next_token(mut scanner: xml.Scanner) -> xml.Token fails { PlistError } {
+    let step: xml.Step = scanner.next() catch { _ => fail PlistError.Malformed }
+    if step is .Token(token) { token } else { fail .Malformed }
+}
+
+/// The next start, end, or empty tag. Text between tags is only space.
+fn next_tag(mut scanner: xml.Scanner) -> xml.Token fails { PlistError } {
+    loop {
+        let token: xml.Token = next_token(mut scanner)?
+        if token.kind == .StartTag || token.kind == .EndTag || token.kind == .EmptyTag { return token }
+    }
+}
+
+fn xml_value(mut scanner: xml.Scanner, tag: xml.Token, depth: u64) -> Plist fails { PlistError } {
+    if tag.kind == .EndTag || depth > PLIST_DEPTH { fail .Malformed }
+    let name: str = std.text.from_utf8_slice(tag.local(scanner.buffer())) catch { _ => fail PlistError.Malformed }
+    let is_empty: bool = tag.kind == .EmptyTag
+    match name {
+        "dict" => {
+            let entries: Map<str, Plist> = Map.new()
+            while !is_empty {
+                let next: xml.Token = next_tag(mut scanner)?
+                if next.kind == .EndTag { break }
+                if !next.named(scanner.buffer(), "key") { fail .Malformed }
+                let key: str = if next.kind == .EmptyTag { "" } else { xml_text(mut scanner)? }
+                let value: xml.Token = next_tag(mut scanner)?
+                entries.insert(key, xml_value(mut scanner, value, depth + 1)?)
+            }
+            .Dict(entries)
+        }
+        "array" => {
+            let items: Vec<Plist> = []
+            while !is_empty {
+                let next: xml.Token = next_tag(mut scanner)?
+                if next.kind == .EndTag { break }
+                items.push(xml_value(mut scanner, next, depth + 1)?)
+            }
+            .List(items)
+        }
+        _ => {
+            let text: str = if is_empty { "" } else { xml_text(mut scanner)? }
+            match name {
+                "string" => .Text(text),
+                "integer" => .Number(std.num.parse_i64(text.trim()) catch { _ => fail PlistError.Malformed }),
+                "true" => .Flag(true),
+                "false" => .Flag(false),
+                "real" | "date" | "data" => .Other,
+                _ => fail .Malformed,
+            }
+        }
+    }
+}
+
+/// The text up to the end tag.
+fn xml_text(mut scanner: xml.Scanner) -> str fails { PlistError } {
+    let out: str = ""
+    loop {
+        let token: xml.Token = next_token(mut scanner)?
+        match token.kind {
+            .Text => out.push(xml.decode(token.content(scanner.buffer()))),
+            .Cdata => {
+                let raw: [u8] = token.content(scanner.buffer())
+                out.push(std.text.from_utf8_slice(raw) catch { _ => fail PlistError.Malformed })
+            }
+            .EndTag => return out,
+            .Comment | .Pi => {}
+            .StartTag | .EmptyTag | .Declaration => fail .Malformed,
+        }
+    }
+}

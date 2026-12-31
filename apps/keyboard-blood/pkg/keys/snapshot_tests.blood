@@ -1,0 +1,88 @@
+namespace keys;
+
+/// Reads a client that holds `text`, reports `length`, and has its caret at
+/// `caret`.
+priv fn read_client(text: str, caret: u64, length: u64) -> Option<FieldSnapshot> {
+    let selection: TextRange = TextRange { location: caret }
+    let .Some(r) = FieldSnapshot.range_to_read(.Some(selection), length) else { return .None }
+    let count: u64 = utf16_len(text)
+    let start: u64 = std.num.min(r.location, count)
+    let end: u64 = std.num.min(r.location + r.length, count)
+    let read: ClientText = ClientText {
+        text: utf16_slice(text, start, end),
+        range: .Some(TextRange { location: start, length: end - start }),
+    }
+    FieldSnapshot.from_read(selection, length, .Some(read))
+}
+
+priv fn repeated(count: u64) -> str {
+    let text: str = ""
+    for _ in 0..count { text.push("a") }
+    text
+}
+
+test "the reader gives the whole field and its caret when the client gives a length" {
+    assert read_client("See you soon", 7, 12) == .Some(FieldSnapshot {
+        text: "See you soon",
+        start: 0,
+        selection: TextRange { location: 7 },
+        length: .Some(12),
+    })
+}
+
+test "the reader windows long fields around the caret" {
+    let .Some(s) = read_client(repeated(1000), 500, 1000) else { fail std.NotFound {} }
+    assert s.start == 300
+    assert s.text.len() == 400
+    assert s.length == .Some(1000)
+}
+
+test "the reader gives 100 characters around the caret when the client gives a length of 0" {
+    let .Some(s) = read_client(repeated(300), 150, 0) else { fail std.NotFound {} }
+    assert s.start == 50
+    assert s.text.len() == 200
+    assert s.length.is_none()
+}
+
+test "a client with no caret, or with the length of no text, gives no snapshot" {
+    assert FieldSnapshot.range_to_read(.None, 1).is_none()
+    assert read_client("x", 1, 2_147_483_647).is_none()
+}
+
+test "a client that gives a wrong range, or no range, gives no snapshot" {
+    let caret: TextRange = TextRange { location: 2 }
+    assert FieldSnapshot.from_read(caret, 5, .Some(ClientText { text: "o", range: .None })).is_none()
+    let late: ClientText = ClientText { text: "o", range: .Some(TextRange { location: 4, length: 1 }) }
+    assert FieldSnapshot.from_read(caret, 5, .Some(late)).is_none()
+}
+
+test "a client that gives NUL characters, as the password dialog of macOS does, gives no snapshot" {
+    assert read_client("\0\0\0\0", 4, 4).is_none()
+}
+
+test "a client that gives no text for an empty field gives an empty snapshot" {
+    let .Some(s) = FieldSnapshot.from_read(TextRange { location: 0 }, 0, .None) else { fail std.NotFound {} }
+    assert s.text.is_empty()
+    assert FieldSnapshot.from_read(TextRange { location: 3 }, 0, .None).is_none()
+}
+
+test "a snapshot of a window becomes a field with the caret inside the window" {
+    let s: FieldSnapshot = FieldSnapshot {
+        text: "hello world",
+        start: 40,
+        selection: TextRange { location: 45 },
+        length: .None,
+    }
+    let field: FocusedField = s.focused_field(.Some("Code"), .Some("com.microsoft.VSCode"), "AXTextArea", "")
+    assert field.text == .Some("hello world")
+    assert field.bundle_identifier == .Some("com.microsoft.VSCode")
+    assert field.selection == .Some(TextRange { location: 5 })
+    assert !field.is_secure
+}
+
+test "the typed word before the caret is one range to replace" {
+    assert range_before_caret("recieve", .Some(TextRange { location: 9 })) == .Some(TextRange { location: 2, length: 7 })
+    assert range_before_caret("recieve", .Some(TextRange { location: 3 })).is_none()
+    assert range_before_caret("a", .Some(TextRange { location: 9, length: 1 })).is_none()
+    assert range_before_caret("a", .None).is_none()
+}

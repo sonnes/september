@@ -1,0 +1,142 @@
+namespace keys;
+
+fn Board.down(mut b: Board, id: str, ms: u64) { b.keep(b.keyboard.down(.Key(layout_key(id)), at_ms(ms))) }
+
+/// Runs each tick up to `ms`, as the app does.
+fn Board.wait_until(mut b: Board, ms: u64) {
+    while b.keyboard.deadline() is .Some(at) {
+        if at > at_ms(ms) { return }
+        b.keep(b.keyboard.tick(at))
+    }
+}
+
+fn hold_of(b: Board, id: str) -> HoldBehavior { b.keyboard.hold_behavior(layout_key(id)) }
+
+test "a letter holds as a letter with its accents in the case it types" {
+    let b = board()
+    assert hold_of(b, "key-e") == .Letter(["é", "è"])
+    assert hold_of(b, "key-b") == .Letter([])
+    b.tap(["shift-left"])
+    assert hold_of(b, "key-e") == .Letter(["É", "È"])
+    b.tap(["shift-left", "shift-left", "capslock"])
+    assert hold_of(b, "key-a") == .Letter(["À"])
+}
+
+test "Delete, Space, an arrow, and the characters that are not letters repeat" {
+    let b = board()
+    for id in ["delete", "space", "key-1", "arrow-left"] { assert hold_of(b, id) == .Repeats }
+    b.tap(["shift-left", "option-left"])
+    assert hold_of(b, "arrow-left") == .Repeats
+}
+
+test "a chord, or an arrow or Delete under Command or Control, acts once" {
+    for id in ["command-left", "control-left"] {
+        let b = board()
+        b.tap([id.clone()])
+        for held in ["key-c", "arrow-left", "delete"] { assert hold_of(b, held) == .Once }
+    }
+}
+
+test "the modifiers, Return, Escape, Tab, and the system keys act once" {
+    let b = board()
+    for id in ["shift-left", "command-left", "capslock", "return", "esc", "tab", "screenshot", "lock-screen"] {
+        assert hold_of(b, id) == .Once
+    }
+}
+
+test "volume and brightness repeat while held, play or pause does not" {
+    let b = board()
+    assert hold_of(b, "f12") == .Repeats
+    assert hold_of(b, "f1") == .Repeats
+    assert hold_of(b, "f8") == .Once
+}
+
+test "a held key repeats with the modifiers of its first press, and marks its events as repeats" {
+    let b = board()
+    b.keyboard.timing = KeyTiming { press_and_hold: false, ..QUICK }
+    b.tap(["shift-left"])
+    b.reset()
+    b.down("key-a", 0)
+    b.wait_until(500)
+    b.keyboard.up("key-a")
+    b.wait_until(3000)
+    assert b.shows("AA")
+    assert b.keyboard.modifiers.active() == Modifiers.NONE
+    let letters: Vec<Keystroke> = []
+    for e in b.posted {
+        if e.virtual_key == 0 && e.is_down { letters.push(e) }
+    }
+    assert [e.is_repeat for e in letters] == [false, true]
+    assert letters.all({ e => e.flags == Modifiers.SHIFT })
+    // The Shift around the repeat is not a repeat.
+    assert !b.posted.any({ e => e.virtual_key == 56 && e.is_repeat })
+}
+
+test "an up of another key does not end the press" {
+    let b = board()
+    b.keyboard.timing = QUICK
+    b.down("delete", 0)
+    b.keyboard.up("key-a")
+    b.wait_until(500)
+    assert b.deletes() == 2
+}
+
+test "a held letter shows its accents, and a pick replaces the letter" {
+    let b = board()
+    b.keyboard.timing = QUICK
+    b.down("key-e", 0)
+    b.wait_until(500)
+    b.keyboard.up("key-e")
+    assert b.keyboard.accent_choices == ["é", "è"]
+    b.reset()
+    b.keep(b.keyboard.choose_accent("é"))
+    assert b.downs() == [VirtualKey.Delete.code()]
+    assert b.typed == ["é"]
+    assert b.shows("é")
+    assert b.keyboard.accent_choices.is_empty()
+}
+
+test "a press on another key closes the accents" {
+    let b = board()
+    b.keyboard.timing = QUICK
+    b.down("key-e", 0)
+    b.wait_until(500)
+    b.tap(["key-a"])
+    assert b.keyboard.accent_choices.is_empty()
+}
+
+test "in Talk mode an accent replaces the letter in the bar" {
+    let b = board()
+    b.set_mode(.Talk)
+    b.tap(["key-e"])
+    b.keep(b.keyboard.choose_accent("é"))
+    assert b.keyboard.talk.text == "é"
+    assert b.posted.is_empty() && b.typed.is_empty()
+}
+
+test "a button and a control tell the app when they act, after the delay of Slow Keys" {
+    let b = board()
+    b.keyboard.timing = SLOW
+    b.keep(b.keyboard.down(.Button { id: "save", action: .Shortcut(chord(Modifiers.COMMAND, "s")) }, at_ms(0)))
+    assert b.others.is_empty() && b.posted.is_empty()
+    b.wait_until(250)
+    assert b.others == [.Pressed("save")]
+    assert b.downs() == [55, 1]
+    b.reset()
+    b.keep(b.keyboard.down(.Control("settings"), at_ms(1000)))
+    b.keyboard.up("settings")
+    b.wait_until(3000)
+    assert b.others.is_empty()
+}
+
+test "the deadline is the first of the press and the pointer" {
+    let b = board()
+    b.keyboard.timing = QUICK
+    assert b.keyboard.deadline() == .None
+    b.down("delete", 0)
+    b.keyboard.pointer.moved(Point { x: 1.0, y: 1.0 }, at_ms(0))
+    assert b.keyboard.deadline() == .Some(at_ms(400))
+    b.keep(b.keyboard.tick(at_ms(400)))
+    assert b.keyboard.pointer.point == .Some(Point { x: 1.0, y: 1.0 })
+    assert b.keyboard.deadline() == .Some(at_ms(500))
+}

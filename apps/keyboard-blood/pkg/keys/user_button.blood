@@ -1,0 +1,37 @@
+namespace keys;
+
+/// One button of My Panel. A text action holds its text, and the database
+/// holds it too. A private text action holds the ID of the button, and the
+/// Keychain holds its text.
+@derive(Eq, Show)
+pub struct UserButton {
+    pub id: str
+    pub name: str
+    pub action: PanelAction
+}
+
+/// The full name. It never holds the text of a private button.
+pub fn UserButton.accessibility_label(b: UserButton) -> str { b.action.accessibility_label(b.name) }
+
+/// Reads the buttons in the My Panel file of older versions: a list of
+/// `{"id": …, "name": …, "action": {…}}`. The action of a private button takes
+/// the ID of the button.
+pub fn UserButton.list_from_json(text: str) -> Vec<UserButton> fails { PanelError, std.json.Bad } {
+    let bytes: Vec<u8> = std.bytes.of_str(text)
+    let list: std.json.Cursor = std.json.Cursor.new(bytes)
+    let buttons: Vec<UserButton> = []
+    while list.next_elem()? is .Some(item) {
+        let id: str = item.field("id")?.as_str()?
+        let action: PanelAction = PanelAction.from_cursor(item.field("action")?, .Some(id.clone()))?
+        buttons.push(UserButton { id, name: item.field("name")?.as_str()?, action })
+    }
+    buttons
+}
+
+/// A button to add to My Panel, from the settings or from an import. `MyPanel`
+/// decides where the text of a text action goes.
+@derive(Eq, Show)
+pub struct NewButton {
+    pub name: str
+    pub action: PanelAction
+}

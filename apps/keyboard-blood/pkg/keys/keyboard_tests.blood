@@ -1,0 +1,430 @@
+namespace keys;
+
+test "typing a letter posts that key and echoes it" {
+    let b = board()
+    b.tap(["key-a"])
+    assert b.posted == [
+        Keystroke { virtual_key: 0, is_down: true },
+        Keystroke { virtual_key: 0, is_down: false },
+    ]
+    assert b.shows("a")
+}
+
+test "a latched shift uppercases exactly one letter" {
+    let b = board()
+    b.tap(["shift-left", "key-a"])
+    assert b.last_flags() == Modifiers.SHIFT
+    assert b.shows("A")
+    b.tap(["key-s"])
+    assert b.last_flags() == Modifiers.NONE
+    assert b.shows("As")
+}
+
+test "caps lock stays on until tapped again, and is never held at the OS" {
+    let b = board()
+    b.tap(["capslock"])
+    assert b.posted.is_empty()
+    b.tap(["key-a", "key-s"])
+    assert b.shows("AS")
+    b.tap(["capslock", "key-a"])
+    assert b.shows("ASa")
+}
+
+test "a latched command makes the next letter a shortcut, not text" {
+    let b = board()
+    b.tap(["command-left", "key-c"])
+    assert b.downs() == [55, 8]
+    assert b.last_flags() == Modifiers.COMMAND
+    assert b.shows("")
+}
+
+test "fn and a letter make a shortcut, not text" {
+    let b = board()
+    b.tap(["fn", "key-a"])
+    assert b.downs() == [63, 0]
+    assert b.last_flags() == Modifiers.FUNCTION
+    assert b.shows("")
+}
+
+test "shift plus a dual key types the shifted symbol" {
+    let b = board()
+    b.tap(["shift-left", "key-1"])
+    assert b.shows("!")
+}
+
+test "delete removes the last character and return clears the line" {
+    let b = board()
+    b.tap(["key-a", "key-s", "delete"])
+    assert b.shows("a")
+    b.tap(["space"])
+    assert b.shows("a ")
+    b.tap(["return"])
+    assert b.shows("")
+}
+
+test "Return submits the text before its key, and a chord with Return does not" {
+    let b = board()
+    let effects = b.keyboard.press(.Key(layout_key("return")))
+    assert effects.len() == 2
+    assert effects[0] == .Submit
+    b.tap(["command-left", "return"])
+    assert b.others.is_empty()
+}
+
+test "a chord with delete leaves the echo as it is, from a key or a panel" {
+    let b = board()
+    b.tap(["key-a"])
+    b.perform(.Shortcut(Shortcut.key(Modifiers.COMMAND, .Delete)))
+    assert b.shows("a")
+    b.tap(["command-left", "delete"])
+    assert b.shows("a")
+}
+
+test "a new input source changes the keys that typing posts, and Option types its layer" {
+    let b = board()
+    b.keyboard.key_map = KeyCodeMap.from_probe({ code, modifiers =>
+        if code != 12 {
+            ""
+        } else if modifiers == Modifiers.NONE {
+            "a"
+        } else if modifiers == Modifiers.OPTION {
+            "å"
+        } else if modifiers == Modifiers.OPTION.union(Modifiers.SHIFT) {
+            "Å"
+        } else {
+            ""
+        }
+    })
+    b.tap(["key-a"])
+    assert b.downs() == [12]
+    b.keyboard.clear_echo()
+    b.tap(["option-left", "key-a"])
+    assert b.shows("å")
+    b.tap(["option-left", "shift-left", "key-a"])
+    assert b.shows("åÅ")
+    b.set_mode(.Talk)
+    b.tap(["option-left", "key-a", "option-left", "shift-left", "key-a"])
+    assert b.keyboard.talk.text == "åÅ"
+}
+
+test "a shortcut on a layout without its letter uses the ASCII-capable layout" {
+    let cyrillic = KeyCodeMap.new(
+        { code, _ => if code == 6 { "я" } else { "" } },
+        { code, _ => if code == 6 { "z" } else { "" } },
+        { code, _ => if code == 6 { "я" } else { "" } },
+    )
+    let b = board_on(cyrillic)
+    b.perform(.Shortcut(chord(Modifiers.COMMAND, "z")))
+    assert b.downs() == [55, 6]
+    b.reset()
+    b.tap(["command-left", "key-z"])
+    assert b.downs() == [55, 6]
+}
+
+test "a shortcut with no key on any layout beeps and keeps the modifier" {
+    let b = board()
+    b.tap(["command-left", "key-q"])
+    assert b.downs() == [55]
+    assert b.beeps() == 1
+    b.tap(["key-c"])
+    assert b.last_flags() == Modifiers.COMMAND
+    b.tap(["key-a"])
+    assert b.last_flags() == Modifiers.NONE
+}
+
+test "characters the layout cannot produce go out as text" {
+    let b = board()
+    b.keep(b.keyboard.press(.Key(KeyDefinition {
+        id: "emoji",
+        kind: .Standard,
+        label: "🙂",
+        action: .Character("🙂"),
+    })))
+    assert b.typed == ["🙂"]
+    assert b.posted.is_empty()
+}
+
+// The F-row and the system keys
+
+test "an F-key with no modifier, or under caps lock, sends its media key" {
+    let b = board()
+    b.tap(["f8"])
+    assert b.others == [.PressMedia(.PlayPause)]
+    assert b.posted.is_empty()
+    b.reset()
+    b.tap(["capslock", "f12"])
+    assert b.others == [.PressMedia(.VolumeUp)]
+}
+
+test "an F-key under a latched modifier sends the F-key with it, and uses up the latch" {
+    let b = board()
+    b.tap(["command-left", "f8"])
+    assert b.downs() == [55, VirtualKey.F(8).code()]
+    assert b.last_flags() == Modifiers.COMMAND
+    assert b.others.is_empty()
+    b.tap(["f8"])
+    assert b.others == [.PressMedia(.PlayPause)]
+    b.reset()
+    b.tap(["fn", "f1"])
+    assert b.downs() == [63, VirtualKey.F(1).code()]
+    assert b.last_flags() == Modifiers.FUNCTION
+}
+
+test "an F-key under an fn that macOS holds sends the F-key and no fn down" {
+    let b = board()
+    b.mac(Modifiers.FUNCTION)
+    b.tap(["f1"])
+    assert b.downs() == [VirtualKey.F(1).code()]
+    assert b.last_flags() == Modifiers.FUNCTION
+    assert b.others.is_empty()
+}
+
+test "a media key works in Talk mode and types nothing" {
+    let b = board()
+    b.set_mode(.Talk)
+    b.tap(["f8"])
+    assert b.others == [.PressMedia(.PlayPause)]
+    assert b.keyboard.talk.text.is_empty()
+}
+
+test "Home posts the Home key with a latched shift, and uses up the latch" {
+    let b = board()
+    b.tap(["shift-left", "home"])
+    assert b.downs() == [56, VirtualKey.Home.code()]
+    assert b.last_flags() == Modifiers.SHIFT
+    b.tap(["key-a"])
+    assert b.last_flags() == Modifiers.NONE
+}
+
+test "Screenshot posts Shift-Command-4 in Type mode and in Talk mode" {
+    for mode in [KeyboardMode.Type, .Talk] {
+        let b = board()
+        b.set_mode(mode)
+        b.tap(["screenshot"])
+        assert b.downs() == [56, 55, 21]
+        assert b.last_flags() == COMMAND_SHIFT
+        assert b.keyboard.talk.text.is_empty()
+    }
+}
+
+test "Lock Screen posts Control-Command-Q and keeps a latched modifier" {
+    let b = board()
+    b.tap(["shift-left"])
+    b.reset()
+    b.tap(["lock-screen"])
+    assert b.downs() == [59, 55, 12]
+    assert b.last_flags() == Modifiers.CONTROL.union(Modifiers.COMMAND)
+    b.tap(["key-a"])
+    assert b.last_flags() == Modifiers.SHIFT
+}
+
+// The modifiers at the OS
+
+test "a tapped modifier goes down at the OS at once" {
+    let b = board()
+    b.tap(["shift-left"])
+    assert b.posted == [Keystroke { virtual_key: 56, flags: Modifiers.SHIFT, is_down: true }]
+}
+
+test "a key after a latched modifier is posted inside it, and then the modifier goes up" {
+    let b = board()
+    b.tap(["command-left"])
+    b.reset()
+    b.tap(["key-c"])
+    assert b.posted == [
+        Keystroke { virtual_key: 8, flags: Modifiers.COMMAND, is_down: true },
+        Keystroke { virtual_key: 8, flags: Modifiers.COMMAND, is_down: false },
+        Keystroke { virtual_key: 55, is_down: false },
+    ]
+}
+
+test "a locked modifier stays down at the OS until the third tap" {
+    let b = board()
+    b.tap(["command-left", "command-left"])
+    assert b.posted.len() == 1
+    b.reset()
+    b.tap(["key-c"])
+    assert [e.virtual_key for e in b.posted] == [8, 8]
+    b.reset()
+    b.tap(["command-right"])
+    assert b.posted == [Keystroke { virtual_key: 55, is_down: false }]
+}
+
+test "two latched modifiers go up in reverse order" {
+    let b = board()
+    b.tap(["command-left", "shift-left"])
+    b.reset()
+    b.tap(["key-z"])
+    assert [e.virtual_key for e in b.posted] == [6, 6, 55, 56]
+    assert b.posted[0].flags == COMMAND_SHIFT
+    assert b.posted[3].flags == Modifiers.NONE
+}
+
+test "a key or a click from another source uses up a latched modifier and keeps a locked one" {
+    let b = board()
+    b.tap(["shift-left", "command-left", "command-left"])
+    b.reset()
+    b.keep(b.keyboard.other_input_pressed())
+    assert b.posted == [Keystroke { virtual_key: 56, flags: Modifiers.COMMAND, is_down: false }]
+    b.reset()
+    b.keep(b.keyboard.other_input_pressed())
+    assert b.posted.is_empty()
+    b.tap(["key-c"])
+    assert b.last_flags() == Modifiers.COMMAND
+}
+
+test "Talk mode releases the modifiers at the OS, and Type mode holds those that are still on" {
+    let b = board()
+    b.tap(["option-left"])
+    b.reset()
+    b.set_mode(.Talk)
+    assert b.posted == [Keystroke { virtual_key: 58, is_down: false }]
+    b.reset()
+    b.tap(["control-left"])
+    assert b.posted.is_empty()
+    b.set_mode(.Type)
+    assert b.posted == [
+        Keystroke { virtual_key: 59, flags: Modifiers.CONTROL, is_down: true },
+        Keystroke { virtual_key: 58, flags: Modifiers.CONTROL.union(Modifiers.OPTION), is_down: true },
+    ]
+}
+
+test "a quit releases every modifier that the keyboard holds at the OS" {
+    let b = board()
+    b.tap(["control-left", "control-left"])
+    b.reset()
+    b.keep(b.keyboard.release_modifiers())
+    assert b.posted == [Keystroke { virtual_key: 59, is_down: false }]
+    assert b.keyboard.release_modifiers().is_empty()
+}
+
+test "a modifier that macOS holds goes into the next keys without a posted down" {
+    let b = board()
+    b.mac(Modifiers.SHIFT)
+    b.tap(["key-a"])
+    assert b.last_flags() == Modifiers.SHIFT
+    b.tap(["key-a"])
+    assert b.shows("AA")
+    b.mac(Modifiers.NONE)
+    b.tap(["key-a"])
+    assert b.shows("AAa")
+    assert b.posted.all({ e => e.virtual_key == 0 })
+}
+
+test "a latched Command that the hardware then holds stays down until the hardware lets go" {
+    let b = board()
+    b.tap(["command-left"])
+    b.mac(Modifiers.COMMAND)
+    b.reset()
+    b.tap(["key-c"])
+    assert b.last_flags() == Modifiers.COMMAND
+    b.tap(["key-v"])
+    assert b.last_flags() == Modifiers.COMMAND
+    assert [e.virtual_key for e in b.posted] == [8, 8, 9, 9]
+    b.reset()
+    b.mac(Modifiers.NONE)
+    assert b.posted == [Keystroke { virtual_key: 55, is_down: false }]
+}
+
+test "a modifier that macOS holds gets no down when the keyboard latches it" {
+    let b = board()
+    b.mac(Modifiers.COMMAND)
+    b.tap(["command-left"])
+    assert b.posted.is_empty()
+    b.mac(Modifiers.NONE)
+    assert b.posted == [Keystroke { virtual_key: 55, flags: Modifiers.COMMAND, is_down: true }]
+}
+
+test "a modifier that macOS holds is never posted, also after Talk mode" {
+    let b = board()
+    b.mac(Modifiers.COMMAND)
+    b.set_mode(.Talk)
+    b.set_mode(.Type)
+    b.keep(b.keyboard.release_modifiers())
+    assert b.posted.is_empty()
+}
+
+// Panel buttons
+
+test "a panel return clears the echo and a panel delete drops one character" {
+    let b = board()
+    b.tap(["key-a", "key-s"])
+    b.perform(.Shortcut(bare_key(.Delete)))
+    assert b.shows("a")
+    b.perform(.Shortcut(bare_key(.Return)))
+    assert b.shows("")
+}
+
+test "a panel shortcut posts its whole combination" {
+    let b = board()
+    b.perform(.Shortcut(chord(COMMAND_SHIFT, "z")))
+    assert b.downs() == [56, 55, 6]
+    assert b.last_flags() == COMMAND_SHIFT
+}
+
+test "a sequence presses each step in order with its modifiers" {
+    let b = board()
+    b.perform(.Sequence([chord(Modifiers.COMMAND, "a"), chord(Modifiers.CONTROL, "c")]))
+    assert b.downs() == [55, 0, 59, 8]
+    assert b.last_flags() == Modifiers.CONTROL
+}
+
+test "a text action is typed verbatim and uses up a latched modifier" {
+    let b = board()
+    b.tap(["shift-left"])
+    b.perform(.Text("Hello"))
+    assert b.typed == ["Hello"]
+    b.tap(["key-a"])
+    assert b.last_flags() == Modifiers.NONE
+    assert b.shows("Helloa")
+}
+
+test "a panel button sends only its own shortcut, and a latched or held modifier does not add to it" {
+    let b = board()
+    b.tap(["shift-left"])
+    b.mac(Modifiers.COMMAND)
+    b.reset()
+    b.perform(.Shortcut(bare_key(.Down)))
+    assert b.downs() == [VirtualKey.Down.code()]
+    assert b.posted[0].flags == Modifiers.NONE
+    assert b.keyboard.modifiers.latched.is_empty()
+}
+
+test "a scroll button scrolls where the pointer last rested, in both modes, and keeps a latched modifier" {
+    let b = board()
+    let point = Point { x: 300.0, y: 200.0 }
+    b.keyboard.pointer.clicked(point)
+    b.tap(["shift-left"])
+    b.reset()
+    b.perform(.Scroll(.Down))
+    assert b.keyboard.modifiers.active() == Modifiers.SHIFT
+    assert b.posted.is_empty()
+    b.set_mode(.Talk)
+    b.perform(.Scroll(.Up))
+    assert b.others == [.Scroll { direction: .Down, point }, .Scroll { direction: .Up, point }]
+}
+
+test "a scroll button beeps when the pointer has rested nowhere yet" {
+    let b = board()
+    b.perform(.Scroll(.Down))
+    assert b.others == [.Beep]
+}
+
+test "a window button places the window in both modes, presses no key, and keeps a latched modifier" {
+    let b = board()
+    b.tap(["shift-left"])
+    b.reset()
+    b.perform(.Window(.LeftHalf))
+    assert b.posted.is_empty()
+    assert b.keyboard.modifiers.active() == Modifiers.SHIFT
+    b.set_mode(.Talk)
+    b.perform(.Window(.RightHalf))
+    assert b.others == [.PlaceWindow(.LeftHalf), .PlaceWindow(.RightHalf)]
+}
+
+test "a shown effect never holds a text" {
+    let secret = "4111 1111"
+    let typed: Effect = .TypeText(secret.clone())
+    let spoken: Effect = .Speak { text: secret.clone(), is_new: true }
+    assert !"$typed $spoken".contains(secret)
+}

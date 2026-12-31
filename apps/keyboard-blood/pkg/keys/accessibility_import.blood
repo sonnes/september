@@ -1,0 +1,318 @@
+namespace keys;
+
+/// One panel of the Accessibility Keyboard, with the buttons that the user
+/// made.
+@derive(Eq, Show)
+pub struct ImportedPanel {
+    pub id: str
+    pub name: str
+    pub buttons: Vec<NewButton>
+}
+
+pub fn ImportedPanel.key_count(p: ImportedPanel) -> u64 { p.count({ a => a is .Shortcut(_) }) }
+
+pub fn ImportedPanel.sequence_count(p: ImportedPanel) -> u64 { p.count({ a => a is .Sequence(_) }) }
+
+pub fn ImportedPanel.text_count(p: ImportedPanel) -> u64 { p.count({ a => a is .Text(_) }) }
+
+fn ImportedPanel.count(p: ImportedPanel, matches: (PanelAction) -> bool) -> u64 {
+    let count: u64 = 0
+    for b in p.buttons {
+        if matches(b.action) { count += 1 }
+    }
+    count
+}
+
+/// "45 of your buttons: 31 keys, 2 sequences, 12 text", or "21 text buttons"
+/// for a panel of text only.
+pub fn ImportedPanel.summary(p: ImportedPanel) -> str {
+    let texts: u64 = p.text_count()
+    if texts == p.buttons.len() { return counted(texts, "text button") }
+    let parts: Vec<str> = []
+    if p.key_count() > 0 { parts.push(counted(p.key_count(), "key")) }
+    if p.sequence_count() > 0 { parts.push(counted(p.sequence_count(), "sequence")) }
+    if texts > 0 { parts.push("$texts text") }
+    "${p.buttons.len()} of your buttons: ${std.text.join(parts, ", ")}"
+}
+
+fn counted(count: u64, noun: str) -> str { if count == 1 { "1 $noun" } else { "$count ${noun}s" } }
+
+/// What the user picks in the import window: the panels to import, and whether
+/// text goes to the Keychain. Text is private by default, because the
+/// Accessibility Keyboard keeps it in a plain file.
+pub struct ImportChoice {
+    pub panels: Vec<ImportedPanel>
+    /// The IDs of the panels to import.
+    pub chosen: Set<str>
+    pub text_as_private: bool = true
+}
+
+/// All panels are chosen at first.
+pub fn ImportChoice.new(move panels: Vec<ImportedPanel>) -> ImportChoice {
+    let chosen: Set<str> = Set.new()
+    for p in panels { chosen.insert(p.id.clone()) }
+    ImportChoice { panels, chosen }
+}
+
+pub fn ImportChoice.toggle(mut c: ImportChoice, id: str) {
+    if c.chosen.contains(id) { let _ = c.chosen.remove(id) } else { let _ = c.chosen.insert(id.clone()) }
+}
+
+pub fn ImportChoice.buttons(c: ImportChoice) -> Vec<NewButton> {
+    let buttons: Vec<NewButton> = []
+    for p in c.panels {
+        if c.chosen.contains(p.id) { buttons.append_cloned(p.buttons) }
+    }
+    buttons
+}
+
+pub fn ImportChoice.text_count(c: ImportChoice) -> u64 {
+    let count: u64 = 0
+    for p in c.panels {
+        if c.chosen.contains(p.id) { count += p.text_count() }
+    }
+    count
+}
+
+/// The files of one `.ascconfig` bundle in the folder of the Accessibility
+/// Keyboard, `~/Library/Application Support/com.apple.AssistiveControl/`. The
+/// app reads them.
+pub struct PanelBundle {
+    /// The name of the bundle folder, such as "Panels.ascconfig".
+    pub file_name: str
+    /// `Contents/Resources/PanelDefinitions.plist`.
+    pub definitions: Vec<u8>
+    /// `Contents/Info.plist`, if the bundle has one.
+    pub info: Option<Vec<u8>> = .None
+}
+
+/// The panels that the user made in the Accessibility Keyboard and that have
+/// buttons to import, by name.
+///
+/// It makes keys from `ActionPressKeyCode`, sequences from
+/// `ActionPerformKeyMacro`, and text from `ActionPressKeyCharSequence`. It
+/// skips the system panels, the standard keys, which the keyboard already has,
+/// and a bundle that does not read. These panels often hold passwords as plain
+/// text, so nothing here shows a value.
+///
+/// `types` gives what the keyboard layout of the user types for a Mac key code
+/// with the given modifiers.
+pub fn import_panels(bundles: [PanelBundle], types: (u16, Modifiers) -> Option<str>) -> Vec<ImportedPanel> {
+    let panels: Vec<ImportedPanel> = []
+    for bundle in bundles {
+        let read: Option<Plist> = try Plist.parse(bundle.definitions)
+        if read is .Some(definitions) { panels.append_cloned(bundle.panels(definitions, types)) }
+    }
+    panels.sort_by({ a, b => compare_names(a.name, b.name) })
+    panels
+}
+
+fn PanelBundle.panels(
+    bundle: PanelBundle,
+    definitions: Plist,
+    types: (u16, Modifiers) -> Option<str>,
+) -> Vec<ImportedPanel> {
+    let found: Vec<ImportedPanel> = []
+    let by_id: Plist = definitions.get("Panels")
+    for key in by_id.sorted_keys() {
+        if key.starts_with("ACSH.") { continue }
+        let panel: Plist = by_id.get(key)
+        let reader: PanelReader = PanelReader {}
+        reader.walk(panel.get("PanelObjects"), types)
+        if reader.buttons.is_empty() { continue }
+        found.push(ImportedPanel {
+            id: "${bundle.file_name}/$key",
+            name: non_empty(panel.get("Name")) ?? bundle.display_name(),
+            buttons: reader.buttons,
+        })
+    }
+    found
+}
+
+fn PanelBundle.display_name(b: PanelBundle) -> str {
+    if b.info is .Some(bytes) {
+        let info: Option<Plist> = try Plist.parse(bytes)
+        if info is .Some(plist) && non_empty(plist.get("ASCConfigurationDisplayName")) is .Some(name) {
+            return name
+        }
+    }
+    b.file_name.replace(".ascconfig", "")
+}
+
+/// Collects the buttons of a panel and of its groups, in order.
+struct PanelReader {
+    buttons: Vec<NewButton> = []
+    unnamed_text: u64 = 0
+}
+
+fn PanelReader.walk(
+    mut r: PanelReader,
+    objects: Plist,
+    types: (u16, Modifiers) -> Option<str>,
+) {
+    for object in objects.items() {
+        r.walk(object.get("PanelObjects"), types)
+        if imported_action(object.get("Actions").items(), types) is .Some(action) {
+            let name: str = r.name(non_empty(object.get("DisplayText")), action)
+            r.buttons.push(NewButton { name, action })
+        }
+    }
+}
+
+/// The name of a button. A text button whose label is its own text gets a
+/// plain name, because the name shows on screen and the text can be a
+/// password.
+fn PanelReader.name(mut r: PanelReader, label: Option<str>, action: PanelAction) -> str {
+    if action.keys_label() is .Some(pressed) { return if label is .Some(name) { name.clone() } else { pressed } }
+    if label is .Some(name) && action is .Text(text) && std.text.lower(name) != std.text.lower(trim_whitespace(text)) {
+        return name.clone()
+    }
+    r.unnamed_text += 1
+    "Text ${r.unnamed_text}"
+}
+
+fn imported_action(actions: [Plist], types: (u16, Modifiers) -> Option<str>) -> Option<PanelAction> {
+    if actions.len == 1 {
+        let param: Plist = actions[0].get("ActionParam")
+        match actions[0].get("ActionType").text() ?? "" {
+            "ActionPressKeyCharSequence" => imported_text(param.get("CharString").text() ?? ""),
+            "ActionPerformKeyMacro" => imported_keys(param.get("Events").items(), types),
+            "ActionPressKeyCode" => imported_keys(actions, types),
+            _ => .None,
+        }
+    } else {
+        // A button with more than one action presses them in order.
+        imported_keys(actions, types)
+    }
+}
+
+/// Text, or `None` for the one-letter text of a standard key.
+fn imported_text(text: str) -> Option<PanelAction> { if text.len() <= 1 { .None } else { .Some(.Text(text.clone())) } }
+
+/// Keys from a list of `ActionPressKeyCode` actions: one shortcut, a sequence,
+/// or text when the keys only type characters.
+fn imported_keys(events: [Plist], types: (u16, Modifiers) -> Option<str>) -> Option<PanelAction> {
+    let pressed: Vec<ImportedKey> = []
+    for event in events {
+        if event.get("ActionType").text() != .Some("ActionPressKeyCode") { return .None }
+        let .Some(key) = ImportedKey.read(event.get("ActionParam"), types) else { return .None }
+        pressed.push(key)
+    }
+    if pressed.is_empty() { return .None }
+    if pressed.len() == 1 {
+        return if pressed[0].is_chord() { .Some(.Shortcut(pressed[0].shortcut.clone())) } else { .None }
+    }
+    if typed_by(pressed, types) is .Some(text) { return .Some(.Text(text)) }
+    .Some(.Sequence([k.shortcut.clone() for k in pressed]))
+}
+
+/// The text that a list of plain keys types, or `None` when the list holds a
+/// chord or no character at all. A recorded password is such a list.
+fn typed_by(pressed: [ImportedKey], types: (u16, Modifiers) -> Option<str>) -> Option<str> {
+    let text: str = ""
+    let has_character: bool = false
+    for k in pressed {
+        if k.is_chord() { return .None }
+        match k.shortcut.key {
+            .Character(_) => {
+                let .Some(typed) = types(k.code, k.shortcut.modifiers.intersection(Modifiers.SHIFT)) else {
+                    return .None
+                }
+                text.push(typed)
+                has_character = true
+            }
+            .Virtual(key) => {
+                match key {
+                    .Return => text.push("\n"),
+                    .Tab => text.push("\t"),
+                    .Space => text.push(" "),
+                    _ => return .None,
+                }
+            }
+        }
+    }
+    if has_character { .Some(text) } else { .None }
+}
+
+struct ImportedKey {
+    code: u16
+    shortcut: Shortcut
+}
+
+/// A chord holds control, option, or command, or fn on a character. A plain or
+/// shifted key is a standard key of the keyboard.
+fn ImportedKey.is_chord(k: ImportedKey) -> bool {
+    let held: Modifiers = k.shortcut.modifiers
+    held.overlaps(Modifiers.CONTROL.union(Modifiers.OPTION).union(Modifiers.COMMAND))
+        || k.shortcut.key is .Character(_) && held.contains(Modifiers.FUNCTION)
+}
+
+fn ImportedKey.read(param: Plist, types: (u16, Modifiers) -> Option<str>) -> Option<ImportedKey> {
+    let mac: Option<i64> = param.get("MacKeyCode").number()
+    let uses_mac: bool = param.get("UsesMacKeyCode").flag() ?? param.has("MacKeyCode")
+    let found: Option<u16> = .None
+    if uses_mac {
+        if mac is .Some(value) && value >= 0 && value <= 0xFFFF { found = .Some(value.to_u16()) }
+    } else if param.get("USBKeyCode").number() is .Some(usb) {
+        found = mac_key_code(usb)
+    }
+    let .Some(code) = found else { return .None }
+    // Command, shift, caps lock, option, control, and fn, left and right.
+    if code >= 54 && code <= 63 { return .None }
+
+    let flags: i64 = param.get("Modifiers").number() ?? 0
+    let held: Modifiers = if flags > 0 { Modifiers.from_event_flags(flags.to_u64()) } else { Modifiers.NONE }
+    if VirtualKey.from_code(code) is .Some(key) {
+        // macOS sets fn on the arrows, the F keys, and the keys above the
+        // arrows. It is part of the key, not a chord.
+        if key.is_function_key() { held = held.minus(Modifiers.FUNCTION) }
+        return .Some(ImportedKey { code, shortcut: Shortcut.key(held, key) })
+    }
+    let .Some(character) = types(code, Modifiers.NONE) else { return .None }
+    .Some(ImportedKey { code, shortcut: Shortcut.character(held, character) })
+}
+
+/// An arrow, an F key, or a key above the arrows.
+fn VirtualKey.is_function_key(k: VirtualKey) -> bool {
+    match k {
+        .Return | .Tab | .Space | .Delete | .Escape => false,
+        _ => true,
+    }
+}
+
+fn non_empty(value: Plist) -> Option<str> {
+    let text: str = trim_whitespace(value.text() ?? "")
+    if text.is_empty() { .None } else { .Some(text) }
+}
+
+/// Compares names as Finder does: without case, and a number by its value.
+fn compare_names(a: str, b: str) -> Ordering {
+    let left: Vec<str> = name_parts(a)
+    let right: Vec<str> = name_parts(b)
+    let i: u64 = 0
+    while i < left.len() && i < right.len() {
+        let x: Option<u64> = try std.num.parse_u64(left[i])
+        let y: Option<u64> = try std.num.parse_u64(right[i])
+        let order: Ordering = if x is .Some(m) && y is .Some(n) { m.cmp(n) } else { left[i].cmp(right[i]) }
+        if order != .Equal { return order }
+        i += 1
+    }
+    left.len().cmp(right.len())
+}
+
+/// The lowercase characters of a name, with each run of digits as one part.
+fn name_parts(name: str) -> Vec<str> {
+    let parts: Vec<str> = []
+    let was_digit: bool = false
+    for c in characters(std.text.lower(name)) {
+        let is_digit: bool = c >= "0" && c <= "9" && c.len() == 1
+        if is_digit && was_digit {
+            let run: str = parts.pop() ?? ""
+            parts.push("$run$c")
+        } else {
+            parts.push(c.clone())
+        }
+        was_digit = is_digit
+    }
+    parts
+}

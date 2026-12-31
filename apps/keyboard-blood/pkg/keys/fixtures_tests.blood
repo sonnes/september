@@ -1,0 +1,28 @@
+namespace keys;
+
+fn empty_layout() -> KeyCodeMap { KeyCodeMap.from_probe({ _, _ => "" }) }
+
+fn layout_key(id: str) -> KeyDefinition {
+    for row in layout_rows(.Regular) {
+        for k in row.keys {
+            if k.id == id { return k.clone() }
+        }
+    }
+    assert false
+    KeyDefinition { id: "", kind: .Standard, label: "", action: .Function(1) }
+}
+
+fn tapped(taps: [Modifiers]) -> ModifierState {
+    let s: ModifierState = ModifierState {}
+    for m in taps { s.tap(m) }
+    s
+}
+
+/// The face of a key when the layout displays nothing.
+fn plain_face(id: str, state: ModifierState) -> KeyFace { layout_key(id).face(state, empty_layout()) }
+
+/// The JSON of the Swift app. Both apps read the same files.
+fn bundled(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let root: str = if std.sys.Fs.exists("workspace.blood")? { ".." } else { "../../.." }
+    std.sys.Fs.read_text("$root/keyboard/Sources/SeptemberKit/Resources/$name")?
+}

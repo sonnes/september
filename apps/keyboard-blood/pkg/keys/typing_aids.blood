@@ -1,0 +1,212 @@
+namespace keys;
+
+/// The typing aids of the Apple Accessibility Keyboard: a space after a mark,
+/// the removal of that space before the next mark, smart quotes, and automatic
+/// Shift after the end of a sentence (`ACAPAssistiveTypingController`).
+///
+/// The rules are pure. The keyboard gives the text around the caret and the
+/// typed text, and gets a plan back.
+@derive(Copy, Eq, Show)
+pub struct TypingAids {
+    /// Shift latches for the next key after a sentence terminator and whitespace.
+    pub auto_capital: bool = true
+    /// A space follows a mark, and goes away before the next mark.
+    pub auto_space: bool = true
+    /// Straight quotes become smart quotes.
+    pub smart_quotes: bool = true
+}
+
+/// All aids off.
+pub const TypingAids.OFF: TypingAids = TypingAids { auto_capital: false, auto_space: false, smart_quotes: false }
+
+/// The marks of the locale of the user that the aids read. The default is
+/// en_US.
+@derive(Eq)
+pub struct TypingLocale {
+    pub decimal_separator: str = "."
+    pub grouping_separator: str = ","
+    pub quotation_end: str = "”"
+    pub alternate_quotation_end: str = "’"
+}
+
+/// A space that the keyboard added automatically and still tracks.
+@derive(Eq)
+pub enum AutoSpace {
+    /// The space added after picking a word suggestion.
+    Suggestion,
+    /// The space added after `mark`, where `before` was the character
+    /// immediately before `mark`, or empty.
+    Punctuation { mark: str, before: str },
+}
+
+/// What the keyboard types for one typed character.
+@derive(Eq)
+pub struct TypingPlan {
+    /// The characters before the caret that go first.
+    pub delete_before: u64 = 0
+    /// The text to type.
+    pub text: str
+    /// The automatic space that `text` ends with, when the keyboard added one.
+    pub auto_space: Option<AutoSpace> = .None
+}
+
+/// The sentence terminators of Apple's `_characterSetForAutomaticShift`.
+const SENTENCE_ENDERS: str = ".!?\u{0589}\u{06D4}\u{0964}\u{1362}\u{166E}\u{203C}\u{203D}\u{2048}\u{2049}\u{3002}\u{FF01}\u{FF0E}\u{FF1F}\u{FF61}"
+
+/// The part of `_characterSetForAddingSpaces` that no locale changes, without
+/// the sentence terminators.
+const ADDING_SPACES: str = "\u{00A0},;:)]}"
+
+/// Hyphens and dashes excluded from `_characterSetForRemovingSpaces`.
+const NON_REMOVING_HYPHENS: str = "-\u{2010}\u{2012}\u{2013}\u{2014}"
+
+/// Characters of `_mathematicalExpressionCharacterSet`.
+const MATH_CHARACTERS: str = "+-/()^*="
+
+const OPENERS: str = "([{“‘-/"
+const URL_PREFIX_TRIMMERS: str = "([{<\"'“‘"
+
+@derive(Copy, Eq)
+enum SmartQuote {
+    None,
+    Opening,
+    Closing,
+}
+
+/// The plan for `typed`, between `before` and `after` at the caret. `tracked`
+/// records the automatic space immediately before the caret, when the keyboard
+/// added it.
+pub fn TypingAids.plan(
+    aids: TypingAids,
+    typed: str,
+    before: str,
+    after: str,
+    tracked: Option<AutoSpace>,
+    locale: TypingLocale,
+) -> TypingPlan {
+    let is_quote: bool = aids.smart_quotes && (typed == "\"" || typed == "'")
+    let removable: bool = aids.auto_space && tracked.is_some() && last_character(before) == " "
+    let context: str = drop_last(before, if removable { 1 } else { 0 })
+    let quote: SmartQuote = if is_quote { smart_quote(context) } else { .None }
+    let text: str = smart_text(typed, quote)
+    let delete_before: u64 = 0
+
+    if removable && std.text.grapheme_count(text) == 1 {
+        if tracked is .Some(space) && deletes_auto_space(space, text, quote, after, locale) {
+            delete_before = 1
+        } else {
+            context = before.clone()
+            if is_quote {
+                quote = smart_quote(context)
+                text = smart_text(typed, quote)
+            }
+        }
+    }
+
+    let auto_space: Option<AutoSpace> = .None
+    if aids.auto_space
+        && !(quote is .Opening)
+        && std.text.grapheme_count(text) == 1
+        && inserts_auto_space(aids, text, quote is .Closing, context, after, locale)
+    {
+        auto_space = .Some(AutoSpace.Punctuation { mark: text.clone(), before: last_character(context) })
+        text.push(" ")
+    }
+    TypingPlan { delete_before, text, auto_space }
+}
+
+/// True when typing `typed` after `before` latches automatic Shift, matching
+/// `_updateAutomaticShiftIfNeededWithInputText:keyCode:client:`.
+pub fn TypingAids.should_auto_shift(aids: TypingAids, typed: str, before: str, plan: TypingPlan) -> bool {
+    if !aids.auto_capital { return false }
+    if plan.auto_space is .Some(.Punctuation { mark, .. }) && is_in(mark, SENTENCE_ENDERS) { return true }
+    if only_char(typed).is_none() || !starts_with_whitespace(typed) { return false }
+    is_in(last_character(drop_last(before, plan.delete_before)), SENTENCE_ENDERS)
+}
+
+priv fn deletes_auto_space(
+    tracked: AutoSpace,
+    typed: str,
+    quote: SmartQuote,
+    after: str,
+    locale: TypingLocale,
+) -> bool {
+    if is_decimal_digit(typed) {
+        return tracked is .Punctuation { mark, before } && is_decimal_digit(before) && locale.separates_digits(mark)
+    }
+    if quote is .Opening { return false }
+    if quote is .Closing || typed == " " { return true }
+    if starts_with_newline(typed) { return after.is_empty() || starts_with_newline(after) }
+    if is_in(typed, NON_REMOVING_HYPHENS) { return false }
+    takes_space(typed, false, locale)
+}
+
+priv fn inserts_auto_space(
+    aids: TypingAids,
+    mark: str,
+    is_closing_quote: bool,
+    before: str,
+    after: str,
+    locale: TypingLocale,
+) -> bool {
+    if !takes_space(mark, is_closing_quote, locale) || before.is_empty() { return false }
+    let previous: str = last_character(before)
+    if starts_with_whitespace(after) || is_in_email_or_url(before, after, mark) { return false }
+    if is_in(previous, MATH_CHARACTERS) && is_in(mark, MATH_CHARACTERS) { return false }
+    if takes_space(previous, previous == "”" && aids.smart_quotes, locale) && !closes_quote(previous, locale) {
+        return false
+    }
+    !(is_decimal_digit(previous) && (mark == ":" || locale.separates_digits(mark)))
+}
+
+/// True for a mark that a space follows.
+priv fn takes_space(character: str, is_closing_quote: bool, locale: TypingLocale) -> bool {
+    is_in(character, SENTENCE_ENDERS)
+        || is_in(character, ADDING_SPACES)
+        || (is_closing_quote && character == "”")
+        || character == locale.quotation_end
+}
+
+priv fn closes_quote(character: str, locale: TypingLocale) -> bool {
+    is_in(character, "”’\"'") || character == locale.quotation_end || character == locale.alternate_quotation_end
+}
+
+priv fn TypingLocale.separates_digits(locale: TypingLocale, mark: str) -> bool {
+    mark == locale.decimal_separator || mark == locale.grouping_separator
+}
+
+priv fn smart_quote(before: str) -> SmartQuote {
+    let previous: str = last_character(before)
+    if previous.is_empty() || starts_with_whitespace(previous) || is_in(previous, OPENERS) {
+        .Opening
+    } else {
+        .Closing
+    }
+}
+
+priv fn smart_text(typed: str, quote: SmartQuote) -> str {
+    match quote {
+        .None => typed.clone(),
+        .Opening => if typed == "\"" { "“" } else { "‘" },
+        .Closing => if typed == "\"" { "”" } else { "’" },
+    }
+}
+
+priv fn is_in_email_or_url(before: str, after: str, mark: str) -> bool {
+    let token: str = ""
+    for c in characters(before) {
+        if starts_with_whitespace(c) {
+            token = ""
+        } else if !token.is_empty() || !is_in(c, URL_PREFIX_TRIMMERS) {
+            token.push(c)
+        }
+    }
+    if starts_with_whitespace(last_character(before)) { return false }
+    token = std.text.lower(token)
+    if mark == ":" && token is "http" | "https" | "mailto" | "ftp" | "file" { return true }
+    for c in characters(after) {
+        if starts_with_whitespace(c) { break }
+        token.push(std.text.lower(c))
+    }
+    token.contains("@") || token.contains("://") || token.starts_with("www.") || token.starts_with("mailto:")
+}

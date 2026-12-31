@@ -1,0 +1,83 @@
+namespace keys;
+
+// A binary property list that `plistlib` of Python wrote. `XML_PLIST` holds the
+// same values.
+const BINARY_PLIST: str = "YnBsaXN0MDDZAQIDBAUGBwgJCgsMISIjJCUmU0JpZ1REYXRhVExpc3RVTWludXNUTmFtZVNPZmZST25UUmVhbFVTaG9ydBIAEAAAQnh5rxAUDQ4PEBESExQVFhcYGRobHB0eHyBWaXRlbSAwVml0ZW0gMVZpdGVtIDJWaXRlbSAzVml0ZW0gNFZpdGVtIDVWaXRlbSA2Vml0ZW0gN1ZpdGVtIDhWaXRlbSA5V2l0ZW0gMTBXaXRlbSAxMVdpdGVtIDEyV2l0ZW0gMTNXaXRlbSAxNFdpdGVtIDE1V2l0ZW0gMTZXaXRlbSAxN1dpdGVtIDE4V2l0ZW0gMTkT//////////tpAEMAYQBmAOkAICYVACDYPd4ACAkjP/gAAAAAAABSb2sACAAbAB8AJAApAC8ANAA4ADsAQABGAEsATgBlAGwAcwB6AIEAiACPAJYAnQCkAKsAswC7AMMAywDTANsA4wDrAPMA+wEEARcBGAEZASIAAAAAAAACAQAAAAAAAAAnAAAAAAAAAAAAAAAAAAABJQ=="
+
+const XML_PLIST: str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Name</key> <string>Café ☕ &#x1F600;</string>
+    <key>Short</key> <string><![CDATA[ok]]></string>
+    <key>Minus</key> <integer>-5</integer>
+    <key>Big</key> <integer>1048576</integer>
+    <key>On</key> <true/>
+    <key>Off</key> <false/>
+    <key>Real</key> <real>1.5</real>
+    <!-- A list with more than 15 items has its length in an object. -->
+    <key>List</key> <array>
+        <string>item 0</string><string>item 1</string><string>item 2</string><string>item 3</string>
+        <string>item 4</string><string>item 5</string><string>item 6</string><string>item 7</string>
+        <string>item 8</string><string>item 9</string><string>item 10</string><string>item 11</string>
+        <string>item 12</string><string>item 13</string><string>item 14</string><string>item 15</string>
+        <string>item 16</string><string>item 17</string><string>item 18</string><string>item 19</string>
+    </array>
+    <key>Data</key> <data>eHk=</data>
+</dict>
+</plist>"#
+
+/// A list that holds itself.
+const LOOP_PLIST: str = "YnBsaXN0MDChAAgAAAAAAAABAQAAAAAAAAABAAAAAAAAAAAAAAAAAAAACg=="
+
+fn check_plist(p: Plist) {
+    assert p.get("Name").text() == .Some("Café ☕ 😀")
+    assert p.get("Short").text() == .Some("ok")
+    assert p.get("Minus").number() == .Some(-5)
+    assert p.get("Big").number() == .Some(1048576)
+    assert p.get("On").flag() == .Some(true)
+    assert p.get("Off").flag() == .Some(false)
+    assert p.get("Real") is .Other
+    assert p.get("Data") is .Other
+    assert p.get("List").items().len() == 20
+    assert p.get("List").items()[19].text() == .Some("item 19")
+    assert p.sorted_keys() == ["Big", "Data", "List", "Minus", "Name", "Off", "On", "Real", "Short"]
+    assert !p.has("Gone")
+    assert p.get("Gone").get("Deeper") is .Other
+}
+
+test "a binary property list reads" { check_plist(Plist.parse(std.enc.base64_decode_vec(std.bytes.of_str(BINARY_PLIST), .Standard)?)?) }
+
+test "an XML property list reads" { check_plist(Plist.parse(std.bytes.of_str(XML_PLIST))?) }
+
+fn is_refused(bytes: [u8]) -> bool {
+    let read: Option<Plist> = try Plist.parse(bytes)
+    read.is_none()
+}
+
+test "bytes that are no property list are refused" {
+    let texts: Vec<str> = [
+        "",
+        "not a plist",
+        "bplist00",
+        "<html></html>",
+        "<plist></plist>",
+        "<plist><dict><key>a</key></dict></plist>",
+        "<plist><dict><string>a</string></dict></plist>",
+        "<plist><integer>many</integer></plist>",
+        "<plist><array><string>a</string>",
+    ]
+    for text in texts { assert is_refused(std.bytes.of_str(text)) }
+}
+
+test "a binary property list that is cut or damaged never traps" {
+    let whole: Vec<u8> = std.enc.base64_decode_vec(std.bytes.of_str(BINARY_PLIST), .Standard)?
+    for length in 0..whole.len() { assert is_refused(whole.view_of()[0..length]) }
+    for at in 0..whole.len() {
+        let damaged: Vec<u8> = whole.clone()
+        damaged[at] = 255
+        let _ = is_refused(damaged)
+    }
+}
+
+test "a list that holds itself is refused" { assert is_refused(std.enc.base64_decode_vec(std.bytes.of_str(LOOP_PLIST), .Standard)?) }

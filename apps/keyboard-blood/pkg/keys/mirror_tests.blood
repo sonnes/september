@@ -1,0 +1,125 @@
+namespace keys;
+
+priv fn range(location: u64, length: u64) -> TextRange { TextRange { location, length } }
+
+priv fn text_area(text: str, selection: TextRange) -> FocusedField {
+    FocusedField {
+        app_name: .Some("TextEdit"),
+        role: "AXTextArea",
+        is_editable: true,
+        text: .Some(text.clone()),
+        selection: .Some(selection),
+    }
+}
+
+priv fn mirrored(text: str, caret: u64, selection_length: u64) -> Option<InputMirror> {
+    .Some(InputMirror.Mirrored { text: text.clone(), caret, selection_length })
+}
+
+priv fn runs(before: str, selected: str, after: str) -> CaretRuns {
+    CaretRuns { before: before.clone(), selected: selected.clone(), after: after.clone() }
+}
+
+test "a long field is read in a window around the selection" {
+    let middle: ReadWindow = ReadWindow.around(range(5000, 3), 10_000, 200)
+    assert middle == ReadWindow { window: range(4800, 403), selection: range(200, 3) }
+    let start: ReadWindow = ReadWindow.around(range(50, 0), 10_000, 200)
+    assert start == ReadWindow { window: range(0, 400), selection: range(50, 0) }
+    let end: ReadWindow = ReadWindow.around(range(9990, 0), 10_000, 200)
+    assert end == ReadWindow { window: range(9790, 210), selection: range(200, 0) }
+}
+
+test "a readable field is mirrored with its caret and its selection" {
+    assert text_area("hello", range(5, 0)).display() == mirrored("hello", 5, 0)
+    assert text_area("hello", range(1, 3)).display() == mirrored("hello", 1, 3)
+}
+
+test "the caret is clamped to the text" {
+    assert text_area("hi", range(99, 4)).display() == mirrored("hi", 2, 0)
+}
+
+test "a field with no selection puts the caret at the end" {
+    let field: FocusedField = FocusedField { selection: .None, ..text_area("hello", range(0, 0)) }
+    assert field.display() == mirrored("hello", 5, 0)
+}
+
+test "a secure field is never mirrored" {
+    let field: FocusedField = FocusedField { is_secure: true, ..text_area("", range(0, 0)) }
+    assert field.display() == .Some(InputMirror.Secure)
+}
+
+test "a read-only field, or a field the app exposes no text for, is not mirrored" {
+    assert text_area("hello", range(5, 0)).without_text().display().is_none()
+    let read_only: FocusedField = FocusedField { is_editable: false, ..text_area("hello", range(5, 0)) }
+    assert read_only.display().is_none()
+}
+
+test "caret offsets are UTF-16, the same units the accessibility API uses" {
+    assert text_area("🙂ok", range(2, 0)).display() == mirrored("🙂ok", 2, 0)
+    assert CaretRuns.of("🙂ok", 2, 0) == runs("🙂", "", "ok")
+}
+
+test "splitting a mirrored line gives the three runs the bar draws" {
+    assert CaretRuns.of("hello", 1, 3) == runs("h", "ell", "o")
+}
+
+test "a caret between the halves of an emoji gives no split" {
+    assert CaretRuns.of("🙂ok", 1, 0) == runs("🙂ok", "", "")
+}
+
+test "the bar draws only the line that holds the caret" {
+    assert CaretRuns.of_line("# Title\n\nFirst line\nSecond line", 15, 0) == runs("First ", "", "line")
+}
+
+test "the caret on an empty line or at the end of the text gives that line" {
+    assert CaretRuns.of_line("one\n\ntwo", 4, 0) == runs("", "", "")
+    assert CaretRuns.of_line("one\n\ntwo", 8, 0) == runs("two", "", "")
+    assert CaretRuns.of_line("end\n", 4, 0) == runs("", "", "")
+}
+
+test "a selection that crosses lines shows its first line up to the end of that line" {
+    assert CaretRuns.of_line("ab\ncd\nef", 1, 5) == runs("a", "b", "")
+}
+
+test "split clamps an out-of-bounds caret safely" {
+    assert CaretRuns.of("hi", 99, 3) == runs("hi", "", "")
+}
+
+test "a caret line keeps an emoji whole" {
+    assert CaretRuns.of_line("x\n🙂ok", 4, 0) == runs("🙂", "", "ok")
+}
+
+test "marker read assembly strips U+FEFF spacers across inline chips and keeps UTF-16 caret exact" {
+    let chip: CleanRead = CleanRead.from_markers("\u{FEFF}[september]\u{FEFF} like thi", "", "\u{FEFF}")
+    assert chip == CleanRead { text: "[september] like thi", selection: range(20, 0) }
+    let emoji: CleanRead = CleanRead.from_markers(
+        "\u{FEFF}🙂 hi \u{FEFF}",
+        "\u{FEFF}👩🏽‍💻!\u{FEFF}",
+        "\u{FEFF} bye\u{FEFF}",
+    )
+    assert emoji.text == "🙂 hi 👩🏽‍💻! bye"
+    assert emoji.selection == range(6, 8)
+    assert CaretRuns.of(emoji.text, 6, 8) == runs("🙂 hi ", "👩🏽‍💻!", " bye")
+}
+
+test "fallback read cleaning strips U+FEFF around the selection and clamps a missing selection" {
+    let raw: str = "\u{FEFF}ab\u{FEFF} \u{FEFF}cd\u{FEFF}🙂\u{FEFF}ef"
+    let cleaned: CleanRead = CleanRead.from_text(raw, .Some(range(5, 6)))
+    assert cleaned == CleanRead { text: "ab cd🙂ef", selection: range(3, 4) }
+    assert CaretRuns.of(cleaned.text, 3, 4) == runs("ab ", "cd🙂", "ef")
+    let hello: str = "\u{FEFF}hello\u{FEFF}"
+    assert CleanRead.from_text(hello, .Some(range(6, 0))) == CleanRead { text: "hello", selection: range(5, 0) }
+    assert CleanRead.from_text(hello, .None) == CleanRead { text: "hello", selection: range(5, 0) }
+}
+
+test "only the secure text field subrole marks a password field" {
+    assert is_secure_subrole("AXSecureTextField")
+    assert !is_secure_subrole("AXSearchField")
+    assert !is_secure_subrole("")
+}
+
+test "a text role takes text without an editable value, and the desktop does not" {
+    assert FocusedField { role: "AXTextArea" }.is_text_input()
+    assert !FocusedField { role: "AXButton" }.is_text_input()
+    assert !FocusedField { role: "AXTextArea", subrole: "AXDesktop" }.is_text_input()
+}

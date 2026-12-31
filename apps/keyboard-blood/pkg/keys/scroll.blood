@@ -1,0 +1,92 @@
+namespace keys;
+
+/// A direction of a scroll button.
+@derive(Copy, Eq, Hash, Show)
+pub enum ScrollDirection {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+/// The pixels of one step. A held button repeats the step at the key repeat
+/// rate of macOS.
+const SCROLL_STEP: i32 = 40
+
+/// The pixels of a scroll event.
+@derive(Copy, Eq, Show)
+pub struct WheelDelta {
+    pub vertical: i32
+    pub horizontal: i32
+}
+
+/// The pixels of one step, as the vertical and the horizontal wheel of a
+/// scroll event. A positive vertical value moves the content down, so the
+/// view shows what is above.
+pub fn ScrollDirection.wheel_delta(d: ScrollDirection) -> WheelDelta {
+    match d {
+        .Up => WheelDelta { vertical: SCROLL_STEP, horizontal: 0 },
+        .Down => WheelDelta { vertical: -SCROLL_STEP, horizontal: 0 },
+        .Left => WheelDelta { vertical: 0, horizontal: SCROLL_STEP },
+        .Right => WheelDelta { vertical: 0, horizontal: -SCROLL_STEP },
+    }
+}
+
+pub fn ScrollDirection.name(d: ScrollDirection) -> str {
+    match d {
+        .Up => "up",
+        .Down => "down",
+        .Left => "left",
+        .Right => "right",
+    }
+}
+
+pub fn ScrollDirection.from_name(name: str) -> Option<ScrollDirection> {
+    match name {
+        "up" => .Some(.Up),
+        "down" => .Some(.Down),
+        "left" => .Some(.Left),
+        "right" => .Some(.Right),
+        _ => .None,
+    }
+}
+
+/// The time that a pointer stays still before it rests.
+const REST_DELAY: std.time.Duration = std.time.millis(400)
+
+/// Finds the place where the pointer rests outside the keyboard. A scroll
+/// button scrolls that place, as the scroll menu of Dwell of macOS does.
+///
+/// A pointer that passes by on its way to the keyboard does not rest. It
+/// rests when it stays still for `REST_DELAY`, or at once where the user
+/// clicks. Points are in screen coordinates from the top left.
+@derive(Copy)
+pub struct PointerRest {
+    /// The place where the pointer last rested.
+    pub point: Option<Point> = .None
+    priv moving: Option<Point> = .None
+    priv rests_at: std.time.Instant = std.time.Instant { ns: 0 }
+}
+
+/// The pointer moved outside the keyboard.
+pub fn PointerRest.moved(mut p: PointerRest, point: Point, now: std.time.Instant) {
+    p.moving = .Some(point)
+    p.rests_at = after(now, REST_DELAY)
+}
+
+/// The user clicked outside the keyboard.
+pub fn PointerRest.clicked(mut p: PointerRest, point: Point) {
+    p.moving = .None
+    p.point = .Some(point)
+}
+
+/// The time of the next `tick`, or `None` when the pointer rests.
+pub fn PointerRest.deadline(p: PointerRest) -> Option<std.time.Instant> {
+    if p.moving.is_some() { .Some(p.rests_at) } else { .None }
+}
+
+pub fn PointerRest.tick(mut p: PointerRest, now: std.time.Instant) {
+    if p.moving.is_none() || now < p.rests_at { return }
+    p.point = p.moving
+    p.moving = .None
+}

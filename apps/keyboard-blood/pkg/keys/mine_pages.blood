@@ -1,0 +1,48 @@
+namespace keys;
+
+/// One filled slot of the Mine grid.
+@derive(Eq, Show)
+pub enum MineCell {
+    Button { button: UserButton }
+    /// The page button: the page on screen, from 0, and the number of pages.
+    Page { page: u64, count: u64 }
+}
+
+/// The buttons of each page of Mine, in the order given. A page is the grid of
+/// `panel_grid`. When the buttons fill more than one page, each page holds one
+/// slot less of buttons and a page button.
+pub fn mine_pages(buttons: [UserButton]) -> Vec<Vec<UserButton>> {
+    let total: u64 = 0
+    for b in buttons { total += b.action.span() }
+    if total <= PANEL_SLOTS { return [buttons.to_vec()] }
+
+    let pages: Vec<Vec<UserButton>> = []
+    let page: Vec<UserButton> = []
+    let used: u64 = 0
+    for b in buttons {
+        if used + b.action.span() > PANEL_SLOTS - 1 {
+            pages.push(page)
+            page = []
+            used = 0
+        }
+        used += b.action.span()
+        page.push(b.clone())
+    }
+    if !page.is_empty() { pages.push(page) }
+    pages
+}
+
+/// The rows of one page. The page button comes last when there is more than
+/// one page. Empty slots fill the grid.
+pub fn mine_rows(buttons: [UserButton], page: u64, count: u64) -> Vec<KeypadRow<MineCell>> {
+    let cells: Vec<MineCell> = [.Button(b.clone()) for b in buttons]
+    if count > 1 { cells.push(.Page { page, count }) }
+    panel_grid(cells, { cell => if cell is .Button(button) { button.action.is_text() } else { false } })
+}
+
+pub fn mine_page_label(page: u64, count: u64) -> str { "${page + 1}/$count ›" }
+
+pub fn mine_page_accessibility_label(page: u64, count: u64) -> str { "Next page. Page ${page + 1} of $count" }
+
+/// The page after this one. The last page goes back to the first.
+pub fn next_mine_page(page: u64, count: u64) -> u64 { if count > 0 { (page + 1) % count } else { 0 } }

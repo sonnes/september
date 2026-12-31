@@ -1,0 +1,74 @@
+// Every font outside the keys. Key labels take their sizes from `keys.metrics`.
+namespace keys.fonts;
+
+pub const SECTION_LABEL: keys.Font = keys.Font { size: 9.0, weight: .Semibold }
+pub const SECTION_TRACKING: f64 = 1.2
+pub const INPUT_TEXT: keys.Font = keys.Font { size: 16.0 }
+pub const INPUT_ICON: keys.Font = keys.Font { size: 15.0 }
+pub const INPUT_PLACEHOLDER: keys.Font = keys.Font { size: 14.0 }
+pub const BANNER_TEXT: keys.Font = keys.Font { size: 12.0 }
+pub const BANNER_ACTION: keys.Font = keys.Font { size: 12.0, weight: .Medium }
+pub const TREE_TITLE: keys.Font = keys.Font { size: 13.0, weight: .Medium }
+pub const TREE_REFRESH_ICON: keys.Font = keys.Font { size: 12.0, weight: .Medium }
+pub const TREE_MESSAGE: keys.Font = keys.Font { size: 12.0 }
+pub const TREE_DISCLOSURE: keys.Font = keys.Font { size: 8.0 }
+pub const TREE_TEXT: keys.Font = keys.Font { size: 11.0 }
+pub const TREE_COUNT: keys.Font = keys.Font { size: 10.0, design: .Monospaced }
+/// The Debug panel. Its tree uses the fonts of the tree above.
+pub const DEBUG_TAB: keys.Font = keys.Font { size: 12.0, weight: .Medium }
+pub const DEBUG_FIELD: keys.Font = keys.Font { size: 12.0 }
+pub const DEBUG_CODE: keys.Font = keys.Font { size: 10.0, design: .Monospaced }
+pub const DEBUG_CHIP: keys.Font = keys.Font { size: 10.0, weight: .Semibold }
+pub const DEBUG_META: keys.Font = keys.Font { size: 10.0 }
+pub const KEY_SECONDARY_LABEL: keys.Font = keys.Font { size: keys.metrics.DUAL_SECONDARY_LABEL_SIZE }
+pub const KEY_SYMBOL: keys.Font = keys.Font { size: keys.metrics.SYMBOL_LABEL_SIZE }
+
+/// The label under a mode button: Type, Talk, Write, and Settings.
+pub const MODE_LABEL: keys.Font = keys.Font { size: 9.0 }
+pub const MODE_ICON: keys.Font = keys.Font { size: 17.0 }
+/// The tabs of the My Panel window.
+pub const TAB_LABEL: keys.Font = keys.Font { size: 11.0, weight: .Medium }
+/// A message in place of a panel.
+pub const PANEL_MESSAGE: keys.Font = keys.Font { size: 11.0 }
+
+/// The keys on a shortcut button, such as "⇧⌘Z".
+pub const SHORTCUT_KEYS: keys.Font = keys.Font { size: 13.0, weight: .Medium }
+/// The SF Symbol of a keypad button that shows an icon.
+pub const SHORTCUT_SYMBOL: keys.Font = keys.Font { size: 15.0, weight: .Medium }
+pub const SHORTCUT_TEXT: keys.Font = keys.Font { size: 11.0, weight: .Medium }
+/// The name above a button under the pointer.
+pub const SHORTCUT_TIP: keys.Font = keys.Font { size: 13.0, weight: .Semibold }
+
+pub const PREDICTION_TILE: keys.Font = keys.Font { size: 17.0 }
+pub const PREDICTION_LEAD_IN: keys.Font = keys.Font { size: 15.0 }
+/// The icon of the source at the start of a row: ↺ or ✦.
+pub const PREDICTION_SOURCE_ICON: keys.Font = keys.Font { size: 15.0 }
+pub const PREDICTION_NOTICE: keys.Font = keys.Font { size: 14.0 }
+pub const PREDICTION_NOTICE_ACTION: keys.Font = keys.Font { size: 14.0, weight: .Medium }
+pub const PREDICTION_NOTICE_ICON: keys.Font = keys.Font { size: 18.0 }
+pub const WORD_COMPLETION: keys.Font = keys.Font { size: keys.metrics.predictions.WORD_FONT_SIZE }
+pub const WORD_COMPLETION_BEST: keys.Font = keys.Font {
+    size: keys.metrics.predictions.WORD_FONT_SIZE,
+    weight: .Semibold,
+}
+
+pub const CLIP_TEXT: keys.Font = keys.Font { size: 15.0 }
+pub const CLIP_AGE: keys.Font = keys.Font { size: 11.0 }
+pub const CLIP_PAGER: keys.Font = keys.Font { size: 13.0, weight: .Medium }
+pub const CLIP_PAGER_ICON: keys.Font = keys.Font { size: 11.0, weight: .Semibold }
+
+pub const SAID_TEXT: keys.Font = keys.Font { size: 14.0 }
+pub const SAID_AGE: keys.Font = keys.Font { size: 11.0 }
+pub const SAID_ICON: keys.Font = keys.Font { size: 15.0 }
+pub const TALK_CHIP: keys.Font = keys.Font { size: 11.0, weight: .Medium }
+
+pub const SPEAK_BUTTON: keys.Font = keys.Font { size: 16.0, weight: .Semibold }
+/// The line under a name on the Voice page.
+pub const SETTINGS_DETAIL: keys.Font = keys.Font { size: 11.0 }
+
+pub const SETTINGS_ICON: keys.Font = keys.Font { size: 11.0, weight: .Semibold }
+
+pub const USER_PANEL_LOCK: keys.Font = keys.Font { size: 10.0, weight: .Semibold }
+pub const USER_PANEL_CHIP: keys.Font = keys.Font { size: 12.0, weight: .Medium }
+pub const USER_PANEL_ROW_DETAIL: keys.Font = keys.Font { size: 11.0 }
+pub const USER_PANEL_FOOT: keys.Font = keys.Font { size: 11.0 }

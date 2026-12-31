@@ -1,0 +1,69 @@
+namespace keys;
+
+/// One key event to post. The `mac` package turns these into CGEvents.
+@derive(Copy, Eq, Show)
+pub struct Keystroke {
+    pub virtual_key: u16
+    pub flags: Modifiers = Modifiers.NONE
+    pub is_down: bool
+    /// True for the events of a held key after the first press. The poster
+    /// sets the autorepeat field of the event, as a hardware keyboard does.
+    pub is_repeat: bool = false
+}
+
+/// The user data of the event source of the keyboard, "SEPT". It marks each
+/// event that the keyboard posts, as the Apple Accessibility Keyboard marks
+/// its own events.
+pub const Keystroke.SOURCE_MARKER: i64 = 0x53455054
+
+/// The keys that a hardware keyboard sends with the Fn flag: the arrows, the
+/// navigation keys, Forward Delete, and the F-keys.
+priv fn sends_fn(virtual_key: u16) -> bool {
+    match VirtualKey.from_code(virtual_key) {
+        .Some(key) => !(key is .Return | .Tab | .Space | .Delete | .Escape),
+        .None => false,
+    }
+}
+
+/// The `CGEventFlags` of the event: the modifiers, and Fn for a key that a
+/// hardware keyboard sends with Fn.
+pub fn Keystroke.event_flags(k: Keystroke) -> u64 {
+    let flags: Modifiers = if sends_fn(k.virtual_key) { k.flags.union(Modifiers.FUNCTION) } else { k.flags }
+    flags.event_flags()
+}
+
+/// The text cut into characters. The poster sends one event pair for each
+/// character, so that an emoji with a modifier stays in one pair.
+pub fn Keystroke.unicode_chunks(text: str) -> Vec<str> { characters(text) }
+
+/// Modifier downs, the key, then modifier ups in reverse: the order a hardware
+/// keyboard produces, which is what apps expect to see. A modifier in `held`
+/// is already down at the OS, so it gets no down and no up, but it stays in
+/// the flags.
+pub fn Keystroke.events(virtual_key: u16, modifiers: Modifiers, held: Modifiers) -> Vec<Keystroke> {
+    let start: Modifiers = modifiers.intersection(held)
+    let all: Modifiers = modifiers.minus(Modifiers.CAPS_LOCK).union(start)
+    let events: Vec<Keystroke> = Keystroke.modifier_changes(start, all)
+    events.push(Keystroke { virtual_key, flags: all, is_down: true })
+    events.push(Keystroke { virtual_key, flags: all, is_down: false })
+    events.append_move(Keystroke.modifier_changes(all, start))
+    events
+}
+
+/// The downs and ups that change the modifiers held at the OS from `old` to
+/// `new`. Ups come first, in reverse order. Downs follow, in press order.
+pub fn Keystroke.modifier_changes(old: Modifiers, new: Modifiers) -> Vec<Keystroke> {
+    let flags: Modifiers = old
+    let events: Vec<Keystroke> = []
+    let ups: Vec<HeldModifier> = old.minus(new).held_keys()
+    for i in 0..ups.len() {
+        let key: HeldModifier = ups[ups.len() - 1 - i]
+        flags = flags.minus(key.modifier)
+        events.push(Keystroke { virtual_key: key.virtual_key, flags, is_down: false })
+    }
+    for key in new.minus(old).held_keys() {
+        flags = flags.union(key.modifier)
+        events.push(Keystroke { virtual_key: key.virtual_key, flags, is_down: true })
+    }
+    events
+}

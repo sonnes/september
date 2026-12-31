@@ -1,0 +1,141 @@
+namespace keys;
+
+/// The text around the caret after our own keystrokes, before the mirror
+/// catches up.
+priv struct OptimisticEdit {
+    before: str
+    after: str
+    /// The shortest text before the caret that a late mirror can still report.
+    floor: u64
+}
+
+/// Where a tracked automatic space is in the mirrored field.
+priv enum SpaceAnchor {
+    AwaitingSpace { previous: InputMirror }
+    At { before: str }
+}
+
+/// What the typing aids know about the text that the keyboard typed itself.
+/// The mirror of the field comes later than the keys, so the aids work from
+/// this until the mirror catches up or another input arrives.
+struct TypingTracker {
+    /// The automatic space immediately before the caret, after a mark or a
+    /// picked word.
+    space: Option<AutoSpace> = .None
+    priv anchor: Option<SpaceAnchor> = .None
+    priv edit: Option<OptimisticEdit> = .None
+    priv last_mirror: Option<InputMirror> = .None
+}
+
+/// The automatic space at the start of a press. The press forgets it.
+fn TypingTracker.take_space(mut t: TypingTracker) -> Option<AutoSpace> {
+    let tracked: Option<AutoSpace> = t.space.clone()
+    t.forget_space()
+    tracked
+}
+
+fn TypingTracker.forget_space(mut t: TypingTracker) {
+    t.space = .None
+    t.anchor = .None
+}
+
+fn TypingTracker.forget_edit(mut t: TypingTracker) { t.edit = .None }
+
+fn TypingTracker.forget(mut t: TypingTracker) {
+    t.forget_space()
+    t.edit = .None
+    t.last_mirror = .None
+}
+
+/// The text before and after the caret of a mirrored field.
+fn TypingTracker.context(t: TypingTracker, text: str, caret: u64, selection_length: u64) -> CaretRuns {
+    if t.edit is .Some(edit) { return CaretRuns { before: edit.before.clone(), after: edit.after.clone() } }
+    CaretRuns.of(text, caret, selection_length)
+}
+
+/// The keyboard deleted `deleted` characters of a mirrored field and typed
+/// `inserted`.
+fn TypingTracker.edited(mut t: TypingTracker, mirror: InputMirror, deleted: u64, inserted: str) {
+    let .Mirrored { text, caret, selection_length } = mirror else { return }
+    let runs: CaretRuns = t.context(text, caret, selection_length)
+    let count: u64 = characters(runs.before).len()
+    let kept: u64 = if deleted < count { count - deleted } else { 0 }
+    let floor: u64 = if t.edit is .Some(edit) { std.num.min(edit.floor, kept) } else { kept }
+    let before: str = drop_last(runs.before, deleted)
+    before.push(inserted)
+    t.edit = .Some(OptimisticEdit { before, after: runs.after, floor })
+}
+
+/// The keyboard typed an automatic space at the end of its last edit.
+fn TypingTracker.typed_space(mut t: TypingTracker, move space: Option<AutoSpace>) {
+    t.anchor = .None
+    if space.is_some() && t.edit is .Some(edit) { t.anchor = .Some(.At(edit.before.clone())) }
+    t.space = space
+}
+
+/// The app typed a picked word and its space into the field.
+fn TypingTracker.picked_word(mut t: TypingTracker, mirror: InputMirror) {
+    t.space = .Some(.Suggestion)
+    t.anchor = .None
+    let .Mirrored { text, caret, selection_length } = mirror else {
+        t.edit = .None
+        return
+    }
+    if t.edit is .Some(edit) && last_character(edit.before) == " " {
+        t.anchor = .Some(.At(edit.before.clone()))
+        return
+    }
+    t.edit = .None
+    let before: str = CaretRuns.of(text, caret, selection_length).before
+    t.anchor = if selection_length == 0 && last_character(before) == " " {
+        .Some(.At(before))
+    } else {
+        .Some(.AwaitingSpace(mirror.clone()))
+    }
+}
+
+/// The app in front reports the field again. A mirror that is only late keeps
+/// the edit and the space. `has_field` is false when nothing has the focus.
+fn TypingTracker.mirrored(mut t: TypingTracker, mirror: InputMirror, has_field: bool) {
+    let .Mirrored { text, caret, selection_length } = mirror else {
+        t.edit = .None
+        t.last_mirror = .None
+        if mirror is .Secure || !has_field { t.forget_space() }
+        return
+    }
+    let is_same: bool = t.last_mirror is .Some(last) && last == mirror
+    let runs: CaretRuns = CaretRuns.of(text, caret, selection_length)
+    let is_caret: bool = selection_length == 0
+    if t.edit is .Some(edit) && !(is_caret && runs.before == edit.before) {
+        if is_same { return }
+        let count: u64 = characters(runs.before).len()
+        let is_late: bool = is_caret && runs.after == edit.after && count >= edit.floor
+            && edit.before.starts_with(runs.before) && characters(edit.before).len() > count
+        if is_late {
+            t.edit = .Some(OptimisticEdit { before: edit.before.clone(), after: edit.after.clone(), floor: count })
+            t.last_mirror = .Some(mirror.clone())
+            return
+        }
+    }
+    t.edit = .None
+    t.last_mirror = .Some(mirror.clone())
+    t.check_space(mirror, runs.before, is_caret)
+}
+
+fn TypingTracker.check_space(mut t: TypingTracker, mirror: InputMirror, before: str, is_caret: bool) {
+    if t.space.is_none() { return }
+    let ends_in_space: bool = is_caret && last_character(before) == " "
+    let .Some(anchor) = t.anchor else {
+        if !ends_in_space { t.space = .None }
+        return
+    }
+    match anchor {
+        .At(anchored) => {
+            if !is_caret || before != anchored { t.forget_space() }
+        }
+        .AwaitingSpace(previous) => {
+            if mirror == previous { return }
+            if ends_in_space { t.anchor = .Some(.At(before.clone())) } else { t.forget_space() }
+        }
+    }
+}

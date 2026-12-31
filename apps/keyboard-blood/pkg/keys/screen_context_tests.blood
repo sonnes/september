@@ -1,0 +1,224 @@
+namespace keys;
+
+/// A made-up accessibility element. Its number is its place in the tree.
+struct FakeElement {
+    role: str
+    subrole: str = ""
+    identifier: str = ""
+    texts: Vec<(ContextAttribute, str)> = []
+    children: Vec<u64> = []
+}
+
+struct FakeTree {
+    elements: Vec<FakeElement> = []
+    is_expired: bool = false
+}
+
+fn FakeTree.add(mut t: FakeTree, move element: FakeElement) -> u64 {
+    t.elements.push(element)
+    t.elements.len() - 1
+}
+
+/// Static text with its text in the value.
+fn FakeTree.label(mut t: FakeTree, text: str) -> u64 {
+    t.add(FakeElement { role: "AXStaticText", texts: [(.Value, text.clone())] })
+}
+
+fn FakeTree.bubble(mut t: FakeTree, text: str) -> u64 {
+    t.add(FakeElement {
+        role: "AXStaticText",
+        identifier: "WAMessageBubbleTableViewCell",
+        texts: [(.Description, text.clone())],
+    })
+}
+
+fn FakeTree.group(mut t: FakeTree, subrole: str, identifier: str, children: [u64]) -> u64 {
+    t.add(FakeElement {
+        role: "AXGroup",
+        subrole: subrole.clone(),
+        identifier: identifier.clone(),
+        children: children.to_vec(),
+    })
+}
+
+layer ScreenReader.Fake(tree: FakeTree): ScreenReader {
+    fn role(element: u64) -> str { tree.elements[element].role.clone() }
+    fn subrole(element: u64) -> str { tree.elements[element].subrole.clone() }
+    fn identifier(element: u64) -> str { tree.elements[element].identifier.clone() }
+    fn children(element: u64) -> Vec<u64> { tree.elements[element].children.clone() }
+    fn text(element: u64, attribute: ContextAttribute) -> Option<str> {
+        for (name, text) in tree.elements[element].texts {
+            if name == attribute { return .Some(text.clone()) }
+        }
+        .None
+    }
+    fn is_expired() -> bool { tree.is_expired }
+}
+
+/// The path from `target` up to `root`: the target first, the root last.
+fn FakeTree.path(t: FakeTree, target: u64, root: u64) -> Vec<u64> {
+    if target == root { return [root] }
+    for child in t.elements[root].children {
+        let path: Vec<u64> = t.path(target, child)
+        if !path.is_empty() {
+            path.push(root)
+            return path
+        }
+    }
+    []
+}
+
+fn FakeTree.read(t: FakeTree, field: u64, window: u64, rule: Option<ContextRule>) -> ScreenContext {
+    provide { ScreenReader.Fake(t) } { ScreenContext.read(t.path(field, window), rule, .Some("Chat App"), .None) }
+}
+
+fn whatsapp_rule() -> ContextRule needs { std.sys.Fs } fails {
+    ContextRuleError, std.json.Bad, std.sys.IoError, std.Malformed
+} {
+    ContextRule.from_json(bundled("Context/net.whatsapp.WhatsApp.json")?)?
+}
+
+test "the context rule of the Swift app decodes" {
+    provide { std.sys.Host } {
+        let rule = whatsapp_rule()?
+        assert rule.name == "WhatsApp"
+        assert rule.message.attribute == .Description
+        assert rule.title.is_some()
+    }
+}
+
+test "a match needs an identifier, a role, or a subrole" {
+    let json: str = r#"{"name": "X", "conversation": {},
+        "message": {"match": {"role": "AXStaticText"}, "attribute": "value"}}"#
+    let read: Option<ContextRule> = try ContextRule.from_json(json)
+    assert read.is_none()
+}
+
+test "a rule with an unknown attribute does not decode" {
+    let json: str = r#"{"name": "X", "conversation": {"role": "AXGroup"},
+        "message": {"match": {"role": "AXStaticText"}, "attribute": "colour"}}"#
+    let read: Option<ContextRule> = try ContextRule.from_json(json)
+    assert read.is_none()
+}
+
+test "the WhatsApp rule reads the open chat and not the chat list" {
+    provide { std.sys.Host } {
+        let t = FakeTree {}
+        let other = t.add(FakeElement { role: "AXButton", texts: [(.Value, "Bob, secret plans, 9:00")] })
+        let list = t.group("", "ChatListView_TableView", [other])
+        let header = t.add(FakeElement {
+            role: "AXButton",
+            identifier: "NavigationBar_HeaderViewButton",
+            texts: [(.Description, "\u{200E}Ann Lee")],
+        })
+        let first = t.bubble("\u{200E}message, Are you coming\ntonight?, 9:41 PM, Ann Lee")
+        let day = t.add(FakeElement { role: "AXHeading", texts: [(.Description, "Today")] })
+        let second = t.bubble("\u{200E}Your message, Yes, at eight, 9:42 PM, Read")
+        let chat = t.group("", "ChatMessagesTableView", [first, day, second])
+        let composer = t.add(FakeElement { role: "AXTextArea", texts: [(.Description, "Compose message")] })
+        let window = t.add(FakeElement {
+            role: "AXWindow",
+            texts: [(.Title, "WhatsApp")],
+            children: [list, header, chat, composer],
+        })
+        let screen = t.read(composer, window, .Some(whatsapp_rule()?))
+        assert screen.title == .Some("Ann Lee")
+        assert screen.field == .Some("Compose message")
+        assert screen.lines == [
+            "message, Are you coming tonight?, 9:41 PM, Ann Lee",
+            "Your message, Yes, at eight, 9:42 PM, Read",
+        ]
+    }
+}
+
+test "a long chat keeps the newest messages that fit the budget" {
+    provide { std.sys.Host } {
+        let t = FakeTree {}
+        let messages: Vec<u64> = []
+        for i in 1..=200 { messages.push(t.bubble("Message number $i with some words in it")) }
+        let chat = t.group("", "ChatMessagesTableView", messages)
+        let composer = t.add(FakeElement { role: "AXTextArea" })
+        let window = t.add(FakeElement { role: "AXWindow", children: [chat, composer] })
+        let screen = t.read(composer, window, .Some(whatsapp_rule()?))
+        assert std.text.join(screen.lines, "").len() <= CONTEXT_BUDGET
+        assert screen.lines[screen.lines.len() - 1] == "Message number 200 with some words in it"
+        assert screen.lines.len() > 10
+    }
+}
+
+test "with no rule, the text before the field is read, nearest last, without the sidebar" {
+    let t = FakeTree {}
+    let other = t.label("Other thread")
+    let sidebar = t.group("AXLandmarkNavigation", "", [other])
+    let hello = t.label("Hello there")
+    let draft = t.add(FakeElement { role: "AXTextField", texts: [(.Value, "a draft somewhere else")] })
+    let question = t.label("How are you?")
+    let nested = t.group("", "", [question])
+    let chat = t.group("", "", [hello, draft, nested])
+    let composer = t.add(FakeElement { role: "AXTextArea", texts: [(.Description, "Message")] })
+    let after = t.label("Text after the field")
+    let content = t.group("AXLandmarkMain", "", [chat, composer, after])
+    let window = t.add(FakeElement { role: "AXWindow", texts: [(.Title, "Chat")], children: [sidebar, content] })
+    let screen = t.read(composer, window, .None)
+    assert screen.lines == ["Hello there", "How are you?"]
+    assert screen.title == .Some("Chat")
+    assert screen.field == .Some("Message")
+    assert screen.app_name == .Some("Chat App")
+}
+
+test "a password field and other fields give no text" {
+    let t = FakeTree {}
+    let hello = t.label("Hello")
+    let password = t.label("hunter2")
+    let secure = t.group("AXSecureTextField", "", [password])
+    let words = t.label("search words")
+    let search = t.add(FakeElement { role: "AXComboBox", children: [words] })
+    let composer = t.add(FakeElement { role: "AXTextArea" })
+    let window = t.add(FakeElement { role: "AXWindow", children: [hello, secure, search, composer] })
+    assert t.read(composer, window, .None).lines == ["Hello"]
+}
+
+test "the general rule keeps the nearest text that fits the budget, and one copy of a repeated line" {
+    let t = FakeTree {}
+    let children: Vec<u64> = []
+    for i in 100..300 { children.push(t.label("Line $i")) }
+    children.push(t.label("Line 299"))
+    let composer = t.add(FakeElement { role: "AXTextArea" })
+    children.push(composer)
+    let window = t.add(FakeElement { role: "AXWindow", children })
+    let lines = t.read(composer, window, .None).lines
+    assert lines.len() == 187
+    assert lines[0] == "Line 113"
+    assert lines[185] == "Line 298"
+}
+
+test "the read stops at the limit of elements" {
+    let t = FakeTree {}
+    let far = t.label("Far away")
+    let children: Vec<u64> = [far]
+    for _ in 0..CONTEXT_ELEMENT_LIMIT { children.push(t.group("", "", [])) }
+    let composer = t.add(FakeElement { role: "AXTextArea" })
+    children.push(composer)
+    let window = t.add(FakeElement { role: "AXWindow", children })
+    assert t.read(composer, window, .None).lines.is_empty()
+}
+
+test "the read stops when its time is up" {
+    let t = FakeTree { is_expired: true }
+    let hello = t.label("Hello")
+    let composer = t.add(FakeElement { role: "AXTextArea" })
+    let window = t.add(FakeElement { role: "AXWindow", children: [hello, composer] })
+    assert t.read(composer, window, .None).lines.is_empty()
+}
+
+test "a line loses its direction marks and line breaks, and a long line is cut" {
+    assert clean_screen_text("\u{200E}\u{202A}Hi\n\nthere  you\u{202C}") == "Hi there you"
+    let long = clean_screen_text("word ".repeat(200))
+    assert characters(long).len() == CONTEXT_LINE_LIMIT + 1
+    assert long.ends_with("…")
+}
+
+test "a screen context never shows its text" {
+    let screen = ScreenContext { app_name: .Some("WhatsApp"), title: .Some("Ann Lee"), lines: ["secret plans"] }
+    assert "$screen" == "ScreenContext(1 lines)"
+}

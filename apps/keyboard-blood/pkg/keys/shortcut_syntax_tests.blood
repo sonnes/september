@@ -1,0 +1,28 @@
+namespace keys.shortcut_spec;
+
+fn paste_plain() -> keys.Shortcut {
+    keys.Shortcut.character(keys.Modifiers.SHIFT.union(keys.Modifiers.COMMAND), "v")
+}
+
+fn interrupt() -> keys.Shortcut { keys.Shortcut.character(keys.Modifiers.CONTROL, "c") }
+
+test "a typed shortcut parses into keys" {
+    assert parse("cmd+shift+v") == .Some([paste_plain()])
+    assert parse("⇧⌘V") == .Some([paste_plain()])
+    assert parse("ctrl+c ctrl+c") == .Some([interrupt(), interrupt()])
+    assert parse("⌃C ⌃C") == .Some([interrupt(), interrupt()])
+    let escape = keys.Shortcut.key(keys.Modifiers.NONE, .Escape)
+    assert parse("esc esc") == .Some([escape.clone(), escape])
+    assert parse("F12") == .Some([keys.Shortcut.key(keys.Modifiers.NONE, .F(12))])
+    assert parse("option+up") == .Some([keys.Shortcut.key(keys.Modifiers.OPTION, .Up)])
+    assert parse("forwarddelete") == .Some([keys.Shortcut.key(keys.Modifiers.NONE, .ForwardDelete)])
+}
+
+test "a typed shortcut that names no key does not parse" {
+    for text in ["", "cmd+", "hyper+x", "cmd+banana"] { assert parse(text).is_none() }
+}
+
+test "a shortcut prints back as the spec it came from" {
+    assert format([paste_plain()]) == "shift+command+v"
+    assert format([interrupt(), interrupt()]) == "control+c control+c"
+}

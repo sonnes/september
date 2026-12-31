@@ -1,0 +1,41 @@
+namespace keys;
+
+/// The size of a key, a setting on the Look page. At `ExtraLarge` the number
+/// row, the function row, and the floating panels fold away, so the keys that
+/// stay can be large.
+@derive(Copy, Eq, Show)
+pub enum KeySize {
+    Regular,
+    Large,
+    ExtraLarge,
+}
+
+pub const KEY_SIZES: [KeySize; 3] = [.Regular, .Large, .ExtraLarge]
+
+/// The height of a standard key, in points. The settings store this number.
+pub fn KeySize.points(s: KeySize) -> f64 {
+    match s {
+        .Regular => 48.0,
+        .Large => 64.0,
+        .ExtraLarge => 88.0,
+    }
+}
+
+/// True when the number row, the function row, and the panels fold away.
+pub fn KeySize.folds_away(s: KeySize) -> bool { s is .ExtraLarge }
+
+/// The size of a key on a screen: the chosen size, or the largest size that
+/// fits `available`, in whole points. `base_width` is the width of the keys at
+/// the regular size.
+pub fn KeySize.points_fitting(s: KeySize, available: f64, base_width: f64) -> f64 {
+    if base_width <= 0.0 { return s.points() }
+    let fits: f64 = std.f64.floor(KeySize.Regular.points() * available / base_width)
+    if fits < s.points() { fits } else { s.points() }
+}
+
+/// The scale of the whole keyboard window on a screen: the key size of
+/// `points_fitting` over the regular size. The window draws at the regular
+/// size, and `base_width` is its width there.
+pub fn KeySize.window_scale(s: KeySize, available: f64, base_width: f64) -> f64 {
+    s.points_fitting(available, base_width) / KeySize.Regular.points()
+}

@@ -1,0 +1,53 @@
+namespace keys;
+
+/// What the app does after a press. The app carries out the effects in order.
+///
+/// A shown effect never holds a text, so that no log can hold it.
+@derive(Eq)
+pub enum Effect {
+    /// Posts key events to the app in front.
+    PostKeys { events: Vec<Keystroke> }
+    /// Types a text that no key of the layout produces. The poster sends one
+    /// event pair for each of its `Keystroke.unicode_chunks`.
+    TypeText { text: str }
+    PressMedia { key: MediaKey }
+    /// Scrolls the view at `point`, in screen coordinates from the top left.
+    Scroll { direction: ScrollDirection, point: Point }
+    /// Places the focused window with the `WindowPlacer`. The app beeps when it
+    /// gives no placement.
+    PlaceWindow { place: WindowPlace }
+    /// Reads the text of a private button from the Keychain, and gives it to
+    /// `Keyboard.private_text_read`.
+    ReadPrivateText { id: str }
+    Beep
+    /// The user submits the text of the field: Return with no modifier. The
+    /// Return comes in the next effect.
+    Submit
+    /// Speaks a text. A new text is a sentence of the Talk bar. The app learns
+    /// it and adds it to the Said list. A text that is not new is a phrase or a
+    /// replay.
+    Speak { text: str, is_new: bool }
+    StopSpeech
+    /// A panel button or a control of the app acts, after the delay of Slow
+    /// Keys. The app counts the use of a button, and does the work of a
+    /// control.
+    Pressed { id: str }
+}
+
+impl std.Show for Effect {
+    fn show(x: Self, mut s: str) {
+        match x {
+            .PostKeys(events) => s.push("post(${events.len()} events)"),
+            .TypeText(_) => s.push("type(hidden)"),
+            .PressMedia(key) => s.push("media($key)"),
+            .Scroll { direction, .. } => s.push("scroll(${direction.name()})"),
+            .PlaceWindow(place) => s.push("window(${place.name()})"),
+            .ReadPrivateText(_) => s.push("readPrivateText"),
+            .Beep => s.push("beep"),
+            .Submit => s.push("submit"),
+            .Speak { .. } => s.push("speak(hidden)"),
+            .StopSpeech => s.push("stopSpeech"),
+            .Pressed(id) => s.push("pressed($id)"),
+        }
+    }
+}

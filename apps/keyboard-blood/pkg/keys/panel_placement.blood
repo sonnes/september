@@ -1,0 +1,134 @@
+namespace keys;
+
+/// Where the keys send their text.
+@derive(Copy, Eq, Show)
+pub enum KeyboardMode {
+    /// The keys type into the app in front.
+    Type,
+    /// The keys type into the input bar of the keyboard, to speak to a person
+    /// in the room. The app in front gets no events.
+    Talk,
+}
+
+/// The shortcut panels that float in windows of their own beside the keys.
+@derive(Copy, Eq, Hash, Show)
+pub enum DetachedPanel {
+    Text,
+    System,
+    /// My Panel, with the keys of Write while Write is in front.
+    Mine,
+    /// The Phrases panel of Talk mode. In Type mode a press speaks the phrase,
+    /// and the text of the field does not change.
+    Phrases,
+}
+
+pub const DETACHED_PANELS: [DetachedPanel; 4] = [.Text, .System, .Mine, .Phrases]
+
+pub fn DetachedPanel.name(p: DetachedPanel) -> str {
+    match p {
+        .Text => "text",
+        .System => "system",
+        .Mine => "mine",
+        .Phrases => "phrases",
+    }
+}
+
+/// The name under which the app keeps the frame of the window.
+pub fn DetachedPanel.frame_name(p: DetachedPanel) -> str { "September Keyboard Panel ${p.name()}" }
+
+/// The panels show only in Type mode. Talk mode holds Phrases in the keyboard
+/// window, so the Phrases panel of Type hides there too. At a key size that
+/// folds away, the panels hide.
+pub fn shows_panels(mode: KeyboardMode, size: KeySize) -> bool { mode is .Type && !size.folds_away() }
+
+// Where the panels sit until the user drags them: System, My Panel, and
+// Phrases at the left of the keys, with Phrases at the far left, and Text at
+// the right, with their tops in line with the top of the keys.
+
+/// The panels at the left of the keys, from the keys out.
+const LEFT_PANELS: [DetachedPanel; 3] = [.System, .Mine, .Phrases]
+
+/// The panels at the right of the keys, from the keys out.
+const RIGHT_PANELS: [DetachedPanel; 1] = [.Text]
+
+const PANEL_GAP: f64 = keys.metrics.detached.GAP
+
+pub fn default_panel_frames(key_card: Rect, sizes: Map<DetachedPanel, Size>) -> Map<DetachedPanel, Rect> {
+    let frames: Map<DetachedPanel, Rect> = Map.new()
+    let x: f64 = key_card.x
+    for panel in LEFT_PANELS {
+        if sizes.lookup(panel) is .Some(size) {
+            x -= PANEL_GAP + size.width
+            frames.insert(panel, Rect.at(Point { x, y: key_card.max_y() - size.height }, size))
+        }
+    }
+    x = key_card.max_x() + PANEL_GAP
+    for panel in RIGHT_PANELS {
+        if sizes.lookup(panel) is .Some(size) {
+            frames.insert(panel, Rect.at(Point { x, y: key_card.max_y() - size.height }, size))
+            x += size.width + PANEL_GAP
+        }
+    }
+    frames
+}
+
+/// The panels around the keys where the keyboard is now, as in
+/// `default_panel_frames`. A panel that has no room at its side goes to the
+/// other side, out from the panels there. Then each frame moves onto the
+/// screen.
+pub fn arranged_panel_frames(
+    key_card: Rect,
+    sizes: Map<DetachedPanel, Size>,
+    screen: Rect,
+) -> Map<DetachedPanel, Rect> {
+    let left: f64 = key_card.x
+    let right: f64 = key_card.max_x()
+    let frames: Map<DetachedPanel, Rect> = Map.new()
+    for panel in DETACHED_PANELS_OUTWARD {
+        let .Some(size) = sizes.lookup(panel) else { continue }
+        let fits_left: bool = left - PANEL_GAP - size.width >= screen.x
+        let fits_right: bool = right + PANEL_GAP + size.width <= screen.max_x()
+        let goes_left: bool = if panel is .Text { !fits_right && fits_left } else { fits_left || !fits_right }
+        let x: f64 = right + PANEL_GAP
+        if goes_left {
+            x = left - PANEL_GAP - size.width
+            left = x
+        } else {
+            right = x + size.width
+        }
+        frames.insert(panel, Rect.at(Point { x, y: key_card.max_y() - size.height }, size).moved_onto(screen))
+    }
+    frames
+}
+
+/// The left panels, then the right panels.
+const DETACHED_PANELS_OUTWARD: [DetachedPanel; 4] = [.System, .Mine, .Phrases, .Text]
+
+/// The bottom left corner of the keys, so that the keys and the panels beside
+/// them are centred in the screen, less `right_inset`.
+pub fn centred_keys_origin(
+    size: Size,
+    panels: Map<DetachedPanel, Size>,
+    screen: Rect,
+    right_inset: f64,
+    margin: f64,
+) -> Point {
+    let left_width: f64 = 0.0
+    for panel in LEFT_PANELS {
+        if panels.lookup(panel) is .Some(s) { left_width += s.width + PANEL_GAP }
+    }
+    let group: f64 = size.width + left_width
+    for panel in RIGHT_PANELS {
+        if panels.lookup(panel) is .Some(s) { group += s.width + PANEL_GAP }
+    }
+    let left: f64 = (screen.x + screen.max_x() - right_inset) / 2.0 - group / 2.0
+    Point { x: left + left_width, y: screen.y + margin }
+}
+
+/// True when a part of `frame` is on one of the screens.
+pub fn Rect.is_on(frame: Rect, screens: [Rect]) -> bool {
+    for screen in screens {
+        if screen.shared_area(frame) > 0.0 { return true }
+    }
+    false
+}

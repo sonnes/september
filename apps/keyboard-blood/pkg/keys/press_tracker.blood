@@ -1,0 +1,46 @@
+namespace keys;
+
+@derive(Copy, Eq)
+enum PressPhase {
+    Idle,
+    Pressed,
+    Left,
+}
+
+/// Turns a pointer going down, moving, and coming up on a control into one
+/// press, for a control that acts when the button goes up.
+///
+/// The control acts when the pointer comes up inside it. When the pointer
+/// leaves the control, the press ends, and the release sends nothing. A key
+/// that acts when the button goes down uses `KeyPresser` instead.
+@derive(Copy)
+pub struct PressTracker {
+    priv phase: PressPhase = .Idle
+}
+
+pub fn PressTracker.new() -> PressTracker { PressTracker {} }
+
+pub fn PressTracker.is_pressed(t: PressTracker) -> bool { t.phase is .Pressed }
+
+/// Returns false when the pointer is already down. A drag reports many changes
+/// for one press.
+pub fn PressTracker.down(mut t: PressTracker) -> bool {
+    if !(t.phase is .Idle) { return false }
+    t.phase = .Pressed
+    true
+}
+
+pub fn PressTracker.moved(mut t: PressTracker, inside: bool) {
+    if t.phase is .Pressed && !inside { t.phase = .Left }
+}
+
+/// Returns true when the control acts.
+pub fn PressTracker.up(mut t: PressTracker, inside: bool) -> bool {
+    let taps: bool = t.phase is .Pressed && inside
+    t.cancel()
+    taps
+}
+
+/// Ends the press without pressing. Use it when the control goes away while
+/// the pointer is still down.
+pub fn PressTracker.cancel(mut t: PressTracker) { t.phase = .Idle }

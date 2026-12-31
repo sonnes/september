@@ -1,0 +1,211 @@
+namespace keys;
+
+priv fn us_probe_faces(code: u16, m: Modifiers) -> str {
+    let layers: [str; 4] = match code {
+        0 => ["a", "A", "å", "Å"],
+        12 => ["q", "Q", "œ", "Œ"],
+        // A dead key gives nothing on the key down without the display probe.
+        14 => ["e", "E", "", "´"],
+        18 => ["1", "!", "¡", "⁄"],
+        19 => ["2", "@", "™", "€"],
+        33 => ["[", "{", "“", "”"],
+        41 => [";", ":", "…", "Ú"],
+        43 => [",", "<", "≤", "¯"],
+        44 => ["/", "?", "÷", "¿"],
+        _ => ["", "", "", ""],
+    }
+    let at: u64 = (if m.contains(Modifiers.SHIFT) { 1 } else { 0 }) + (if m.contains(Modifiers.OPTION) { 2 } else { 0 })
+    layers[at].clone()
+}
+
+priv fn us_layout() -> KeyCodeMap {
+    KeyCodeMap.new(us_probe_faces, us_probe_faces, { code, m =>
+        if code == 14 && m == Modifiers.OPTION { "´" } else { us_probe_faces(code, m) }
+    })
+}
+
+priv fn shows(face: KeyFace, text: str, secondary: str, is_shifted: bool) -> bool {
+    face.glyph == Glyph.Text(text.clone()) && (face.secondary.clone() ?? "") == secondary && face.is_shifted == is_shifted
+}
+
+test "an F-key shows its F name under shift, control, option, command, or fn" {
+    let all: [Modifiers; 5] = [
+        Modifiers.SHIFT, Modifiers.CONTROL, Modifiers.OPTION, Modifiers.COMMAND, Modifiers.FUNCTION,
+    ]
+    for m in all {
+        let face: KeyFace = plain_face("f8", tapped([m]))
+        assert face.glyph == Glyph.Text("F8")
+        assert face.accessibility_label == "F8"
+    }
+}
+
+test "a modifier that macOS holds changes the labels as a tapped one does" {
+    let held: ModifierState = ModifierState { mac: Modifiers.FUNCTION }
+    assert plain_face("f8", held).glyph == Glyph.Text("F8")
+    assert plain_face("fn", held).look == .Latched
+    held.mac = Modifiers.SHIFT
+    assert plain_face("key-a", held).glyph == Glyph.Text("A")
+    assert plain_face("shift-left", held).look == .Latched
+}
+
+test "the Spotlight shortcut comes from the settings of macOS" {
+    let custom: SymbolicHotKey = SymbolicHotKey { enabled: true, parameters: [65535, 3, 1_572_864] }
+    let expected: SpotlightHotKey = SpotlightHotKey {
+        virtual_key: 3,
+        modifiers: Modifiers.COMMAND.union(Modifiers.OPTION),
+    }
+    assert SpotlightHotKey.from_settings(.Some(custom)) == .Some(expected)
+    assert SpotlightHotKey.from_settings(.Some(SymbolicHotKey { enabled: false })).is_none()
+    assert SpotlightHotKey.from_settings(.None)
+        == .Some(SpotlightHotKey { virtual_key: 49, modifiers: Modifiers.COMMAND })
+}
+
+test "the Dictation menu item is found by its title" {
+    assert is_start_dictation_item("Start Dictation…")
+    assert is_start_dictation_item("Start Dictation...")
+    assert !is_start_dictation_item("Stop Dictation")
+    assert !is_start_dictation_item("Emoji & Symbols")
+}
+
+test "caps lock does not change the F-row" {
+    assert plain_face("f8", tapped([Modifiers.CAPS_LOCK])) == plain_face("f8", ModifierState {})
+}
+
+test "a letter shows its case: lower, upper under shift or caps lock" {
+    assert shows(plain_face("key-a", ModifierState {}), "a", "", false)
+    assert shows(plain_face("key-a", tapped([Modifiers.SHIFT])), "A", "", true)
+    assert shows(plain_face("key-a", tapped([Modifiers.CAPS_LOCK])), "A", "", false)
+}
+
+test "a plain dual key shows both layers, and caps lock does not change it" {
+    let layout: KeyCodeMap = us_layout()
+    let plain: KeyFace = layout_key("key-1").face(ModifierState {}, layout)
+    assert shows(plain, "1", "!", false)
+    assert plain.accessibility_label == "1, shift for !"
+    assert shows(layout_key("key-1").face(tapped([Modifiers.CAPS_LOCK]), layout), "1", "!", false)
+}
+
+test "manual Shift shows the shifted symbol alone" {
+    let layout: KeyCodeMap = us_layout()
+    let cases: [(str, str); 6] = [
+        ("key-1", "!"), ("key-2", "@"), ("key-[", "{"), ("key-;", ":"), ("key-,", "<"), ("key-/", "?"),
+    ]
+    for c in cases {
+        let face: KeyFace = layout_key(c.0).face(tapped([Modifiers.SHIFT]), layout)
+        assert shows(face, c.1, "", true)
+        assert face.accessibility_label == c.1
+    }
+    let both: ModifierState = tapped([Modifiers.CAPS_LOCK, Modifiers.SHIFT])
+    assert layout_key("key-1").face(both, layout).glyph == Glyph.Text("!")
+    assert layout_key("key-a").face(both, layout).glyph == Glyph.Text("a")
+}
+
+test "auto-Shift shifts only the letters" {
+    let layout: KeyCodeMap = us_layout()
+    let auto: ModifierState = ModifierState {}
+    auto.latch_auto_shift()
+    assert shows(layout_key("key-a").face(auto, layout), "A", "", true)
+    let cases: [(str, str); 5] = [("key-1", "1"), ("key-[", "["), ("key-;", ";"), ("key-,", ","), ("key-/", "/")]
+    for c in cases {
+        let face: KeyFace = layout_key(c.0).face(auto, layout)
+        assert shows(face, c.1, "", false)
+        assert face.accessibility_label == c.1
+    }
+}
+
+test "Option shows its layer, and the Shift-Option layer when it adds a symbol" {
+    let layout: KeyCodeMap = us_layout()
+    let option: ModifierState = tapped([Modifiers.OPTION])
+    // Œ is the uppercase of œ, and a dead key shows its one accent.
+    let cases: [(str, str, str, str); 6] = [
+        ("key-1", "¡", "⁄", "¡, shift for ⁄"), ("key-2", "™", "€", "™, shift for €"),
+        ("key-[", "“", "”", "“, shift for ”"), ("key-;", "…", "Ú", "…, shift for Ú"), ("key-q", "œ", "", "œ"),
+        ("key-e", "´", "", "´"),
+    ]
+    for c in cases {
+        let face: KeyFace = layout_key(c.0).face(option, layout)
+        assert shows(face, c.1, c.2, false)
+        assert face.accessibility_label == c.3
+    }
+}
+
+test "Shift-Option shows its symbol alone" {
+    let layout: KeyCodeMap = us_layout()
+    let both: ModifierState = tapped([Modifiers.OPTION, Modifiers.SHIFT])
+    let cases: [(str, str); 6] = [
+        ("key-1", "⁄"), ("key-2", "€"), ("key-[", "”"), ("key-;", "Ú"), ("key-q", "Œ"), ("key-e", "´"),
+    ]
+    for c in cases {
+        let face: KeyFace = layout_key(c.0).face(both, layout)
+        assert shows(face, c.1, "", true)
+        assert face.accessibility_label == c.1
+    }
+}
+
+test "Control and Command show the base character alone" {
+    let layout: KeyCodeMap = us_layout()
+    let chords: Vec<ModifierState> = [
+        tapped([Modifiers.CONTROL]), tapped([Modifiers.CONTROL, Modifiers.SHIFT]),
+        tapped([Modifiers.CONTROL, Modifiers.OPTION]), tapped([Modifiers.COMMAND]),
+        tapped([Modifiers.COMMAND, Modifiers.SHIFT]),
+    ]
+    let cases: [(str, str); 6] = [
+        ("key-a", "a"), ("key-1", "1"), ("key-[", "["), ("key-;", ";"), ("key-,", ","), ("key-/", "/"),
+    ]
+    for chord in chords {
+        for c in cases {
+            assert shows(layout_key(c.0).face(chord, layout), c.1, "", false)
+        }
+    }
+}
+
+test "shift shows off, on for one key, and locked" {
+    let off: KeyFace = plain_face("shift-left", ModifierState {})
+    let once: KeyFace = plain_face("shift-left", tapped([Modifiers.SHIFT]))
+    let locked: KeyFace = plain_face("shift-left", tapped([Modifiers.SHIFT, Modifiers.SHIFT]))
+    assert off.look == .Off
+    assert once.look == .Latched
+    assert locked.look == .Locked
+    assert off.glyph != once.glyph && once.glyph != locked.glyph && off.glyph != locked.glyph
+    assert locked.accessibility_label == "Shift, locked"
+}
+
+test "a second tap on control locks it, and a third tap clears it" {
+    let c: Modifiers = Modifiers.CONTROL
+    assert plain_face("control-left", tapped([c])).look == .Latched
+    assert plain_face("control-left", tapped([c, c])).look == .Locked
+    assert plain_face("control-left", tapped([c, c])).accessibility_label == "Control, locked"
+    assert plain_face("control-left", tapped([c, c, c])).look == .Off
+    assert plain_face("control-left", tapped([c])).glyph == Glyph.Text("⌃")
+}
+
+test "caps lock shows its light when on" {
+    let off: KeyFace = plain_face("capslock", ModifierState {})
+    let on: KeyFace = plain_face("capslock", tapped([Modifiers.CAPS_LOCK]))
+    assert off.look == .Off
+    assert on.look == .Locked
+    assert off.glyph != on.glyph
+}
+
+test "a modifier key on the right side follows the same state" {
+    let c: Modifiers = Modifiers.COMMAND
+    let states: Vec<ModifierState> = [ModifierState {}, tapped([c]), tapped([c, c])]
+    for s in states { assert plain_face("command-right", s).look == plain_face("command-left", s).look }
+    assert plain_face("command-right", states[2]).look == .Locked
+}
+
+test "each F-key shows the media key of an Apple keyboard" {
+    let media: [MediaKey; 12] = [
+        .BrightnessDown, .BrightnessUp, .MissionControl, .Spotlight, .Dictation, .DoNotDisturb, .Previous, .PlayPause,
+        .Next, .Mute, .VolumeDown, .VolumeUp,
+    ]
+    for i in 0..12 {
+        let n: u64 = i + 1
+        assert MediaKey.on_function_key(n.to_u8()) == .Some(media[i])
+        let face: KeyFace = plain_face("f$n", ModifierState {})
+        assert face.glyph == Glyph.Symbol(media[i].symbol_name())
+        assert face.accessibility_label == media[i].spoken_name()
+    }
+    assert MediaKey.on_function_key(0).is_none()
+    assert MediaKey.on_function_key(13).is_none()
+}

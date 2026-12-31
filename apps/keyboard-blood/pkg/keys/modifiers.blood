@@ -1,0 +1,146 @@
+namespace keys;
+
+/// A set of modifier keys.
+@derive(Copy, Eq, Hash, Show)
+pub struct Modifiers {
+    pub bits: u8 = 0
+}
+
+pub const Modifiers.NONE: Modifiers = Modifiers { bits: 0 }
+pub const Modifiers.SHIFT: Modifiers = Modifiers { bits: 1 }
+pub const Modifiers.CONTROL: Modifiers = Modifiers { bits: 2 }
+pub const Modifiers.OPTION: Modifiers = Modifiers { bits: 4 }
+pub const Modifiers.COMMAND: Modifiers = Modifiers { bits: 8 }
+pub const Modifiers.FUNCTION: Modifiers = Modifiers { bits: 16 }
+pub const Modifiers.CAPS_LOCK: Modifiers = Modifiers { bits: 32 }
+
+/// A modifier that a chord can hold down.
+@derive(Copy)
+pub struct HeldModifier {
+    pub modifier: Modifiers
+    /// The macOS `kVK_*` code posted to hold it down.
+    pub virtual_key: u16
+    /// The `CGEventFlags` bit.
+    pub event_flag: u64
+}
+
+/// Every modifier a chord can hold, in the order macOS prints them and a hand
+/// presses them. Caps lock is not here: macOS owns its toggle, so no app can
+/// post it.
+const HELD: [HeldModifier; 5] = [
+    HeldModifier { modifier: Modifiers.FUNCTION, virtual_key: 63, event_flag: 0x800000 },
+    HeldModifier { modifier: Modifiers.CONTROL, virtual_key: 59, event_flag: 0x40000 },
+    HeldModifier { modifier: Modifiers.OPTION, virtual_key: 58, event_flag: 0x80000 },
+    HeldModifier { modifier: Modifiers.SHIFT, virtual_key: 56, event_flag: 0x20000 },
+    HeldModifier { modifier: Modifiers.COMMAND, virtual_key: 55, event_flag: 0x100000 },
+]
+
+/// The name in panel JSON.
+pub fn HeldModifier.name(h: HeldModifier) -> str {
+    match h.virtual_key {
+        63 => "function",
+        59 => "control",
+        58 => "option",
+        56 => "shift",
+        _ => "command",
+    }
+}
+
+pub fn HeldModifier.symbol(h: HeldModifier) -> str {
+    match h.virtual_key {
+        63 => "fn",
+        59 => "⌃",
+        58 => "⌥",
+        56 => "⇧",
+        _ => "⌘",
+    }
+}
+
+pub fn HeldModifier.spoken_name(h: HeldModifier) -> str {
+    match h.virtual_key {
+        63 => "Function",
+        59 => "Control",
+        58 => "Option",
+        56 => "Shift",
+        _ => "Command",
+    }
+}
+
+pub fn Modifiers.union(m: Modifiers, other: Modifiers) -> Modifiers { Modifiers { bits: m.bits | other.bits } }
+
+pub fn Modifiers.minus(m: Modifiers, other: Modifiers) -> Modifiers { Modifiers { bits: m.bits & (other.bits ^ 255) } }
+
+pub fn Modifiers.intersection(m: Modifiers, other: Modifiers) -> Modifiers { Modifiers { bits: m.bits & other.bits } }
+
+pub fn Modifiers.contains(m: Modifiers, other: Modifiers) -> bool { m.bits & other.bits == other.bits }
+
+pub fn Modifiers.overlaps(m: Modifiers, other: Modifiers) -> bool { m.bits & other.bits != 0 }
+
+pub fn Modifiers.is_empty(m: Modifiers) -> bool { m.bits == 0 }
+
+/// The held modifiers in this set, in press order.
+pub fn Modifiers.held_keys(m: Modifiers) -> Vec<HeldModifier> {
+    let keys: Vec<HeldModifier> = []
+    for h in HELD {
+        if m.contains(h.modifier) { keys.push(h) }
+    }
+    keys
+}
+
+/// The hint drawn on a shortcut, such as "⇧⌘".
+pub fn Modifiers.symbols(m: Modifiers) -> str {
+    let text: str = ""
+    for h in m.held_keys() { text.push(h.symbol()) }
+    text
+}
+
+pub fn Modifiers.spoken_name(m: Modifiers) -> str {
+    let names: Vec<str> = []
+    for h in m.held_keys() { names.push(h.spoken_name()) }
+    std.text.join(names, " ")
+}
+
+/// The `CGEventFlags` of the held modifiers.
+pub fn Modifiers.event_flags(m: Modifiers) -> u64 {
+    let flags: u64 = 0
+    for h in m.held_keys() { flags |= h.event_flag }
+    flags
+}
+
+/// The held modifiers in the flags of an event. Caps lock is not one.
+pub fn Modifiers.from_event_flags(flags: u64) -> Modifiers {
+    let m: Modifiers = Modifiers.NONE
+    for h in HELD {
+        if flags & h.event_flag != 0 { m = m.union(h.modifier) }
+    }
+    m
+}
+
+/// The modifier keys that the hardware holds, from the device-dependent bits
+/// of the flags of an event (`NX_DEVICE*KEYMASK` in IOKit). The keyboard posts
+/// only the device-independent flags, so a modifier that it holds at the OS
+/// has no bit here. fn has no device bit.
+pub fn Modifiers.from_device_flags(flags: u64) -> Modifiers {
+    let m: Modifiers = Modifiers.NONE
+    if flags & (0x1 | 0x2000) != 0 { m = m.union(Modifiers.CONTROL) }
+    if flags & (0x2 | 0x4) != 0 { m = m.union(Modifiers.SHIFT) }
+    if flags & (0x8 | 0x10) != 0 { m = m.union(Modifiers.COMMAND) }
+    if flags & (0x20 | 0x40) != 0 { m = m.union(Modifiers.OPTION) }
+    m
+}
+
+/// The modifiers with these panel JSON names.
+pub fn Modifiers.from_names(names: [str]) -> Modifiers fails { PanelError } {
+    let m: Modifiers = Modifiers.NONE
+    for name in names {
+        let found: bool = false
+        for h in HELD {
+            if h.name() == name {
+                m = m.union(h.modifier)
+                found = true
+            }
+        }
+        if !found { fail PanelError.UnknownModifier(name.clone()) }
+    }
+    m
+}

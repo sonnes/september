@@ -1,0 +1,10 @@
+namespace keys;
+
+test "a letter has its accents in the order of macOS, and other keys have none" {
+    provide { std.sys.Host } {
+        let table: AccentTable = AccentTable.from_json(bundled("Accents/en.json")?)?
+        assert table.choices_for("g") == ["ğ", "ġ"]
+        assert table.choices_for("G") == ["Ğ", "Ġ"]
+        assert table.choices_for("1").is_empty()
+    }
+}

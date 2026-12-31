@@ -1,0 +1,95 @@
+namespace keys;
+
+test "a tapped modifier applies to exactly one keystroke" {
+    let s: ModifierState = ModifierState {}
+    s.tap(Modifiers.COMMAND)
+    assert s.active() == Modifiers.COMMAND
+    s.consume()
+    assert s.active() == Modifiers.NONE
+}
+
+test "a double tapped modifier locks until tapped again" {
+    let s: ModifierState = ModifierState {}
+    s.tap(Modifiers.COMMAND)
+    s.tap(Modifiers.COMMAND)
+    assert s.active() == Modifiers.COMMAND
+    s.consume()
+    assert s.active() == Modifiers.COMMAND
+    s.tap(Modifiers.COMMAND)
+    assert s.active() == Modifiers.NONE
+}
+
+test "the flags of a key leave out caps lock, and a chord also leaves out shift" {
+    let s: ModifierState = ModifierState {}
+    s.tap(Modifiers.CAPS_LOCK)
+    s.tap(Modifiers.SHIFT)
+    assert s.flags() == Modifiers.SHIFT
+    assert s.chord() == Modifiers.NONE
+    assert s.holds_chord()
+}
+
+test "caps lock alone holds no chord" {
+    let s: ModifierState = ModifierState {}
+    s.tap(Modifiers.CAPS_LOCK)
+    assert !s.holds_chord()
+}
+
+test "modifiers combine" {
+    let s: ModifierState = ModifierState {}
+    s.tap(Modifiers.SHIFT)
+    s.tap(Modifiers.COMMAND)
+    assert s.active() == Modifiers.SHIFT.union(Modifiers.COMMAND)
+}
+
+test "caps lock latches on its own and is not consumed" {
+    let s: ModifierState = ModifierState {}
+    s.tap(Modifiers.CAPS_LOCK)
+    assert s.is_caps_lock_on()
+    s.consume()
+    assert s.is_caps_lock_on()
+    s.tap(Modifiers.CAPS_LOCK)
+    assert !s.is_caps_lock_on()
+}
+
+test "auto-Shift latches Shift, clears on tap instead of locking, and does not touch manual Shift" {
+    let s: ModifierState = ModifierState {}
+    s.latch_auto_shift()
+    assert s.latched.contains(Modifiers.SHIFT)
+    assert s.is_auto_shifted
+    s.tap(Modifiers.SHIFT)
+    assert !s.active().contains(Modifiers.SHIFT)
+    assert !s.locked.contains(Modifiers.SHIFT)
+    assert !s.is_auto_shifted
+
+    s.tap(Modifiers.SHIFT)
+    assert s.latched.contains(Modifiers.SHIFT)
+    assert !s.is_auto_shifted
+    s.clear_auto_shift()
+    assert s.latched.contains(Modifiers.SHIFT)
+    s.consume()
+
+    s.latch_auto_shift()
+    s.tap(Modifiers.CAPS_LOCK)
+    assert s.is_caps_lock_on()
+    assert !s.is_auto_shifted
+    assert !s.latched.contains(Modifiers.SHIFT)
+}
+
+test "shift and caps lock both uppercase, together they cancel" {
+    let s: ModifierState = ModifierState {}
+    assert s.apply("a") == "a"
+    s.tap(Modifiers.SHIFT)
+    assert s.apply("a") == "A"
+    s.consume()
+    s.tap(Modifiers.CAPS_LOCK)
+    assert s.apply("a") == "A"
+    s.tap(Modifiers.SHIFT)
+    assert s.apply("a") == "a"
+}
+
+test "uppercase gives the full mapping of a sharp s" {
+    let s: ModifierState = ModifierState {}
+    s.tap(Modifiers.SHIFT)
+    assert s.apply("ß") == "SS"
+    assert s.apply("é") == "É"
+}

@@ -1,0 +1,139 @@
+namespace keys;
+
+/// The media and system control on an F-key, as printed on an Apple keyboard.
+@derive(Copy, Eq, Show)
+pub enum MediaKey {
+    BrightnessDown,
+    BrightnessUp,
+    MissionControl,
+    Spotlight,
+    Dictation,
+    DoNotDisturb,
+    Previous,
+    PlayPause,
+    Next,
+    Mute,
+    VolumeDown,
+    VolumeUp,
+}
+
+/// How macOS receives a media key.
+@derive(Eq, Show)
+pub enum MediaEvent {
+    /// A system-defined event with this `NX_KEYTYPE_*` value.
+    System { key_type: i32 },
+    /// Opens the app at this path.
+    App { path: str },
+    /// Presses the Spotlight shortcut of the macOS settings.
+    Spotlight,
+    /// Presses the Start Dictation item of the menu of the app in front.
+    Dictation,
+    /// Runs the Shortcut with this name.
+    Shortcut { name: str },
+}
+
+const ON_FUNCTION_KEYS: [MediaKey; 12] = [
+    .BrightnessDown, .BrightnessUp, .MissionControl, .Spotlight, .Dictation, .DoNotDisturb, .Previous, .PlayPause,
+    .Next, .Mute, .VolumeDown, .VolumeUp,
+]
+
+/// The media key on F1 to F12, as printed on an Apple keyboard.
+pub fn MediaKey.on_function_key(number: u8) -> Option<MediaKey> {
+    if number < 1 || number > 12 { return .None }
+    .Some(ON_FUNCTION_KEYS[number.to_u64() - 1])
+}
+
+/// macOS ignores a posted Mission Control, Spotlight, Dictation, or Do Not
+/// Disturb key, so these keys take another route. The user makes the Shortcut
+/// of F6 in the Shortcuts app, because macOS has no other way for an app to
+/// turn Do Not Disturb on or off.
+pub fn MediaKey.event(k: MediaKey) -> MediaEvent {
+    match k {
+        .BrightnessDown => MediaEvent.System(3),
+        .BrightnessUp => MediaEvent.System(2),
+        .MissionControl => MediaEvent.App("/System/Applications/Mission Control.app"),
+        .Spotlight => MediaEvent.Spotlight,
+        .Dictation => MediaEvent.Dictation,
+        .DoNotDisturb => MediaEvent.Shortcut("Toggle Do Not Disturb"),
+        .Previous => MediaEvent.System(18),
+        .PlayPause => MediaEvent.System(16),
+        .Next => MediaEvent.System(17),
+        .Mute => MediaEvent.System(7),
+        .VolumeDown => MediaEvent.System(1),
+        .VolumeUp => MediaEvent.System(0),
+    }
+}
+
+/// The SF Symbol of the key.
+pub fn MediaKey.symbol_name(k: MediaKey) -> str {
+    match k {
+        .BrightnessDown => "sun.min",
+        .BrightnessUp => "sun.max",
+        .MissionControl => "rectangle.3.group",
+        .Spotlight => "magnifyingglass",
+        .Dictation => "mic",
+        .DoNotDisturb => "moon",
+        .Previous => "backward.fill",
+        .PlayPause => "playpause.fill",
+        .Next => "forward.fill",
+        .Mute => "speaker.slash",
+        .VolumeDown => "speaker.wave.1",
+        .VolumeUp => "speaker.wave.3",
+    }
+}
+
+pub fn MediaKey.spoken_name(k: MediaKey) -> str {
+    match k {
+        .BrightnessDown => "Brightness Down",
+        .BrightnessUp => "Brightness Up",
+        .MissionControl => "Mission Control",
+        .Spotlight => "Spotlight",
+        .Dictation => "Dictation",
+        .DoNotDisturb => "Do Not Disturb",
+        .Previous => "Previous Track",
+        .PlayPause => "Play or Pause",
+        .Next => "Next Track",
+        .Mute => "Mute",
+        .VolumeDown => "Volume Down",
+        .VolumeUp => "Volume Up",
+    }
+}
+
+/// The volume and brightness keys repeat while held, as on a hardware
+/// keyboard.
+pub fn MediaKey.repeats_when_held(k: MediaKey) -> bool {
+    k is .BrightnessDown | .BrightnessUp | .VolumeDown | .VolumeUp
+}
+
+/// The keys of the Spotlight shortcut in the settings of macOS: symbolic hot
+/// key 64 of `com.apple.symbolichotkeys`.
+@derive(Copy, Eq, Show)
+pub struct SpotlightHotKey {
+    pub virtual_key: u16
+    pub modifiers: Modifiers
+}
+
+/// The default of macOS: Command-Space.
+pub const SpotlightHotKey.STANDARD: SpotlightHotKey = SpotlightHotKey { virtual_key: 49, modifiers: Modifiers.COMMAND }
+
+/// Entry 64 of `AppleSymbolicHotKeys`: `enabled`, and `value.parameters`.
+pub struct SymbolicHotKey {
+    pub enabled: bool
+    pub parameters: Vec<u64> = []
+}
+
+/// The shortcut from the settings. It is `.None` when the user turned the
+/// shortcut off, and the default when the user never changed it.
+pub fn SpotlightHotKey.from_settings(saved: Option<SymbolicHotKey>) -> Option<SpotlightHotKey> {
+    let .Some(entry) = saved else { return .Some(SpotlightHotKey.STANDARD) }
+    if !entry.enabled { return .None }
+    if entry.parameters.len() != 3 || entry.parameters[1] > 65535 { return .Some(SpotlightHotKey.STANDARD) }
+    .Some(SpotlightHotKey {
+        virtual_key: entry.parameters[1].to_u16(),
+        modifiers: Modifiers.from_event_flags(entry.parameters[2]),
+    })
+}
+
+/// True for the title of the menu item that starts dictation, in English.
+/// macOS adds it to the Edit menu of most apps.
+pub fn is_start_dictation_item(title: str) -> bool { title.starts_with("Start Dictation") }

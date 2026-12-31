@@ -1,0 +1,6 @@
+Package {
+    name: "keys",
+    deps: [Dep { name: "xml", source: .Blood }],
+    caps: [],
+    test_caps: [.Fs],
+}

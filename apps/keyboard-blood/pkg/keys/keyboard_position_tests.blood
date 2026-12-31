@@ -1,0 +1,42 @@
+namespace keys.position;
+
+const SCALES: [f64; 2] = [1.0, 88.0 / 48.0]
+
+const WINDOW: keys.Point = keys.Point { x: 100.0, y: 50.0 }
+
+fn is_close(a: keys.Point, b: keys.Point) -> bool {
+    std.f64.abs(a.x - b.x) < 0.001 && std.f64.abs(a.y - b.y) < 0.001
+}
+
+test "a saved place on no screen gives way to the default place" {
+    let screens = [keys.Rect { x: 0.0, y: 0.0, width: 3000.0, height: 1600.0 }]
+    let size = keys.Size { width: 1300.0, height: 600.0 }
+    let fallback = keys.Point { x: 10.0, y: 24.0 }
+    let saved = keys.Point { x: 300.0, y: 200.0 }
+    assert origin(.Some(saved), size, screens, fallback) == saved
+    assert origin(.Some(keys.Point { x: 9000.0, y: 200.0 }), size, screens, fallback) == fallback
+    assert origin(.None, size, screens, fallback) == fallback
+}
+
+test "a change of mode keeps the keys in place, at each scale" {
+    for scale in SCALES {
+        let talk = window_origin(WINDOW, .Talk, scale)
+        assert is_close(keys_origin(talk, .Talk, scale), keys_origin(WINDOW, .Type, scale))
+        assert is_close(type_origin(talk, .Talk, scale), WINDOW)
+    }
+}
+
+test "a keyboard window that grows past the screen moves back onto it" {
+    let screen = keys.Rect { x: 0.0, y: 0.0, width: 1440.0, height: 900.0 }
+    let grown = keys.Size { width: 1400.0, height: 500.0 }
+    assert on_screen(keys.Point { x: 215.0, y: 24.0 }, grown, screen) == keys.Point { x: 40.0, y: 24.0 }
+    let fits = keys.Point { x: 20.0, y: 24.0 }
+    assert on_screen(fits, grown, screen) == fits
+}
+
+test "the first window of the keyboard puts the keys at the place of the keys" {
+    let place = keys.Point { x: 400.0, y: 24.0 }
+    for scale in SCALES {
+        assert is_close(keys_origin(type_window_origin(place, scale), .Type, scale), place)
+    }
+}

@@ -1,0 +1,38 @@
+namespace keys;
+
+test "panel modifier names decode, fn included" {
+    assert Modifiers.from_names(["function", "command"])? == Modifiers.FUNCTION.union(Modifiers.COMMAND)
+}
+
+test "an unknown modifier name is rejected" {
+    let r: Result<Modifiers, PanelError> = try Modifiers.from_names(["hyper"])
+    assert r.is_err()
+}
+
+test "event flags convert to the modifiers that they hold, without caps lock" {
+    let held: Modifiers = Modifiers.COMMAND.union(Modifiers.SHIFT).union(Modifiers.FUNCTION)
+    assert Modifiers.from_event_flags(0x100000 | 0x20000 | 0x800000 | 0x10000) == held
+    assert Modifiers.from_event_flags(0x40000 | 0x80000).event_flags() == 0x40000 | 0x80000
+}
+
+test "the device flags give each left and right modifier key that the hardware holds" {
+    let keys: [(u64, Modifiers); 8] = [
+        (0x1, Modifiers.CONTROL), (0x2000, Modifiers.CONTROL), (0x2, Modifiers.SHIFT), (0x4, Modifiers.SHIFT),
+        (0x8, Modifiers.COMMAND), (0x10, Modifiers.COMMAND), (0x20, Modifiers.OPTION), (0x40, Modifiers.OPTION),
+    ]
+    for key in keys {
+        assert Modifiers.from_device_flags(key.0) == key.1
+    }
+    assert Modifiers.from_device_flags(0x8 | 0x4) == Modifiers.COMMAND.union(Modifiers.SHIFT)
+}
+
+test "the device flags leave out a modifier that only the posted flags hold" {
+    // The keyboard posts Command with no device bit. The hardware holds Shift.
+    assert Modifiers.from_device_flags(0x100000 | 0x20000 | 0x2) == Modifiers.SHIFT
+}
+
+test "the symbols and the spoken name follow the order of macOS" {
+    let m: Modifiers = Modifiers.COMMAND.union(Modifiers.SHIFT).union(Modifiers.CAPS_LOCK)
+    assert m.symbols() == "⇧⌘"
+    assert m.spoken_name() == "Shift Command"
+}

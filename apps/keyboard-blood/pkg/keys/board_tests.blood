@@ -1,0 +1,112 @@
+namespace keys;
+
+/// A keyboard that records its effects, so no test posts a real event.
+struct Board {
+    keyboard: Keyboard
+    posted: Vec<Keystroke> = []
+    typed: Vec<str> = []
+    /// Each effect that posts no key and types no text.
+    others: Vec<Effect> = []
+}
+
+/// A stub US layout with the characters that the tests type.
+fn stub_us(code: u16, modifiers: Modifiers) -> str {
+    let shifted: bool = modifiers.contains(Modifiers.SHIFT)
+    match code {
+        0 => if shifted { "A" } else { "a" },
+        1 => if shifted { "S" } else { "s" },
+        6 => if shifted { "Z" } else { "z" },
+        7 => if shifted { "X" } else { "x" },
+        8 => if shifted { "C" } else { "c" },
+        9 => if shifted { "V" } else { "v" },
+        18 => if shifted { "!" } else { "1" },
+        _ => "",
+    }
+}
+
+/// A keyboard on this layout with the typing aids on.
+fn board_on(move key_map: KeyCodeMap) -> Board {
+    let choices: Map<str, Vec<str>> = Map.new()
+    choices.insert("e", ["é", "è"])
+    choices.insert("E", ["É", "È"])
+    choices.insert("A", ["À"])
+    Board { keyboard: Keyboard.new(AccentTable { choices }, key_map) }
+}
+
+fn aided_board() -> Board { board_on(KeyCodeMap.from_probe({ code, modifiers => stub_us(code, modifiers) })) }
+
+/// A keyboard with no typing aids, because the aids add keys.
+fn board() -> Board {
+    let b: Board = aided_board()
+    b.keyboard.set_typing_aids(TypingAids.OFF)
+    b
+}
+
+fn Board.keep(mut b: Board, effects: [Effect]) {
+    for e in effects {
+        match e {
+            .PostKeys(events) => b.posted.append_cloned(events),
+            .TypeText(text) => b.typed.push(text.clone()),
+            _ => b.others.push(e.clone()),
+        }
+    }
+}
+
+fn Board.tap(mut b: Board, ids: [str]) {
+    for id in ids { b.keep(b.keyboard.press(.Key(layout_key(id)))) }
+}
+
+fn Board.perform(mut b: Board, action: PanelAction) { b.keep(b.keyboard.perform(action)) }
+
+fn Board.set_mode(mut b: Board, mode: KeyboardMode) { b.keep(b.keyboard.set_mode(mode)) }
+
+fn Board.mac(mut b: Board, modifiers: Modifiers) { b.keep(b.keyboard.mac_modifiers_changed(modifiers)) }
+
+fn Board.focus(mut b: Board, field: FocusedField) { b.keyboard.focus_changed(.Some(field.clone())) }
+
+fn Board.reset(mut b: Board) {
+    b.posted = []
+    b.typed = []
+    b.others = []
+}
+
+/// The codes of the keys that went down.
+fn Board.downs(b: Board) -> Vec<u16> {
+    let codes: Vec<u16> = []
+    for e in b.posted {
+        if e.is_down { codes.push(e.virtual_key) }
+    }
+    codes
+}
+
+/// The modifiers of the last key that went down.
+fn Board.last_flags(b: Board) -> Modifiers {
+    let flags: Modifiers = Modifiers.NONE
+    for e in b.posted {
+        if e.is_down { flags = e.flags }
+    }
+    flags
+}
+
+fn Board.deletes(b: Board) -> u64 { b.downs().count({ code => code == VirtualKey.Delete.code() }) }
+
+fn Board.beeps(b: Board) -> u64 { b.others.count({ e => e is .Beep }) }
+
+fn Board.shows(b: Board, echo: str) -> bool { b.keyboard.input == InputMirror.Local(echo.clone()) }
+
+/// A text field of Messages with the caret at the end of `text`.
+fn chat_field(text: str) -> FocusedField {
+    FocusedField {
+        app_name: .Some("Messages"),
+        role: "AXTextArea",
+        is_editable: true,
+        text: .Some(text.clone()),
+        selection: .Some(TextRange { location: utf16_len(text) }),
+    }
+}
+
+fn is_auto_shifted(b: Board) -> bool { b.keyboard.modifiers.is_auto_shifted }
+
+fn has_shift(b: Board) -> bool { b.keyboard.modifiers.active().contains(Modifiers.SHIFT) }
+
+const COMMAND_SHIFT: Modifiers = Modifiers { bits: 9 }

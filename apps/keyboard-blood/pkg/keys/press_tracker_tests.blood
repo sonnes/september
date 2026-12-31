@@ -1,0 +1,35 @@
+namespace keys;
+
+test "a tap presses once, on release inside the control" {
+    let t: PressTracker = PressTracker.new()
+    assert t.down()
+    assert t.is_pressed()
+    assert t.up(true)
+    assert !t.is_pressed()
+    assert !t.up(true)
+}
+
+test "a drag that reports the pointer down again starts one press" {
+    let t: PressTracker = PressTracker.new()
+    assert t.down()
+    assert !t.down()
+    assert t.up(true)
+}
+
+test "a release outside the control sends nothing" {
+    let t: PressTracker = PressTracker.new()
+    assert t.down()
+    assert !t.up(false)
+    assert !t.is_pressed()
+}
+
+test "leaving the control cancels the tap, and the next press starts fresh" {
+    let t: PressTracker = PressTracker.new()
+    assert t.down()
+    t.moved(false)
+    assert !t.is_pressed()
+    t.moved(true)
+    assert !t.up(true)
+    assert t.down()
+    assert t.up(true)
+}

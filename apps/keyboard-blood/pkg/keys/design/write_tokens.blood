@@ -1,0 +1,94 @@
+// The colours of Write and Present that the keyboard does not have.
+namespace keys.tokens;
+
+/// The background of code on the Write paper. In light, it is a faint
+/// tint of the text. In dark, it is the surface of a special key.
+pub const WRITE_CODE_TINT: keys.ThemeColor = keys.ThemeColor {
+    light: KEY_TEXT.light.opacity(0.045),
+    dark: KEY_SPECIAL.dark,
+}
+
+/// The text outside the sentence at the caret in Focus mode.
+pub const WRITE_FOCUS_DIM: keys.ThemeColor = KEY_TEXT.opacity(keys.metrics.write_editor.FOCUS_DIM)
+
+/// The matches of Find on the paper, and the current match.
+pub const WRITE_FIND_MATCH: keys.ThemeColor = ACCENT.opacity(0.18)
+pub const WRITE_FIND_CURRENT: keys.ThemeColor = ACCENT.opacity(0.42)
+
+/// The border of an open checkbox.
+pub const WRITE_TASK_BORDER: keys.ThemeColor = LABEL_SECONDARY
+
+/// The shadow of the paper cards on the desk.
+pub const WRITE_CARD_SHADOW: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex8(0x0000002E),
+    dark: keys.Rgba.hex8(0x0000008C),
+}
+
+/// The round fill under a tool of the paper header on hover and press.
+pub const WRITE_HEADER_HOVER: keys.ThemeColor = KEY_TEXT.opacity(0.07)
+
+/// The pill with the place of the paper, and its hover fill.
+pub const WRITE_PILL: keys.ThemeColor = KEY_TEXT.opacity(0.055)
+pub const WRITE_PILL_HOVER: keys.ThemeColor = ACCENT.opacity(0.12)
+
+/// The pill of an audio tag, such as `[warmly]`, and its text: a quiet violet.
+pub const WRITE_AUDIO_TAG_TINT: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex8(0x6E56CF1F),
+    dark: keys.Rgba.hex8(0x9E8CFC2E),
+}
+pub const WRITE_AUDIO_TAG_TEXT: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex(0x5B45B8),
+    dark: keys.Rgba.hex(0xB9AEFF),
+}
+
+/// The pill of a pause tag, such as `[pause 1s]`, and its text: a calm teal.
+pub const WRITE_PAUSE_TAG_TINT: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex8(0x0F766E1A),
+    dark: keys.Rgba.hex8(0x5EEAD426),
+}
+pub const WRITE_PAUSE_TAG_TEXT: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex(0x0F6B64),
+    dark: keys.Rgba.hex(0x7DD8CF),
+}
+
+/// The voice mark in the gutter beside a spoken paragraph of a deck.
+pub const WRITE_VOICE_MARK: keys.ThemeColor = WRITE_AUDIO_TAG_TEXT.opacity(keys.metrics.write_editor.VOICE_MARK_OPACITY)
+
+/// The slide: warm paper in light, deep ink in dark.
+pub const PRESENT_SLIDE: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex(0xFCFBF9),
+    dark: keys.Rgba.hex(0x111319),
+}
+
+/// The text of a slide, and its quiet text: a subtitle, an attribution,
+/// a marker, and the number of the slide.
+pub const PRESENT_INK: keys.ThemeColor = KEY_TEXT
+pub const PRESENT_MUTED: keys.ThemeColor = LABEL_SECONDARY
+
+/// The card of code and the lines of a table on a slide.
+pub const PRESENT_CARD: keys.ThemeColor = keys.ThemeColor {
+    light: KEY_TEXT.light.opacity(0.045),
+    dark: keys.Rgba.hex8(0xFFFFFF0F),
+}
+pub const PRESENT_RULE: keys.ThemeColor = STROKE_STANDARD
+
+/// The bar of a quote, a bullet, and a checked task.
+pub const PRESENT_ACCENT: keys.ThemeColor = ACCENT
+
+/// The band of the subtitles, and the pill of the spoken word in it.
+pub const PRESENT_SUBTITLE_BAND: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex8(0x1C1C22E0),
+    dark: keys.Rgba.hex8(0x000000C8),
+}
+pub const PRESENT_SUBTITLE_TEXT: keys.ThemeColor = keys.ThemeColor {
+    light: keys.Rgba.hex(0xF7F7FA),
+    dark: keys.Rgba.hex(0xF0F0F5),
+}
+pub const PRESENT_SUBTITLE_WORD: keys.ThemeColor = ACCENT.opacity(0.55)
+
+/// The bar of controls below the slide, its top rule, and the fill of
+/// a button under the pointer and of Play.
+pub const PRESENT_BAR: keys.ThemeColor = PANEL_BACKGROUND
+pub const PRESENT_BAR_RULE: keys.ThemeColor = PRESENT_RULE
+pub const PRESENT_BAR_HOVER: keys.ThemeColor = KEY_TEXT.opacity(0.08)
+pub const PRESENT_BAR_PRIMARY: keys.ThemeColor = KEY_TEXT.opacity(0.06)

@@ -1,0 +1,248 @@
+namespace keys;
+
+/// The accessibility tree of another app, as the context step reads it. An
+/// element is a number that the layer gives it, and it stays the same for one
+/// read: two numbers are equal when the elements are the same. The app reads
+/// the real tree, and the tests use a made-up one.
+pub service ScreenReader {
+    /// Empty when the element has none, as for the subrole.
+    fn role(element: u64) -> str;
+    fn subrole(element: u64) -> str;
+    /// The `AXIdentifier` that the developer of the app gave the element.
+    fn identifier(element: u64) -> str;
+    fn children(element: u64) -> Vec<u64>;
+    fn text(element: u64, attribute: ContextAttribute) -> Option<str>;
+    /// True when the time for the read is up.
+    fn is_expired() -> bool;
+}
+
+/// The app, the window, and the text near the focused field, for the sentence
+/// predictions of Type mode.
+///
+/// The text is private. A shown context has only the count of lines, so a log
+/// or a test failure never holds it.
+@derive(Eq)
+pub struct ScreenContext {
+    /// The app that the text comes from. It is not sent to the model.
+    pub bundle_id: Option<str> = .None
+    pub app_name: Option<str> = .None
+    /// The name of the chat or the title of the window.
+    pub title: Option<str> = .None
+    /// The label or the placeholder of the focused field.
+    pub field: Option<str> = .None
+    /// The text near the field, oldest first.
+    pub lines: Vec<str> = []
+}
+
+impl std.Show for ScreenContext {
+    fn show(x: Self, mut s: str) { s.push("ScreenContext(${x.lines.len()} lines)") }
+}
+
+/// The most characters of text near the field.
+pub const CONTEXT_BUDGET: u64 = 1500
+/// The most characters of one line.
+pub const CONTEXT_LINE_LIMIT: u64 = 300
+/// The most elements that one read visits.
+pub const CONTEXT_ELEMENT_LIMIT: u64 = 2000
+
+/// Reads the text near the focused field.
+///
+/// With a rule, it reads the messages of the conversation container of the
+/// app, and the title of the chat. With no rule, it reads the static text that
+/// comes before the field in reading order, nearest first. The general rule
+/// skips navigation landmarks, such as a sidebar, and the text of other fields.
+///
+/// Both rules keep the newest text that fits `CONTEXT_BUDGET`, and they stop at
+/// `CONTEXT_ELEMENT_LIMIT` elements or when the time is up.
+///
+/// `path` holds the focused field first, then each element above it, up to the
+/// window. The caller must not read a secure field.
+pub fn ScreenContext.read(
+    path: [u64],
+    rule: Option<ContextRule>,
+    app_name: Option<str>,
+    bundle_id: Option<str>,
+) -> ScreenContext needs { ScreenReader } {
+    let context: ScreenContext = ScreenContext { bundle_id: bundle_id.clone(), app_name: app_name.clone() }
+    if path.len == 0 { return context }
+    let window: u64 = path[path.len - 1]
+    context.field = field_label(path[0])
+
+    let walk: ContextWalk = ContextWalk {}
+    let title: Option<str> = .None
+    if rule is .Some(r) {
+        if r.title is .Some(t) && walk.first(t.element, window) is .Some(element) {
+            title = ScreenReader.text(element, t.attribute)
+        }
+        if walk.first(r.conversation, window) is .Some(container) {
+            context.lines = walk.messages(r.message, container)
+        }
+    } else {
+        title = ScreenReader.text(window, .Title)
+        context.lines = walk.text_before(path)
+    }
+    context.title = clean_text(title)
+    context
+}
+
+fn field_label(field: u64) -> Option<str> needs { ScreenReader } {
+    let attributes: Vec<ContextAttribute> = [.Description, .Placeholder, .Title]
+    for attribute in attributes {
+        let label: Option<str> = clean_text(ScreenReader.text(field, attribute))
+        if label.is_some() { return label }
+    }
+    .None
+}
+
+/// The clean text, or `None` if nothing is left.
+fn clean_text(text: Option<str>) -> Option<str> {
+    let cleaned: str = clean_screen_text(text ?? "")
+    if cleaned.is_empty() { .None } else { .Some(cleaned) }
+}
+
+/// The text on one line, with no marks of text direction, and cut at
+/// `CONTEXT_LINE_LIMIT`.
+pub fn clean_screen_text(text: str) -> str {
+    let flat: str = ""
+    let has_gap: bool = false
+    for c in text.chars() {
+        let scalar: u32 = c
+        if is_direction_mark(scalar) { continue }
+        if std.text.is_whitespace(c) {
+            has_gap = true
+            continue
+        }
+        if has_gap && !flat.is_empty() { flat.push(" ") }
+        has_gap = false
+        std.text.push_char(mut flat, c)
+    }
+    let count: u64 = 0
+    let at: u64 = 0
+    while at < flat.len() {
+        if count == CONTEXT_LINE_LIMIT { return "${flat[0..at]}…" }
+        at = std.text.next_grapheme(flat, at)
+        count += 1
+    }
+    flat
+}
+
+fn is_direction_mark(c: u32) -> bool {
+    c == 0x200E || c == 0x200F || c >= 0x202A && c <= 0x202E || c >= 0x2066 && c <= 0x2069
+}
+
+fn ElementMatch.matches(m: ElementMatch, element: u64) -> bool needs { ScreenReader } {
+    if m.identifier is .Some(identifier) && ScreenReader.identifier(element) != identifier { return false }
+    if m.role is .Some(role) && ScreenReader.role(element) != role { return false }
+    if m.subrole is .Some(subrole) && ScreenReader.subrole(element) != subrole { return false }
+    true
+}
+
+/// True for a role whose text the general rule does not read: another field,
+/// which can hold a draft, or a menu.
+fn is_skipped_role(role: str) -> bool {
+    match role {
+        "AXTextField" | "AXTextArea" | "AXComboBox" | "AXSearchField" | "AXMenuBar" | "AXMenu" => true,
+        _ => false,
+    }
+}
+
+/// One read of the tree. It counts the elements that it visits.
+struct ContextWalk {
+    visited: u64 = 0
+    /// Newest first.
+    lines: Vec<str> = []
+    used: u64 = 0
+}
+
+/// False when the read must stop.
+fn ContextWalk.step(mut w: ContextWalk) -> bool needs { ScreenReader } {
+    w.visited += 1
+    w.visited <= CONTEXT_ELEMENT_LIMIT && !ScreenReader.is_expired()
+}
+
+/// Keeps a line. False when it does not fit the budget.
+fn ContextWalk.keep(mut w: ContextWalk, line: str) -> bool {
+    let count: u64 = characters(line).len()
+    if w.used + count > CONTEXT_BUDGET { return false }
+    w.lines.push(line.clone())
+    w.used += count
+    true
+}
+
+/// The lines kept, oldest first.
+fn ContextWalk.oldest_first(w: ContextWalk) -> Vec<str> {
+    let count: u64 = w.lines.len()
+    [w.lines[count - 1 - i].clone() for i in 0..count]
+}
+
+/// The first element that matches, in reading order.
+fn ContextWalk.first(mut w: ContextWalk, wanted: ElementMatch, element: u64) -> Option<u64> needs { ScreenReader } {
+    if !w.step() { return .None }
+    if wanted.matches(element) { return .Some(element) }
+    for child in ScreenReader.children(element) {
+        let found: Option<u64> = w.first(wanted, child)
+        if found.is_some() { return found }
+    }
+    .None
+}
+
+/// The text of each message in `container`, oldest first, that fits the
+/// budget.
+fn ContextWalk.messages(mut w: ContextWalk, message: TextMatch, container: u64) -> Vec<str> needs { ScreenReader } {
+    let found: Vec<str> = []
+    w.collect(message, container, mut found)
+    let i: u64 = found.len()
+    while i > 0 {
+        i -= 1
+        if !w.keep(found[i]) { break }
+    }
+    w.oldest_first()
+}
+
+fn ContextWalk.collect(
+    mut w: ContextWalk,
+    message: TextMatch,
+    element: u64,
+    mut found: Vec<str>,
+) needs { ScreenReader } {
+    if !w.step() { return }
+    if message.element.matches(element) {
+        if clean_text(ScreenReader.text(element, message.attribute)) is .Some(line) { found.push(line) }
+        return
+    }
+    for child in ScreenReader.children(element) { w.collect(message, child, mut found) }
+}
+
+/// The static text before the field in reading order, oldest first, that fits
+/// the budget.
+fn ContextWalk.text_before(mut w: ContextWalk, path: [u64]) -> Vec<str> needs { ScreenReader } {
+    for level in 1..path.len {
+        let children: Vec<u64> = ScreenReader.children(path[level])
+        let position: u64 = 0
+        while position < children.len() && children[position] != path[level - 1] { position += 1 }
+        if position == children.len() { continue }
+        while position > 0 {
+            position -= 1
+            if !w.backward(children[position]) { return w.oldest_first() }
+        }
+    }
+    w.oldest_first()
+}
+
+/// Reads `element` from its end to its start. False when the read must stop.
+fn ContextWalk.backward(mut w: ContextWalk, element: u64) -> bool needs { ScreenReader } {
+    if !w.step() { return false }
+    let role: str = ScreenReader.role(element)
+    let subrole: str = ScreenReader.subrole(element)
+    if is_skipped_role(role) || subrole == "AXLandmarkNavigation" || is_secure_subrole(subrole) { return true }
+    let children: Vec<u64> = ScreenReader.children(element)
+    let i: u64 = children.len()
+    while i > 0 {
+        i -= 1
+        if !w.backward(children[i]) { return false }
+    }
+    if role != "AXStaticText" { return true }
+    let .Some(line) = clean_text(ScreenReader.text(element, .Value)) else { return true }
+    let is_repeated: bool = !w.lines.is_empty() && w.lines[w.lines.len() - 1] == line
+    is_repeated || w.keep(line)
+}

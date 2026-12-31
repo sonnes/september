@@ -1,0 +1,147 @@
+namespace keys;
+
+/// What a button does: press a key combination, press several in order, type a
+/// phrase, scroll, or place the focused window. The panels and My Panel use it.
+///
+/// Text can be private, so a shown action never holds it. This keeps text out
+/// of logs and out of the failure messages of the tests.
+@derive(Eq, Hash)
+pub enum PanelAction {
+    Shortcut { shortcut: Shortcut }
+    /// Key combinations pressed one after the other, such as esc esc.
+    Sequence { steps: Vec<Shortcut> }
+    Text { text: str }
+    /// The text of a private button of My Panel, by the ID of the button. The
+    /// text is in the Keychain.
+    PrivateText { id: str }
+    /// Scrolls the place where the pointer last rested outside the keyboard.
+    Scroll { direction: ScrollDirection }
+    /// Places the focused window of the app in front, as Rectangle does.
+    Window { place: WindowPlace }
+}
+
+impl std.Show for PanelAction {
+    fn show(x: Self, mut s: str) {
+        match x {
+            .Shortcut(_) => s.push("shortcut(${x.keys_label() ?? ""})"),
+            .Sequence(_) => s.push("sequence(${x.keys_label() ?? ""})"),
+            .Text(_) => s.push("text(hidden)"),
+            .PrivateText(_) => s.push("privateText"),
+            .Scroll(direction) => s.push("scroll(${direction.name()})"),
+            .Window(place) => s.push("window(${place.name()})"),
+        }
+    }
+}
+
+/// The keys that the action presses, such as "⌃C ⌃C", or `None` when it
+/// presses no keys.
+pub fn PanelAction.keys_label(a: PanelAction) -> Option<str> {
+    match a {
+        .Shortcut(shortcut) => .Some(shortcut.display()),
+        .Sequence(steps) => .Some(std.text.join([s.display() for s in steps], " ")),
+        .Text(_) | .PrivateText(_) | .Scroll(_) | .Window(_) => .None,
+    }
+}
+
+/// The keys printed on the button: the keys it presses, or text of marks only,
+/// such as `#`.
+pub fn PanelAction.hint(a: PanelAction) -> Option<str> { if a is .Text(text) { marks(text) } else { a.keys_label() } }
+
+/// The spoken name of a button with this action. It never holds the text of a
+/// private button.
+pub fn PanelAction.accessibility_label(a: PanelAction, name: str) -> str {
+    match a {
+        .Shortcut(shortcut) => "$name, ${shortcut.spoken_name()}",
+        .Sequence(steps) => "$name, ${std.text.join([s.spoken_name() for s in steps], ", then ")}",
+        .PrivateText(_) => "$name, private text",
+        .Text(_) | .Scroll(_) | .Window(_) => name.clone(),
+    }
+}
+
+/// An action that types words. Its button shows its name or text and takes a
+/// whole row of a two-column grid. Text of marks only, such as `# `, is a key
+/// instead.
+pub fn PanelAction.is_text(a: PanelAction) -> bool {
+    match a {
+        .Text(text) => marks(text).is_none(),
+        .PrivateText(_) => true,
+        .Shortcut(_) | .Sequence(_) | .Scroll(_) | .Window(_) => false,
+    }
+}
+
+/// What a panel button does while the user holds it. As for the press, only
+/// the modifiers of its own shortcut count. A scroll repeats. Everything else
+/// that is not a shortcut acts once.
+pub fn PanelAction.hold_behavior(a: PanelAction) -> HoldBehavior {
+    match a {
+        .Scroll(_) => .Repeats,
+        .Shortcut(shortcut) => {
+            if shortcut.key is .Virtual(key) { HoldBehavior.for_key(key, shortcut.modifiers) } else { .Once }
+        }
+        .Sequence(_) | .Text(_) | .PrivateText(_) | .Window(_) => .Once,
+    }
+}
+
+/// The text without spaces, if it has no letters or digits.
+fn marks(text: str) -> Option<str> {
+    let trimmed: str = trim_whitespace(text)
+    if trimmed.is_empty() { return .None }
+    for c in trimmed.chars() {
+        if std.text.is_alphanumeric(c) { return .None }
+    }
+    .Some(trimmed)
+}
+
+/// The JSON of an action: `{"type": "shortcut", "modifiers": ["command"],
+/// "key": "s"}`, or `{"type": "window", "place": "left-half"}`. The panel
+/// files and the rows of My Panel use it. A private text action has no text
+/// and no ID in its JSON, so it decodes only with the ID of its button.
+pub fn PanelAction.from_json(text: str, button_id: Option<str>) -> PanelAction fails { PanelError, std.json.Bad } {
+    let bytes: Vec<u8> = std.bytes.of_str(text)
+    PanelAction.from_cursor(std.json.Cursor.new(bytes), button_id)?
+}
+
+fn PanelAction.from_cursor(c: std.json.Cursor, button_id: Option<str>) -> PanelAction
+fails { PanelError, std.json.Bad } {
+    let kind: str = c.field("type")?.as_str()?
+    match kind {
+        "shortcut" => .Shortcut(Shortcut.from_cursor(c)?),
+        "sequence" => {
+            let steps: Vec<Shortcut> = []
+            let list: std.json.Cursor = c.field("keys")?
+            while list.next_elem()? is .Some(step) { steps.push(Shortcut.from_cursor(step)?) }
+            .Sequence(steps)
+        }
+        "text" => .Text(c.field("text")?.as_str()?),
+        "privateText" => {
+            let .Some(id) = button_id else { fail PanelError.PrivateTextWithoutId }
+            .PrivateText(id.clone())
+        }
+        "scroll" => {
+            let name: str = c.field("direction")?.as_str()?
+            let .Some(direction) = ScrollDirection.from_name(name) else { fail PanelError.UnknownDirection(name) }
+            .Scroll(direction)
+        }
+        "window" => {
+            let name: str = c.field("place")?.as_str()?
+            let .Some(place) = WindowPlace.from_name(name) else { fail PanelError.UnknownPlace(name) }
+            .Window(place)
+        }
+        _ => fail PanelError.UnknownAction(kind),
+    }
+}
+
+/// The JSON that `from_json` reads. It holds the text of a `Text` action.
+pub fn PanelAction.to_json(a: PanelAction) -> str {
+    match a {
+        .Shortcut(shortcut) => "{\"type\":\"shortcut\",${shortcut.json_members()}}",
+        .Sequence(steps) => {
+            let list: Vec<str> = ["{${s.json_members()}}" for s in steps]
+            "{\"type\":\"sequence\",\"keys\":[${std.text.join(list, ",")}]}"
+        }
+        .Text(text) => "{\"type\":\"text\",\"text\":${std.json.encode(text)}}",
+        .PrivateText(_) => "{\"type\":\"privateText\"}",
+        .Scroll(direction) => "{\"type\":\"scroll\",\"direction\":\"${direction.name()}\"}",
+        .Window(place) => "{\"type\":\"window\",\"place\":\"${place.name()}\"}",
+    }
+}

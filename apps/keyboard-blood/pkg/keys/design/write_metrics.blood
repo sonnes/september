@@ -1,0 +1,393 @@
+// The sizes of Write and Present, in points, and its times, in seconds. They are the
+// values of `Metrics` of the Swift app.
+namespace keys.metrics.write_editor;
+
+// The sizes of the Write paper.
+
+/// The text size of body text on the paper. An `em` value is a
+/// multiple of the text size of its block.
+pub const TEXT_SIZE: f64 = 18.0
+
+/// The line height of body text, in `em`.
+pub const LINE_HEIGHT: f64 = 1.65
+
+/// The space after a paragraph, a list, a quote, or code, in `em`.
+pub const BLOCK_GAP: f64 = 0.85
+
+/// The space after a list item, in `em`.
+pub const LIST_GAP: f64 = 0.25
+
+/// The text size of the heading levels 1, 2, 3, and 4 to 6, in `em`.
+pub const HEADING_SCALE: [f64; 4] = [1.9, 1.35, 1.12, 1.0]
+
+/// The line height of a heading, in `em` of the heading.
+pub const HEADING_LINE_HEIGHT: f64 = 1.25
+
+/// The space before a heading, in `em` of body text. The first line
+/// of the document has none.
+pub const HEADING_SPACE_BEFORE: f64 = 1.6
+
+/// The text size of code, in `em`.
+pub const CODE_SCALE: f64 = 0.86
+pub const CODE_CORNER_RADIUS: f64 = 8.0
+
+/// The space between the text of a code block and its box.
+pub const CODE_PADDING: keys.Size = keys.Size { width: 10.0, height: 6.0 }
+
+/// The space between inline code and its pill.
+pub const INLINE_CODE_PADDING: keys.Size = keys.Size { width: 3.0, height: 1.0 }
+pub const INLINE_CODE_CORNER_RADIUS: f64 = 4.0
+
+/// The text size of an audio tag, in `em`.
+pub const AUDIO_TAG_SCALE: f64 = 0.78
+
+/// The space between an audio tag and its pill.
+pub const AUDIO_TAG_PADDING: keys.Size = keys.Size { width: 4.0, height: 2.0 }
+pub const AUDIO_TAG_CORNER_RADIUS: f64 = 7.0
+
+/// The voice mark in the gutter of a spoken paragraph: three bars,
+/// as heights in `em` of body text, right of the gutter middle.
+pub const VOICE_MARK_BARS: [f64; 3] = [0.32, 0.62, 0.44]
+pub const VOICE_MARK_BAR_WIDTH: f64 = 2.0
+pub const VOICE_MARK_BAR_GAP: f64 = 2.0
+
+/// The space between the voice mark and the prose.
+pub const VOICE_MARK_GAP: f64 = 16.0
+
+/// The space around the voice mark that a click still hits.
+pub const VOICE_MARK_HIT_SLOP: f64 = 6.0
+pub const VOICE_MARK_OPACITY: f64 = 0.6
+
+/// The width of the gutter at the left of the prose, where the marks
+/// of the headings, the lists, and the quotes hang.
+pub const GUTTER_WIDTH: f64 = 48.0
+
+/// The indent of each nested level of a list.
+pub const LIST_INDENT: f64 = 24.0
+
+/// The spaces of one level of a list, and of Tab in code.
+pub const INDENT_SPACES: u64 = 2
+
+/// The space between a quote bar and the mark of the quote.
+pub const QUOTE_BAR_GAP: f64 = 6.0
+
+/// The space between a quote bar and the text of the quote.
+pub const QUOTE_INDENT: f64 = 16.0
+pub const QUOTE_BAR_WIDTH: f64 = 2.0
+pub const RULE_THICKNESS: f64 = 1.0
+
+/// The checkbox of a task, in `em` of its line.
+pub const TASK_BOX: f64 = 0.8
+pub const TASK_BOX_RADIUS: f64 = 0.2
+pub const TASK_BOX_BORDER: f64 = 1.5
+
+/// The space between a checkbox and the text of its task.
+pub const TASK_GAP: f64 = 8.0
+
+/// The space between the marks of a rule and its line.
+pub const RULE_GAP: f64 = 8.0
+
+/// The check mark, as points in the box, from its top left, with y down.
+pub const TASK_MARK: [keys.Point; 3] = [
+    keys.Point { x: 0.27, y: 0.52 },
+    keys.Point { x: 0.44, y: 0.69 },
+    keys.Point { x: 0.74, y: 0.33 },
+]
+pub const TASK_MARK_WIDTH: f64 = 2.0
+
+/// The space around a checkbox that a click still hits.
+pub const TASK_HIT_SLOP: f64 = 4.0
+
+/// The caret, wider than the system caret.
+pub const CARET_WIDTH: f64 = 2.5
+pub const CARET_CORNER_RADIUS: f64 = 1.25
+
+/// The caret is this many times as tall as the glyphs of its line,
+/// and never taller than the line.
+pub const CARET_HEIGHT_SCALE: f64 = 1.1
+
+/// The dimmed text of Focus mode, as the opacity of the text.
+pub const FOCUS_DIM: f64 = 0.28
+
+/// The Find bar at the top right of the paper.
+pub const FIND_INSET: f64 = 12.0
+pub const FIND_HEIGHT: f64 = 32.0
+pub const FIND_FIELD_WIDTH: f64 = 180.0
+pub const FIND_PADDING: f64 = 8.0
+pub const FIND_SPACING: f64 = 4.0
+pub const FIND_CORNER_RADIUS: f64 = 10.0
+
+/// The list of documents for a `[[` link.
+pub const COMPLETION_WIDTH: f64 = 260.0
+pub const COMPLETION_ROW_HEIGHT: f64 = 28.0
+pub const COMPLETION_PADDING: f64 = 4.0
+pub const COMPLETION_CORNER_RADIUS: f64 = 10.0
+
+/// The space between the `[[` and the list.
+pub const COMPLETION_GAP: f64 = 4.0
+
+/// The widest text column, about 70 characters of body text.
+pub const TEXT_WIDTH: f64 = 600.0
+
+/// The space at the left and the right of the text.
+pub const SIDE_MARGIN: f64 = 56.0
+
+/// The space above and below the text on the paper.
+pub const PAPER_MARGIN: f64 = 48.0
+pub const PAPER_CORNER_RADIUS: f64 = keys.metrics.detached.CORNER_RADIUS
+
+/// The header at the top of each paper, inside its top margin: the
+/// paper pill at the left, a save error, and the tools at the right.
+pub const HEADER_HEIGHT: f64 = 36.0
+pub const HEADER_INSET: f64 = 14.0
+
+/// The round hit target of a tool of the header.
+pub const HEADER_BUTTON_SIZE: f64 = 28.0
+pub const HEADER_BUTTON_SPACING: f64 = 2.0
+pub const HEADER_SYMBOL_SIZE: f64 = 13.0
+
+/// The space between the pill, the save error, and the tools.
+pub const HEADER_GAP: f64 = 8.0
+
+/// The pill with the place of the paper, such as `1 / 2`.
+pub const PILL_HEIGHT: f64 = 20.0
+pub const PILL_PADDING: f64 = 8.0
+
+/// The opacity of the text and the header of a paper that is not
+/// active. The sheet of the paper stays opaque.
+pub const RESTING_OPACITY: f64 = 0.76
+
+/// The step up of a paper that takes the focus.
+pub const SWITCH_LIFT: f64 = 10.0
+
+/// The step down of a paper that closes.
+pub const CLOSE_DROP: f64 = 14.0
+
+/// A new paper next to an open paper rises this far into its place,
+/// from a strip of this height.
+pub const DEAL_RISE: f64 = 20.0
+pub const DEAL_START_HEIGHT: f64 = 72.0
+
+/// The step of each next open paper in the cascade: to the right,
+/// and up from the bottom of the page.
+pub const CASCADE_OFFSET: keys.Size = keys.Size { width: 28.0, height: 24.0 }
+
+/// The height of the band at the top of the paper that drags the
+/// paper, as a title bar does.
+pub const DRAG_BAND_HEIGHT: f64 = 28.0
+
+/// The rim inside each edge of the paper that resizes it.
+pub const RESIZE_EDGE: f64 = 5.0
+
+/// A corner of the rim takes this length along each of its two
+/// edges, as an L. It ends before the Close button of the header.
+pub const RESIZE_CORNER: f64 = 14.0
+
+/// The smallest paper that a resize makes.
+pub const MINIMUM_PAPER_SIZE: keys.Size = keys.Size { width: 320.0, height: 140.0 }
+
+namespace keys.metrics.write_share;
+
+// The 4:5 image cards that Share makes of a paper, and the share panel.
+
+/// A card is 1080 by 1350 pixels: 540 by 675 points at a scale of 2.
+pub const CARD_SIZE: keys.Size = keys.Size { width: 540.0, height: 675.0 }
+pub const SCALE: f64 = 2.0
+
+/// The space at the left and the right of the text, as on the paper.
+pub const SIDE_MARGIN: f64 = 56.0
+pub const TOP_MARGIN: f64 = 56.0
+pub const BOTTOM_MARGIN: f64 = 56.0
+
+/// The middle of the page number, above the bottom of the card.
+pub const FOOTER_OFFSET: f64 = 34.0
+
+/// The most pages of one share, so that the layout always ends.
+pub const MAX_PAGES: u64 = 200
+pub const PANEL_WIDTH: f64 = 264.0
+pub const PANEL_PADDING: f64 = 6.0
+pub const PANEL_CORNER_RADIUS: f64 = 10.0
+
+/// The space between the Share button and the panel.
+pub const PANEL_GAP: f64 = 6.0
+pub const ROW_HEIGHT: f64 = 30.0
+pub const ROW_PADDING: f64 = 8.0
+pub const ROW_CORNER_RADIUS: f64 = 6.0
+pub const ICON_SIZE: f64 = 20.0
+
+/// The symbol of a row with no app icon.
+pub const SYMBOL_SIZE: f64 = 14.0
+pub const ICON_GAP: f64 = 10.0
+
+/// The thumbnail of the first card, at 4:5.
+pub const THUMBNAIL_SIZE: keys.Size = keys.Size { width: 36.0, height: 45.0 }
+pub const THUMBNAIL_CORNER_RADIUS: f64 = 4.0
+pub const PREVIEW_PADDING: f64 = 6.0
+pub const DIVIDER_INSET: f64 = 4.0
+
+namespace keys.metrics.desk;
+
+// The sizes of the desk of Write, where the documents stand as cards.
+
+/// A card has the shape of A4 paper, as the paper does.
+pub const CARD_SIZE: keys.Size = keys.Size { width: 200.0, height: 283.0 }
+pub const CARD_GAP: f64 = 24.0
+pub const CARD_CORNER_RADIUS: f64 = 12.0
+pub const CARD_PADDING: f64 = 16.0
+pub const SELECTED_LIFT: f64 = 14.0
+pub const SELECTION_RING: f64 = 3.0
+
+/// The dashes of the border of the New Document card.
+pub const NEW_CARD_DASH: [f64; 2] = [6.0, 5.0]
+pub const NEW_CARD_BORDER: f64 = 2.0
+
+/// The space between the cards and the bottom of the desk.
+pub const BOTTOM_PADDING: f64 = 32.0
+
+/// The space between the rows of the desk.
+pub const SPACING: f64 = 16.0
+pub const ACTION_HEIGHT: f64 = 40.0
+pub const ACTION_GAP: f64 = 6.0
+pub const ACTION_PADDING: f64 = 14.0
+pub const FIND_SIZE: keys.Size = keys.Size { width: 460.0, height: 44.0 }
+pub const FIND_PADDING: f64 = 18.0
+pub const NOTICE_SIZE: keys.Size = keys.Size { width: 420.0, height: 40.0 }
+
+/// The space between the blur behind the desk and the parts on it.
+pub const BACKDROP_PADDING: f64 = 24.0
+pub const BACKDROP_CORNER_RADIUS: f64 = keys.metrics.detached.CORNER_RADIUS
+
+/// A card rises from this scale and from this depth below its place.
+pub const RISE_SCALE: f64 = 0.6
+pub const RISE_DEPTH: f64 = 260.0
+
+namespace keys.metrics.write_motion;
+
+// The motion of the Write paper and the desk. With Reduce Motion on,
+// nothing moves.
+
+/// The first paper rises out of the input bar.
+pub const PAPER_OPEN: f64 = 0.26
+
+/// A next paper rises into its place of the cascade.
+pub const PAPER_DEAL: f64 = 0.24
+
+/// A paper takes the focus: it settles up, and the other papers rest.
+pub const PAPER_SWITCH: f64 = 0.18
+
+/// A closed paper drops and fades.
+pub const PAPER_CLOSE: f64 = 0.16
+
+/// The paper grows or shrinks by a line.
+pub const PAPER_FEED: f64 = 0.12
+
+/// The papers turn into the cards of the desk, and the cards rise
+/// out of the bar, or go back down into it.
+pub const DESK_CARDS: f64 = 0.28
+
+/// Each card starts this time after the card to its left.
+pub const CARD_STAGGER: f64 = 0.03
+
+/// The selected card rises, or a card moves to its new place.
+pub const CARD_MOVE: f64 = 0.2
+
+/// Undo of Move to Trash stays this long.
+pub const UNDO_TIME: f64 = 8.0
+
+/// `cubic-bezier(0.2, 0, 0, 1)`, the snappy curve of the Piper editor.
+pub const SNAPPY: [f64; 4] = [0.2, 0.0, 0.0, 1.0]
+
+/// The caret glides to its next place after a key press.
+pub const CARET_GLIDE: f64 = 0.105
+
+/// The caret stays solid for this time after a change, then blinks.
+pub const CARET_IDLE: f64 = 0.5
+
+/// The time of one blink.
+pub const CARET_BLINK: f64 = 1.0
+pub const CARET_BLINK_KEY_TIMES: [f64; 4] = [0.0, 0.4, 0.8, 1.0]
+pub const CARET_BLINK_VALUES: [f64; 4] = [1.0, 1.0, 0.0, 1.0]
+
+/// The caret curve, `linear(0, 0.44 25%, 0.75 50%, 0.94 75%, 1)`: the
+/// part of the way that the caret has moved at each key time.
+pub const CARET_KEY_TIMES: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0]
+pub const CARET_PROGRESS: [f64; 5] = [0.0, 0.44, 0.75, 0.94, 1.0]
+
+namespace keys.metrics.present;
+
+// The sizes of the Audience Slide Window of Present. The sizes of a
+// slide are points of a 960 by 540 slide, and scale with the window.
+
+/// The slide that every size of a slide is measured on.
+pub const CANVAS: keys.Size = keys.Size { width: 960.0, height: 540.0 }
+pub const ASPECT: f64 = 16.0 / 9.0
+
+/// The window takes this part of the space above the keyboard.
+pub const FILL: f64 = 0.9
+
+/// The smallest slide. The window adds the bar below it.
+pub const MINIMUM_SIZE: keys.Size = keys.Size { width: 480.0, height: 270.0 }
+pub const CORNER_RADIUS: f64 = keys.metrics.detached.CORNER_RADIUS
+
+/// The space between the edges of a slide and its text.
+pub const PADDING: keys.Size = keys.Size { width: 72.0, height: 56.0 }
+pub const HERO_TITLE: f64 = 64.0
+pub const HERO_SUBTITLE: f64 = 28.0
+pub const HERO_GAP: f64 = 18.0
+pub const TITLE: f64 = 40.0
+pub const SUBHEADING: f64 = 28.0
+pub const TITLE_GAP: f64 = 28.0
+pub const BODY: f64 = 26.0
+pub const BLOCK_GAP: f64 = 14.0
+
+/// The indent of a nested list item, and the space after a marker.
+pub const LIST_INDENT: f64 = 30.0
+pub const MARKER_WIDTH: f64 = 30.0
+pub const CODE: f64 = 18.0
+pub const CODE_PADDING: f64 = 20.0
+pub const CODE_CORNER_RADIUS: f64 = 14.0
+pub const CODE_LABEL: f64 = 12.0
+pub const TABLE: f64 = 20.0
+pub const TABLE_ROW_PADDING: f64 = 10.0
+pub const TABLE_RULE: f64 = 1.0
+
+/// The left column of a split slide, as a part of the width.
+pub const SPLIT_LEFT: f64 = 0.44
+pub const SPLIT_GAP: f64 = 36.0
+pub const QUOTE: f64 = 40.0
+pub const QUOTE_BAR: f64 = 4.0
+pub const QUOTE_INDENT: f64 = 28.0
+pub const ATTRIBUTION: f64 = 20.0
+pub const STATEMENT: f64 = 40.0
+
+/// The widest line of a statement or a quote, as a part of the width.
+pub const MEASURE: f64 = 0.78
+pub const LINE_HEIGHT: f64 = 1.22
+
+/// A slide whose text is too tall shrinks its text to this scale at most.
+pub const SMALLEST_FIT: f64 = 0.55
+
+/// The subtitles at the bottom of a slide.
+pub const SUBTITLES: f64 = 22.0
+pub const SUBTITLE_PADDING: keys.Size = keys.Size { width: 22.0, height: 12.0 }
+pub const SUBTITLE_INSET: f64 = 24.0
+pub const SUBTITLE_CORNER_RADIUS: f64 = 12.0
+pub const SUBTITLE_WORD_PADDING: keys.Size = keys.Size { width: 4.0, height: 1.0 }
+pub const SUBTITLE_WORD_CORNER_RADIUS: f64 = 5.0
+
+/// The bar of controls below the slide. Its sizes are points.
+pub const BAR_DOCK_HEIGHT: f64 = 52.0
+pub const BAR_RULE: f64 = 1.0
+pub const BAR_PADDING: f64 = 14.0
+pub const BAR_SPACING: f64 = 4.0
+
+/// The space between the groups of the bar: the place, the playback,
+/// and the options.
+pub const BAR_GROUP_GAP: f64 = 16.0
+pub const BAR_BUTTON_SIZE: f64 = 30.0
+pub const BAR_SYMBOL_SIZE: f64 = 13.0
+pub const BAR_PILL_PADDING: f64 = 12.0
+pub const BAR_PILL_HEIGHT: f64 = 30.0
+
+/// The space between the symbol and the text of a pill.
+pub const BAR_PILL_GAP: f64 = 6.0

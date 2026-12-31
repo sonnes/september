@@ -1,0 +1,154 @@
+namespace keys;
+
+/// One write to the storage of My Panel. The app makes the writes of a plan in
+/// order, and gives each one to `MyPanel.apply` when it is done. It stops at a
+/// write that fails, so the panel shows what the storage holds.
+@derive(Eq)
+pub enum PanelChange {
+    /// Puts the text of a private button in the Keychain.
+    SetPrivateText { id: str, text: str }
+    /// Removes the Keychain item of a button.
+    RemovePrivateText { id: str }
+    /// Adds rows after the last one, in one transaction.
+    Insert { buttons: Vec<UserButton> }
+    /// Replaces the action of a row.
+    Update { id: str, action: PanelAction }
+    Delete { id: str }
+}
+
+/// A shown change never holds the text.
+impl std.Show for PanelChange {
+    fn show(x: Self, mut s: str) {
+        match x {
+            .SetPrivateText { .. } => s.push("set private text(hidden)"),
+            .RemovePrivateText(id) => s.push("remove private text($id)"),
+            .Insert(buttons) => s.push("insert(${buttons.len()})"),
+            .Update { id, .. } => s.push("update($id)"),
+            .Delete(id) => s.push("delete($id)"),
+        }
+    }
+}
+
+/// The buttons of My Panel. Each `plan_` function gives the writes of one
+/// change and changes nothing itself.
+pub struct MyPanel {
+    /// The buttons in the order of the settings. `ranked` gives the order of
+    /// the panel.
+    pub buttons: Vec<UserButton> = []
+    /// New text goes to the Keychain when this is on.
+    pub make_new_text_private: bool = true
+}
+
+/// The buttons, most used first. A tie keeps the order of the settings. The
+/// caller decides when to rank again, so that a button never moves while the
+/// user aims at it. `uses` gives the count of a button ID.
+pub fn MyPanel.ranked(p: MyPanel, uses: (str) -> f64) -> Vec<UserButton> {
+    rank_by_uses(p.buttons, { b => uses(b.id) })
+}
+
+/// Adds a button at the end. `id` is a new ID, such as a UUID.
+pub fn MyPanel.plan_add(p: MyPanel, button: NewButton, id: str) -> Vec<PanelChange> {
+    plan_insert([button.clone()], [id.clone()], p.make_new_text_private)
+}
+
+/// Adds the imported buttons that the panel does not have yet. `ids` holds a
+/// new ID for each imported button.
+pub fn MyPanel.plan_import(
+    p: MyPanel,
+    imported: [NewButton],
+    ids: [str],
+    text_as_private: bool,
+) -> Vec<PanelChange>
+    requires ids.len() >= imported.len()
+{
+    let added: Vec<NewButton> = []
+    for button in imported {
+        let is_known: bool = false
+        for old in p.buttons { is_known = is_known || is_same_button(button, old.name, old.action) }
+        for earlier in added {
+            let hidden: bool = text_as_private && earlier.action is .Text(_)
+            let action: PanelAction = if hidden { .PrivateText("") } else { earlier.action.clone() }
+            is_known = is_known || is_same_button(button, earlier.name, action)
+        }
+        if !is_known { added.push(button.clone()) }
+    }
+    plan_insert(added, ids, text_as_private)
+}
+
+/// Moves the text of a text button into the Keychain.
+pub fn MyPanel.plan_private(p: MyPanel, id: str) -> Vec<PanelChange> {
+    let .Some(button) = p.button(id) else { return [] }
+    let .Text(text) = button.action else { return [] }
+    [
+        .SetPrivateText { id: id.clone(), text: text.clone() },
+        .Update { id: id.clone(), action: .PrivateText(id.clone()) },
+    ]
+}
+
+/// Moves the text of a private button out of the Keychain. `text` is the text
+/// that the app read there.
+pub fn MyPanel.plan_public(p: MyPanel, id: str, text: str) -> Vec<PanelChange> {
+    let .Some(button) = p.button(id) else { return [] }
+    let .PrivateText(_) = button.action else { return [] }
+    [
+        .Update { id: id.clone(), action: .Text(text.clone()) },
+        .RemovePrivateText(id.clone()),
+    ]
+}
+
+pub fn MyPanel.plan_remove(p: MyPanel, id: str) -> Vec<PanelChange> {
+    let .Some(button) = p.button(id) else { return [] }
+    if button.action is .PrivateText(_) { [.RemovePrivateText(id.clone()), .Delete(id.clone())] } else {
+        [.Delete(id.clone())]
+    }
+}
+
+/// Records a write that the app made.
+pub fn MyPanel.apply(mut p: MyPanel, change: PanelChange) {
+    match change {
+        .SetPrivateText { .. } | .RemovePrivateText(_) => {}
+        .Insert(buttons) => p.buttons.append_cloned(buttons),
+        .Update { id, action } => {
+            for i in 0..p.buttons.len() {
+                if p.buttons[i].id == id { p.buttons[i].action = action.clone() }
+            }
+        }
+        .Delete(id) => p.buttons = [b.clone() for b in p.buttons if b.id != id],
+    }
+}
+
+fn MyPanel.button(p: MyPanel, id: str) -> Option<UserButton> {
+    for b in p.buttons {
+        if b.id == id { return .Some(b.clone()) }
+    }
+    .None
+}
+
+fn plan_insert(added: [NewButton], ids: [str], text_as_private: bool) -> Vec<PanelChange> {
+    if added.len() == 0 { return [] }
+    let changes: Vec<PanelChange> = []
+    let buttons: Vec<UserButton> = []
+    for i in 0..added.len() {
+        let id: str = ids[i].clone()
+        let action: PanelAction = added[i].action.clone()
+        if text_as_private && action is .Text(text) {
+            changes.push(.SetPrivateText { id: id.clone(), text: text.clone() })
+            action = .PrivateText(id.clone())
+        }
+        buttons.push(UserButton { id, name: added[i].name.clone(), action })
+    }
+    changes.push(.Insert(buttons))
+    changes
+}
+
+/// Keys are the same button when they press the same keys. Text is the same
+/// button when it has the same name, because the text of a private button stays
+/// in the Keychain.
+fn is_same_button(new: NewButton, old_name: str, old_action: PanelAction) -> bool {
+    match new.action {
+        .Shortcut(_) | .Sequence(_) => new.action == old_action,
+        .Text(_) => old_action == new.action
+            || new.name == old_name && (old_action is .Text(_) || old_action is .PrivateText(_)),
+        .PrivateText(_) | .Scroll(_) | .Window(_) => false,
+    }
+}

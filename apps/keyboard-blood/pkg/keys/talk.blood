@@ -1,0 +1,111 @@
+namespace keys;
+
+/// The bar of Talk mode that the keys type into.
+///
+/// The bar keeps its text during speech. When the speech ends, the bar is empty
+/// again. If the user stops the speech, the text stays in the bar.
+///
+/// It has no `Show`, so that no log can hold a sentence.
+pub struct TalkBar {
+    pub text: str = ""
+    /// The Return key speaks the bar. Settings turns it off.
+    pub return_speaks: bool = true
+    /// The text that is in speech now and that leaves the bar when the speech
+    /// ends.
+    priv speaking: Option<str> = .None
+}
+
+/// Types one key into the bar, and gives the text to speak. A Command or
+/// Control chord (⌘C) does nothing, because Talk mode sends no events to the
+/// app in front.
+fn TalkBar.press(mut t: TalkBar, key: KeyDefinition, mut modifiers: ModifierState, layout: KeyCodeMap) -> Option<str> {
+    let spoken: Option<str> = .None
+    match key.action {
+        .Modifier(modifier) => {
+            modifiers.tap(modifier)
+            return .None
+        }
+        .Character(character) => {
+            let chord: Modifiers = modifiers.chord()
+            if chord.is_empty() {
+                t.text.push(typed_text(character, key.secondary_label, modifiers, layout))
+            } else if chord == Modifiers.OPTION {
+                if layout.display(character, option_layer(modifiers)) is .Some(produced) { t.text.push(produced) }
+            }
+        }
+        .Virtual(virtual) => {
+            match virtual {
+                .Delete => t.text = drop_last(t.text, 1),
+                .Space => t.text.push(" "),
+                .Return => {
+                    if t.return_speaks { spoken = t.speak() }
+                }
+                _ => {}
+            }
+        }
+        .Function(_) | .System(_) => {}
+    }
+    modifiers.consume()
+    spoken
+}
+
+/// Adds a phrase to the bar, with a space before it when the bar holds a word.
+pub fn TalkBar.insert(mut t: TalkBar, phrase: str) {
+    if !t.text.is_empty() && !starts_with_whitespace(last_character(t.text)) { t.text.push(" ") }
+    t.text.push(phrase)
+}
+
+/// Adds text to the bar as it is, such as the rest of a predicted word.
+pub fn TalkBar.append(mut t: TalkBar, typed: str) { t.text.push(typed) }
+
+/// Replaces the last character of the bar, such as a letter with one of its
+/// accents.
+fn TalkBar.replace_last(mut t: TalkBar, typed: str) {
+    t.text = drop_last(t.text, 1)
+    t.text.push(typed)
+}
+
+/// Removes the last `count` characters of the bar, such as a typed word that a
+/// correction replaces.
+pub fn TalkBar.delete_last(mut t: TalkBar, count: u64) { t.text = drop_last(t.text, count) }
+
+pub fn TalkBar.clear(mut t: TalkBar) {
+    t.text = ""
+    t.speaking = .None
+}
+
+/// The text to speak, or `None` when the bar is empty.
+fn TalkBar.speak(mut t: TalkBar) -> Option<str> {
+    if trim_whitespace(t.text).is_empty() { return .None }
+    t.speaking = .Some(t.text.clone())
+    .Some(t.text.clone())
+}
+
+/// Another text is in speech, or none. The text stays in the bar.
+fn TalkBar.keep_text(mut t: TalkBar) { t.speaking = .None }
+
+/// Call this when the voice goes back to idle. If the bar still holds the text
+/// that was spoken, the bar becomes empty.
+pub fn TalkBar.speech_ended(mut t: TalkBar) {
+    if t.speaking is .Some(spoken) && spoken == t.text { t.text = "" }
+    t.speaking = .None
+}
+
+/// The text that a character key types with no chord. A dual key types its
+/// shifted symbol only under Shift. Auto-Shift shifts only letters.
+fn typed_text(base: str, secondary: Option<str>, modifiers: ModifierState, layout: KeyCodeMap) -> str {
+    let plain: str = layout.display(base, Modifiers.NONE) ?? base.clone()
+    if modifiers.has_manual_shift() && secondary is .Some(symbol) {
+        return layout.display(base, Modifiers.SHIFT) ?? symbol.clone()
+    }
+    let is_letter: bool = std.text.lower(plain) != uppercase(plain)
+    if modifiers.is_auto_shifted && !modifiers.has_manual_shift() {
+        return if secondary.is_none() && is_letter { uppercase(plain) } else { plain }
+    }
+    if secondary.is_some() { plain } else { modifiers.apply(plain) }
+}
+
+/// The layer of the layout under Option, or under Shift-Option.
+fn option_layer(modifiers: ModifierState) -> Modifiers {
+    if modifiers.has_manual_shift() { Modifiers.OPTION.union(Modifiers.SHIFT) } else { Modifiers.OPTION }
+}

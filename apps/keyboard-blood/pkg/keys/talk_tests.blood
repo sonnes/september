@@ -1,0 +1,113 @@
+namespace keys;
+
+fn talking() -> Board {
+    let b: Board = board()
+    b.set_mode(.Talk)
+    b
+}
+
+test "talk mode types into the bar and sends nothing to the app in front" {
+    let b = talking()
+    b.tap(["key-a", "arrow-left", "key-s"])
+    assert b.keyboard.talk.text == "as"
+    assert b.posted.is_empty() && b.typed.is_empty()
+    b.set_mode(.Type)
+    b.tap(["key-s"])
+    assert b.downs() == [1]
+    assert b.keyboard.talk.text == "as"
+}
+
+test "talk mode follows shift, caps lock, and the shifted symbol" {
+    let b = talking()
+    b.tap(["shift-left", "key-a", "key-s", "shift-left", "key-1"])
+    assert b.keyboard.talk.text == "As!"
+    b.tap(["capslock", "key-a"])
+    assert b.keyboard.talk.text == "As!A"
+}
+
+test "talk mode edits the bar with space and delete" {
+    let b = talking()
+    b.tap(["key-a", "space", "key-s", "delete"])
+    assert b.keyboard.talk.text == "a "
+}
+
+test "a chord or a panel shortcut in talk mode does nothing and uses up the modifier" {
+    let b = talking()
+    b.tap(["command-left", "key-c", "shift-left"])
+    b.perform(.Shortcut(chord(Modifiers.COMMAND, "c")))
+    assert b.posted.is_empty()
+    assert b.keyboard.talk.text.is_empty()
+    assert b.keyboard.modifiers.active().is_empty()
+}
+
+test "return speaks the bar, which keeps its text until the speech ends" {
+    let b = talking()
+    b.tap(["key-a", "key-s", "return"])
+    assert b.others == [.Speak { text: "as", is_new: true }]
+    assert b.keyboard.talk.text == "as"
+    b.keyboard.talk.speech_ended()
+    assert b.keyboard.talk.text.is_empty()
+}
+
+test "return does not speak when the setting is off, or when the bar is empty" {
+    let b = talking()
+    b.tap(["space", "return"])
+    assert b.others.is_empty()
+    b.keyboard.talk.return_speaks = false
+    b.tap(["key-a", "return"])
+    assert b.others.is_empty()
+    assert b.keyboard.talk.text == " a"
+}
+
+test "stop ends the speech and keeps the text in the bar" {
+    let b = talking()
+    b.tap(["key-a"])
+    b.keep(b.keyboard.speak())
+    b.keep(b.keyboard.stop_speech())
+    b.keyboard.talk.speech_ended()
+    assert b.others == [.Speak { text: "a", is_new: true }, .StopSpeech]
+    assert b.keyboard.talk.text == "a"
+}
+
+test "text typed during speech stays in the bar" {
+    let b = talking()
+    b.tap(["key-a", "return", "key-s"])
+    b.keyboard.talk.speech_ended()
+    assert b.keyboard.talk.text == "as"
+}
+
+test "a replay leaves the text in the bar" {
+    let b = talking()
+    b.tap(["key-s"])
+    b.keep(b.keyboard.say("Hello"))
+    b.keyboard.talk.speech_ended()
+    assert b.others == [.Speak { text: "Hello", is_new: false }]
+    assert b.keyboard.talk.text == "s"
+}
+
+test "a phrase goes into the bar after a space" {
+    let b = talking()
+    b.perform(.Text("Yes"))
+    b.perform(.Text("Thanks"))
+    assert b.keyboard.talk.text == "Yes Thanks"
+    b.tap(["space"])
+    b.perform(.Text("Bye"))
+    assert b.keyboard.talk.text == "Yes Thanks Bye"
+    assert b.typed.is_empty()
+}
+
+test "a picked word goes into the bar as it is, in place of the typed word" {
+    let b = talking()
+    b.tap(["key-a", "key-s"])
+    b.keyboard.talk.delete_last(1)
+    b.keyboard.talk.append("nd ")
+    assert b.keyboard.talk.text == "and "
+}
+
+test "each phrase types its own label" {
+    provide { std.sys.Host } {
+        let panel = bundled_panel("phrases")?
+        assert panel.buttons.len() == 12
+        for b in panel.buttons { assert b.action == .Text(b.label.clone()) }
+    }
+}

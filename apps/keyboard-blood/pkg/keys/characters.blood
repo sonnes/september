@@ -1,0 +1,104 @@
+namespace keys;
+
+/// The user-perceived characters of a text, as a Swift `String` splits it.
+pub fn characters(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at: u64 = 0
+    while at < text.len() {
+        let end: u64 = std.text.next_grapheme(text, at)
+        out.push(text[at..end].clone())
+        at = end
+    }
+    out
+}
+
+/// The last user-perceived character, or an empty text.
+pub fn last_character(text: str) -> str {
+    if text.is_empty() { return "" }
+    text[std.text.prev_grapheme(text, text.len())..text.len()].clone()
+}
+
+/// The first user-perceived character, or an empty text.
+pub fn first_character(text: str) -> str {
+    if text.is_empty() { return "" }
+    text[0..std.text.next_grapheme(text, 0)].clone()
+}
+
+/// The text without its last `count` user-perceived characters.
+pub fn drop_last(text: str, count: u64) -> str {
+    let end: u64 = text.len()
+    for _ in 0..count {
+        if end > 0 { end = std.text.prev_grapheme(text, end) }
+    }
+    text[0..end].clone()
+}
+
+/// `std.text.upper` maps one scalar to one, so "ß" needs its full mapping.
+pub fn uppercase(text: str) -> str { std.text.upper(text.replace("ß", "SS")) }
+
+/// The scalar of a text with exactly one scalar.
+pub fn only_char(text: str) -> Option<u32> {
+    let first: Option<u32> = .None
+    for c in text.chars() {
+        if first.is_some() { return .None }
+        first = .Some(c)
+    }
+    first
+}
+
+priv fn first_char(text: str) -> u32 {
+    for c in text.chars() { return c }
+    0
+}
+
+pub fn is_newline(c: u32) -> bool { (c >= 0xA && c <= 0xD) || c == 0x85 || c == 0x2028 || c == 0x2029 }
+
+/// True when the character starts with a newline, such as "\n" or "\r\n".
+pub fn starts_with_newline(character: str) -> bool { is_newline(first_char(character)) }
+
+/// True when the character starts with whitespace or a newline.
+pub fn starts_with_whitespace(character: str) -> bool {
+    for c in character.chars() { return std.text.is_whitespace(c) }
+    false
+}
+
+/// True when the text `set` lists `character`.
+pub fn is_in(character: str, set: str) -> bool { !character.is_empty() && set.contains(character) }
+
+/// The length in UTF-16 units, the unit of `AXSelectedTextRange`.
+pub fn utf16_len(text: str) -> u64 {
+    let n: u64 = 0
+    for c in text.chars() { n += utf16_width(c) }
+    n
+}
+
+pub fn utf16_width(c: u32) -> u64 { if c >= 0x10000 { 2 } else { 1 } }
+
+/// The byte offset of a UTF-16 offset. An offset inside a character moves back
+/// to its start, and an offset past the end is the end.
+pub fn utf16_to_byte(text: str, offset: u64) -> u64 {
+    let units: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        let d: std.text.Decoded = std.text.decode_char(text, at)
+        units += utf16_width(d.c)
+        if units > offset { return at }
+        at += d.len
+    }
+    at
+}
+
+/// The text of a range of UTF-16 offsets.
+pub fn utf16_slice(text: str, start: u64, end: u64) -> str {
+    text[utf16_to_byte(text, start)..utf16_to_byte(text, end)].clone()
+}
+
+/// The text without the whitespace at its ends.
+pub fn trim_whitespace(text: str) -> str {
+    let all: Vec<str> = characters(text)
+    let from: u64 = 0
+    while from < all.len() && starts_with_whitespace(all[from]) { from += 1 }
+    let to: u64 = all.len()
+    while to > from && starts_with_whitespace(all[to - 1]) { to -= 1 }
+    std.text.join(all.slice(from, to), "")
+}

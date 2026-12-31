@@ -1,0 +1,17 @@
+namespace keys;
+
+/// The accents that a held letter shows, as in macOS. The data is in
+/// `Resources/Accents/<language>.json` of the Swift app, copied from the press and hold table
+/// of macOS without the letter itself.
+pub struct AccentTable {
+    priv choices: Map<str, Vec<str>>
+}
+
+pub fn AccentTable.from_json(text: str) -> AccentTable fails { std.json.Bad } {
+    let choices: Map<str, Vec<str>> = std.json.decode<Map<str, Vec<str>>>(text)?
+    AccentTable { choices }
+}
+
+/// The accents of `letter`, in the order of macOS. A letter with no accents
+/// has none.
+pub fn AccentTable.choices_for(t: AccentTable, letter: str) -> Vec<str> { t.choices.lookup(letter) ?? [] }

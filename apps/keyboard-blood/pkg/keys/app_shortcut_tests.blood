@@ -1,0 +1,79 @@
+namespace keys;
+
+fn menu_item(title: str, character: str, modifiers: u64) -> MenuNode {
+    MenuNode { label: .Some(title.clone()), keys: .Some(MenuKeys { character: .Some(character.clone()), modifiers }) }
+}
+
+fn menu_named(title: str, move items: Vec<MenuNode>) -> MenuNode {
+    MenuNode { label: .Some(title.clone()), children: [MenuNode { children: items }] }
+}
+
+fn safari_menu() -> Vec<AppShortcut> {
+    let closed = MenuNode { is_enabled: false, ..menu_item("Close Tab", "W", 0) }
+    let bar = MenuNode {
+        children: [
+            menu_named("Apple", [menu_item("Log Out", "Q", 1)]),
+            menu_named("Safari", [menu_item("Hide Safari", "H", 0), menu_item("Quit Safari", "Q", 0)]),
+            menu_named(
+                "File",
+                [
+                    menu_item("New Tab", "T", 0),
+                    closed,
+                    menu_item("Reopen Tab", "T", 1),
+                    MenuNode { label: .Some("No Keys") },
+                    menu_named("More", [menu_item("Deep", "9", 4)]),
+                ],
+            ),
+            menu_named(
+                "Edit",
+                [menu_item("Copy", "C", 0), menu_item("Also Copy", "C", 0), menu_item("Undo", "Z", 0)],
+            ),
+        ],
+    }
+    AppShortcut.menu(bar)
+}
+
+fn suggested(modifiers: Modifiers) -> Vec<str> {
+    [a.name.clone() for a in AppShortcut.suggestions(safari_menu(), modifiers, Set.new())]
+}
+
+test "the menu shortcuts come in menu bar order, with the app menu last and no Apple menu" {
+    let names = ["New Tab", "Reopen Tab", "Deep", "Copy", "Undo", "Hide Safari", "Quit Safari"]
+    assert [a.name.clone() for a in safari_menu()] == names
+    assert suggested(Modifiers.NONE) == names
+}
+
+test "the keys of a menu item give its chord" {
+    assert safari_menu()[2].shortcut == chord(Modifiers.CONTROL.union(Modifiers.COMMAND), "9")
+    let escape = MenuKeys { character: .Some("\u{1B}"), virtual_key: .Some(53), modifiers: 8 }
+    assert escape.shortcut() == .Some(bare_key(.Escape))
+    assert MenuKeys { character: .Some(" ") }.shortcut() == .None
+    assert MenuKeys {}.shortcut() == .None
+}
+
+test "a shortcut has a spoken label with its name and its keys" {
+    assert safari_menu()[0].accessibility_label() == "New Tab, Command T"
+}
+
+test "the modifiers that are on keep only the shortcuts that hold all of them" {
+    assert suggested(Modifiers.CONTROL) == ["Deep"]
+    assert suggested(Modifiers.SHIFT.union(Modifiers.COMMAND)) == ["Reopen Tab"]
+}
+
+test "caps lock and fn do not filter the shortcuts" {
+    assert suggested(Modifiers.CONTROL.union(Modifiers.CAPS_LOCK).union(Modifiers.FUNCTION)) == ["Deep"]
+}
+
+test "a shortcut that a keypad or the bar already has does not show" {
+    let excluding: Set<Shortcut> = Set.new()
+    excluding.insert(chord(Modifiers.COMMAND, "z"))
+    let shown = AppShortcut.suggestions(safari_menu(), Modifiers.NONE, excluding)
+    assert !shown.any({ a => a.name == "Undo" })
+    assert shown.len() == 6
+}
+
+test "the most pressed menu shortcuts come first, and a tie keeps the menu bar order" {
+    let pressed = "com.apple.Safari control+command+9"
+    let ranked = AppShortcut.ranked(safari_menu(), "com.apple.Safari", { id => if id == pressed { 2.0 } else { 0.0 } })
+    assert [a.name.clone() for a in ranked.slice(0, 3)] == ["Deep", "New Tab", "Reopen Tab"]
+}

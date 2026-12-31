@@ -1,0 +1,89 @@
+namespace keys;
+
+/// A text attribute of an accessibility element.
+@derive(Copy, Eq, Show)
+pub enum ContextAttribute {
+    Value,
+    Description,
+    Title,
+    Placeholder,
+}
+
+fn ContextAttribute.from_name(name: str) -> Option<ContextAttribute> {
+    match name {
+        "value" => .Some(.Value),
+        "description" => .Some(.Description),
+        "title" => .Some(.Title),
+        "placeholder" => .Some(.Placeholder),
+        _ => .None,
+    }
+}
+
+/// A file with the rule of an app is not right.
+@derive(Eq, Show)
+pub enum ContextRuleError {
+    /// A match needs an identifier, a role, or a subrole.
+    EmptyMatch
+    UnknownAttribute { name: str }
+}
+
+/// Matches an element by its identifier, its role, and its subrole. Each part
+/// that is set must be equal. At least one part must be set.
+@derive(Eq, Show)
+pub struct ElementMatch {
+    pub identifier: Option<str> = .None
+    pub role: Option<str> = .None
+    pub subrole: Option<str> = .None
+}
+
+/// The elements that `element` finds, and the attribute that holds their text.
+@derive(Eq, Show)
+pub struct TextMatch {
+    pub element: ElementMatch
+    pub attribute: ContextAttribute
+}
+
+/// How the context step reads one app: the container of the conversation, each
+/// message in it, and the title of the chat.
+///
+/// Each rule is a file, `<bundle id>.json`. An app with no file gets the
+/// general rule of `ScreenContext.read`.
+@derive(Eq, Show)
+pub struct ContextRule {
+    /// The name of the app.
+    pub name: str
+    pub title: Option<TextMatch> = .None
+    pub conversation: ElementMatch
+    pub message: TextMatch
+}
+
+pub fn ContextRule.from_json(text: str) -> ContextRule fails { ContextRuleError, std.json.Bad } {
+    let bytes: Vec<u8> = std.bytes.of_str(text)
+    let c: std.json.Cursor = std.json.Cursor.new(bytes)
+    let title: Option<TextMatch> = .None
+    if c.opt_field("title")? is .Some(found) { title = .Some(TextMatch.from_cursor(found)?) }
+    ContextRule {
+        name: c.field("name")?.as_str()?,
+        title,
+        conversation: ElementMatch.from_cursor(c.field("conversation")?)?,
+        message: TextMatch.from_cursor(c.field("message")?)?,
+    }
+}
+
+fn TextMatch.from_cursor(c: std.json.Cursor) -> TextMatch fails { ContextRuleError, std.json.Bad } {
+    let name: str = c.field("attribute")?.as_str()?
+    let .Some(attribute) = ContextAttribute.from_name(name) else { fail ContextRuleError.UnknownAttribute(name) }
+    TextMatch { element: ElementMatch.from_cursor(c.field("match")?)?, attribute }
+}
+
+fn ElementMatch.from_cursor(c: std.json.Cursor) -> ElementMatch fails { ContextRuleError, std.json.Bad } {
+    let found: ElementMatch = ElementMatch {
+        identifier: c.opt_str("identifier")?,
+        role: c.opt_str("role")?,
+        subrole: c.opt_str("subrole")?,
+    }
+    if found.identifier.is_none() && found.role.is_none() && found.subrole.is_none() {
+        fail ContextRuleError.EmptyMatch
+    }
+    found
+}

@@ -1,0 +1,73 @@
+namespace keys;
+
+const Z: u16 = 6
+
+priv fn downs(events: [Keystroke], is_down: bool) -> Vec<u16> {
+    let codes: Vec<u16> = []
+    for e in events {
+        if e.is_down == is_down { codes.push(e.virtual_key) }
+    }
+    codes
+}
+
+test "a modifier that is already down is not pressed again" {
+    let both: Modifiers = Modifiers.COMMAND.union(Modifiers.SHIFT)
+    let events: Vec<Keystroke> = Keystroke.events(8, both, Modifiers.COMMAND)
+    assert events == [
+        Keystroke { virtual_key: 56, flags: both, is_down: true },
+        Keystroke { virtual_key: 8, flags: both, is_down: true },
+        Keystroke { virtual_key: 8, flags: both, is_down: false },
+        Keystroke { virtual_key: 56, flags: Modifiers.COMMAND, is_down: false },
+    ]
+}
+
+test "a plain character is one down and one up" {
+    assert Keystroke.events(0, Modifiers.NONE, Modifiers.NONE) == [
+        Keystroke { virtual_key: 0, is_down: true },
+        Keystroke { virtual_key: 0, is_down: false },
+    ]
+}
+
+test "shift command Z presses modifiers first and releases them last" {
+    let events: Vec<Keystroke> = Keystroke.events(Z, Modifiers.SHIFT.union(Modifiers.COMMAND), Modifiers.NONE)
+    assert downs(events, true) == [56, 55, Z]
+    assert downs(events, false) == [Z, 55, 56]
+}
+
+test "the key itself carries the modifier flags so apps see the combination" {
+    let events: Vec<Keystroke> = Keystroke.events(Z, Modifiers.COMMAND, Modifiers.NONE)
+    assert events[1] == Keystroke { virtual_key: Z, flags: Modifiers.COMMAND, is_down: true }
+}
+
+test "caps lock is never posted as part of a combination" {
+    let events: Vec<Keystroke> = Keystroke.events(0, Modifiers.CAPS_LOCK.union(Modifiers.SHIFT), Modifiers.NONE)
+    assert downs(events, true) == [56, 0]
+}
+
+test "an arrow, a navigation key, and an F-key carry the Fn flag, as from a hardware keyboard" {
+    let keys: [VirtualKey; 6] = [.Left, .Up, .Home, .PageDown, .ForwardDelete, .F(5)]
+    for key in keys {
+        let k: Keystroke = Keystroke { virtual_key: key.code(), flags: Modifiers.SHIFT, is_down: true }
+        assert k.event_flags() == 0x800000 | 0x20000
+    }
+}
+
+test "a letter, Return, and Delete carry no Fn flag" {
+    let codes: [u16; 3] = [Z, VirtualKey.Return.code(), VirtualKey.Delete.code()]
+    for code in codes {
+        assert Keystroke { virtual_key: code, is_down: true }.event_flags() == 0
+    }
+}
+
+test "text goes out as one chunk for each character, so an emoji stays whole" {
+    assert Keystroke.unicode_chunks("a👍🏽é") == ["a", "👍🏽", "é"]
+    assert Keystroke.unicode_chunks("").is_empty()
+}
+
+test "the ups of a modifier change come before the downs" {
+    let changes: Vec<Keystroke> = Keystroke.modifier_changes(Modifiers.SHIFT, Modifiers.COMMAND)
+    assert changes == [
+        Keystroke { virtual_key: 56, is_down: false },
+        Keystroke { virtual_key: 55, flags: Modifiers.COMMAND, is_down: true },
+    ]
+}

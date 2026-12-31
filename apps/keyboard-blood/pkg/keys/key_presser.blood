@@ -1,0 +1,175 @@
+namespace keys;
+
+/// What a control does while the user holds it.
+@derive(Eq, Show)
+pub enum HoldBehavior {
+    /// Acts one time: a modifier, Return, Escape, Tab, or a shortcut button.
+    Once
+    /// Repeats while it is held, if key repeat is on: Delete, an arrow,
+    /// Space, or a character that is not a letter.
+    Repeats
+    /// A letter. If press and hold is on, a held letter shows `choices` and
+    /// does not repeat. If press and hold is off, the letter repeats.
+    Letter { choices: Vec<str> }
+}
+
+/// What a held key does, on the keyboard or on a panel button. A key that
+/// repeats on a hardware keyboard, such as an arrow or Delete, repeats without
+/// Command or Control. Thus a held key moves the caret, extends the selection,
+/// or pages. With Command or Control, the key acts once, so a long dwell does
+/// not do a window or app command again and again.
+pub fn HoldBehavior.for_key(key: VirtualKey, modifiers: Modifiers) -> HoldBehavior {
+    if key.repeats_when_held() && !modifiers.overlaps(Modifiers.COMMAND.union(Modifiers.CONTROL)) {
+        .Repeats
+    } else {
+        .Once
+    }
+}
+
+/// What a press does now.
+@derive(Eq, Show)
+pub enum PressEvent {
+    /// The first action of the press.
+    Act
+    /// A repeat.
+    Again
+    /// Shows the accents of a held letter.
+    Choices { choices: Vec<str> }
+}
+
+@derive(Copy)
+priv enum PressStep {
+    Idle
+    Accept { at: std.time.Instant }
+    Repeat { at: std.time.Instant }
+    ShowChoices { at: std.time.Instant }
+}
+
+/// The timing of a key that acts when the button goes down. The views send
+/// only the down and the up of the button. This type applies the macOS
+/// settings: Slow Keys, key repeat, and press and hold. It starts no timer:
+/// the caller calls `tick` at `deadline`.
+///
+/// One press is active at a time. A new press ends the press before it.
+/// `AXPress` does not come here: an assistive press acts at once.
+///
+/// With sticky repeat on, a tap on a key that repeats starts the repeat, and
+/// the repeat goes on after the button goes up. The next tap stops it. A tap
+/// on the same key only stops it. A tap on another control stops it and acts.
+/// The Apple Accessibility Keyboard calls this sticky key repeat.
+pub struct KeyPresser {
+    priv active: Option<u64> = .None
+    priv last_press: u64 = 0
+    priv step: PressStep = .Idle
+    priv hold: HoldBehavior = .Once
+    priv timing: KeyTiming = KeyTiming.STANDARD
+    /// True while a sticky repeat goes on.
+    priv is_sticky: bool = false
+    /// The key of the sticky repeat.
+    priv sticky_key: Option<str> = .None
+}
+
+/// The press, for `up`, and what it does now.
+pub struct PressStart {
+    pub press: u64
+    pub event: Option<PressEvent>
+}
+
+pub fn KeyPresser.is_sticky_repeating(p: KeyPresser) -> bool { p.is_sticky }
+
+/// The button went down on a control. `key` is the control, so that a second
+/// tap on it stops its sticky repeat. `None` is a control with no identity.
+/// Each press gives the settings again, so a change in System Settings applies
+/// to the next press.
+pub fn KeyPresser.down(
+    mut p: KeyPresser,
+    move hold: HoldBehavior,
+    move key: Option<str>,
+    timing: KeyTiming,
+    sticky_repeat: bool,
+    now: std.time.Instant,
+) -> PressStart {
+    let stops: bool = p.is_sticky && key.is_some() && p.sticky_key == key
+    p.end()
+    p.last_press += 1
+    if stops { return PressStart { press: p.last_press, event: .None } }
+    p.active = .Some(p.last_press)
+    p.timing = timing
+    if sticky_repeat && hold is .Repeats {
+        p.is_sticky = true
+        p.sticky_key = key
+    }
+    p.hold = hold
+    if timing.slow_keys_delay is .Some(delay) {
+        p.step = .Accept(after(now, delay))
+        return PressStart { press: p.last_press, event: .None }
+    }
+    p.start_hold(now)
+    PressStart { press: p.last_press, event: .Some(.Act) }
+}
+
+/// The button of `press` went up. An old press does not end a newer one.
+pub fn KeyPresser.up(mut p: KeyPresser, press: u64) {
+    if p.active == Option.Some(press) && !p.is_sticky { p.end() }
+}
+
+/// The time of the next `tick`, or `None` when nothing waits.
+pub fn KeyPresser.deadline(p: KeyPresser) -> Option<std.time.Instant> {
+    match p.step {
+        .Idle => .None,
+        .Accept(at) | .Repeat(at) | .ShowChoices(at) => .Some(at),
+    }
+}
+
+/// What the held press does at `now`. A late tick does one repeat, not each
+/// repeat that it missed.
+pub fn KeyPresser.tick(mut p: KeyPresser, now: std.time.Instant) -> Option<PressEvent> {
+    let .Some(at) = p.deadline() else { return .None }
+    if now < at { return .None }
+    match p.step {
+        .Idle => .None,
+        .Accept(_) => {
+            p.start_hold(now)
+            .Some(.Act)
+        }
+        .Repeat(_) => {
+            p.repeat_after(now, p.timing.repeat_interval)
+            .Some(.Again)
+        }
+        .ShowChoices(_) => {
+            p.step = .Idle
+            if p.hold is .Letter(choices) { .Some(.Choices(choices.clone())) } else { .None }
+        }
+    }
+}
+
+fn KeyPresser.end(mut p: KeyPresser) {
+    p.step = .Idle
+    p.active = .None
+    p.is_sticky = false
+    p.sticky_key = .None
+}
+
+fn KeyPresser.start_hold(mut p: KeyPresser, now: std.time.Instant) {
+    p.step = .Idle
+    let first: Option<std.time.Duration> = if p.timing.repeat_interval.is_some() {
+        .Some(p.timing.hold_delay)
+    } else {
+        .None
+    }
+    match p.hold {
+        .Once => {}
+        .Repeats => p.repeat_after(now, first),
+        .Letter(choices) => {
+            if !p.timing.press_and_hold {
+                p.repeat_after(now, first)
+            } else if !choices.is_empty() {
+                p.step = .ShowChoices(after(now, p.timing.hold_delay))
+            }
+        }
+    }
+}
+
+fn KeyPresser.repeat_after(mut p: KeyPresser, now: std.time.Instant, delay: Option<std.time.Duration>) {
+    p.step = if delay is .Some(d) { .Repeat(after(now, d)) } else { .Idle }
+}

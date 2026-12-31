@@ -1,0 +1,62 @@
+namespace keys.position;
+
+// The place of the keyboard window after the user drags it by its grip.
+//
+// The saved place is the bottom left corner of the window in Type mode. In Talk
+// mode the window is wider at the left, so that the keys stay where they are on
+// the screen. `scale` is the scale of the whole window, from the key size.
+
+/// The saved place, if a window of `size` there is on one of the screens.
+/// Otherwise `fallback`.
+pub fn origin(saved: Option<keys.Point>, size: keys.Size, screens: [keys.Rect], fallback: keys.Point) -> keys.Point {
+    if saved is .Some(place) && keys.Rect.at(place, size).is_on(screens) { place } else { fallback }
+}
+
+/// The corner of a window of `size` at `origin`, moved by the least distance
+/// so that the window is inside `screen`. A window that grows with a larger
+/// key size keeps its corner and can reach past the edge.
+pub fn on_screen(origin: keys.Point, size: keys.Size, screen: keys.Rect) -> keys.Point {
+    keys.Rect.at(origin, size).moved_onto(screen).origin()
+}
+
+/// The Type mode corner of a window at `origin` in `mode`.
+pub fn type_origin(origin: keys.Point, mode: keys.KeyboardMode, scale: f64) -> keys.Point {
+    keys.Point { x: origin.x + shift(mode) * scale, y: origin.y }
+}
+
+/// The corner of the window in `mode` for the Type mode corner `origin`.
+pub fn window_origin(origin: keys.Point, mode: keys.KeyboardMode, scale: f64) -> keys.Point {
+    keys.Point { x: origin.x - shift(mode) * scale, y: origin.y }
+}
+
+/// The bottom left corner of the keys card of a window at `origin` in `mode`.
+/// The window reaches past the keys card at the left, for the clipboard
+/// buttons.
+pub fn keys_origin(origin: keys.Point, mode: keys.KeyboardMode, scale: f64) -> keys.Point {
+    let corner: keys.Point = type_origin(origin, mode, scale)
+    keys.Point { x: corner.x + card_inset(.Type) * scale, y: corner.y }
+}
+
+/// The corner of the Type mode window whose keys card is at `key_card`.
+pub fn type_window_origin(key_card: keys.Point, scale: f64) -> keys.Point {
+    keys.Point { x: key_card.x - card_inset(.Type) * scale, y: key_card.y }
+}
+
+/// The distance from the left edge of the window to the keys and the bar in
+/// `mode`. The app keeps the keys in place when the mode changes.
+pub fn keys_inset(mode: keys.KeyboardMode) -> f64 {
+    std.f64.max(card_keys_inset(mode), keys.metrics.screen.CLIPBOARD_REACH)
+}
+
+/// The clear space at the left of the keys card in Type mode, or of the Talk
+/// card in Talk mode, under the clipboard buttons.
+pub fn card_inset(mode: keys.KeyboardMode) -> f64 { keys_inset(mode) - card_keys_inset(mode) }
+
+fn card_keys_inset(mode: keys.KeyboardMode) -> f64 {
+    match mode {
+        .Type => keys.metrics.screen.TYPE_CARD_KEYS_INSET,
+        .Talk => keys.metrics.screen.TALK_CARD_KEYS_INSET,
+    }
+}
+
+fn shift(mode: keys.KeyboardMode) -> f64 { keys_inset(mode) - keys_inset(.Type) }

@@ -1,0 +1,102 @@
+namespace keys;
+
+/// The kind of key, which fixes its size and label treatment.
+@derive(Copy, Eq, Show)
+pub enum KeyKind {
+    /// Alphanumeric key with a single label.
+    Standard,
+    /// Modifier or utility key (shift, tab, delete, return, caps lock).
+    Special,
+    /// Function row key (esc, F1 to F12).
+    Function,
+    /// Number row key with a secondary symbol above the primary label.
+    Dual,
+}
+
+@derive(Eq, Show)
+pub enum KeyAction {
+    /// Type a character, subject to the current shift / caps lock state.
+    Character { text: str },
+    Virtual { key: VirtualKey },
+    /// Latch, lock or clear a modifier.
+    Modifier { modifier: Modifiers },
+    /// An F-key by its number. It posts its media key. While a modifier other
+    /// than caps lock is on, it posts the F-key with the modifiers.
+    Function { number: u8 },
+    /// A key that controls the Mac. It acts in Type and Talk mode.
+    System { key: SystemKey },
+}
+
+/// A key that presses a fixed shortcut of macOS. The shortcuts of macOS match
+/// the key code, not the character, so the key codes are fixed too.
+@derive(Copy, Eq, Show)
+pub enum SystemKey {
+    /// Shift-Command-4: the crosshair of a screenshot.
+    Screenshot,
+    /// Control-Command-Q: locks the Mac.
+    LockScreen,
+}
+
+/// The ANSI key code of the key of the shortcut.
+pub fn SystemKey.virtual_key(k: SystemKey) -> u16 {
+    match k {
+        .Screenshot => 21,
+        .LockScreen => 12,
+    }
+}
+
+pub fn SystemKey.modifiers(k: SystemKey) -> Modifiers {
+    match k {
+        .Screenshot => Modifiers.SHIFT.union(Modifiers.COMMAND),
+        .LockScreen => Modifiers.CONTROL.union(Modifiers.COMMAND),
+    }
+}
+
+pub fn SystemKey.spoken_name(k: SystemKey) -> str {
+    match k {
+        .Screenshot => "Screenshot",
+        .LockScreen => "Lock Screen",
+    }
+}
+
+/// The SF Symbol of the key.
+pub fn SystemKey.symbol_name(k: SystemKey) -> str {
+    match k {
+        .Screenshot => "camera.viewfinder",
+        .LockScreen => "lock",
+    }
+}
+
+@derive(Eq, Show)
+pub struct KeyDefinition {
+    pub id: str
+    pub kind: KeyKind
+    pub label: str
+    /// The shifted symbol printed above the label on number-row keys.
+    pub secondary_label: Option<str> = .None
+    /// Share of the row's width. 1 is a standard key.
+    pub weight: f64 = 1.0
+    pub action: KeyAction
+}
+
+/// True when the key acts on the button up, so that the user can slide off the
+/// key to cancel it. Only Lock Screen does this, because a press by mistake
+/// locks the Mac.
+pub fn KeyDefinition.acts_on_release(k: KeyDefinition) -> bool { k.action is .System(.LockScreen) }
+
+/// The name of the key the action posts, or the label for a character. A key
+/// with a shifted symbol also names that symbol: "1, shift for !".
+pub fn KeyDefinition.accessibility_label(k: KeyDefinition) -> str {
+    let name: str = match k.action {
+        .Virtual(key) => key.spoken_name(),
+        .Function(number) => VirtualKey.F(number).spoken_name(),
+        .System(key) => key.spoken_name(),
+        // Caps lock is not a held modifier, so it has no derived name.
+        .Modifier(modifier) => if modifier == Modifiers.CAPS_LOCK { "Caps Lock" } else { modifier.spoken_name() },
+        .Character(_) => k.label.clone(),
+    }
+    match k.secondary_label {
+        .Some(symbol) => "$name, shift for $symbol",
+        .None => name,
+    }
+}

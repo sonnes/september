@@ -1,0 +1,271 @@
+namespace keys;
+
+fn save_keys() -> Shortcut { Shortcut.character(Modifiers.COMMAND, "s") }
+fn paste_plain() -> Shortcut { Shortcut.character(Modifiers.SHIFT.union(Modifiers.COMMAND), "v") }
+fn interrupt() -> Shortcut { Shortcut.character(Modifiers.CONTROL, "c") }
+
+fn new_text(name: str, text: str) -> NewButton { NewButton { name: name.clone(), action: .Text(text.clone()) } }
+fn new_keys(name: str, shortcut: Shortcut) -> NewButton {
+    NewButton { name: name.clone(), action: .Shortcut(shortcut.clone()) }
+}
+
+/// My Panel with a Keychain in memory.
+struct PanelDesk {
+    panel: MyPanel = MyPanel {}
+    keychain: Map<str, str> = Map.new()
+}
+
+fn PanelDesk.save(mut d: PanelDesk, changes: [PanelChange]) {
+    for change in changes {
+        match change {
+            .SetPrivateText { id, text } => d.keychain.insert(id.clone(), text.clone()),
+            .RemovePrivateText(id) => {
+                let _ = d.keychain.remove(id)
+            }
+            .Insert(_) | .Update { .. } | .Delete(_) => {}
+        }
+        d.panel.apply(change)
+    }
+}
+
+fn PanelDesk.actions(d: PanelDesk) -> Vec<PanelAction> { [b.action.clone() for b in d.panel.buttons] }
+fn PanelDesk.names(d: PanelDesk) -> Vec<str> { [b.name.clone() for b in d.panel.buttons] }
+
+test "each kind of user button decodes from the JSON of older versions" {
+    let json: str = r#"[
+        {"id": "a", "name": "a", "action": {"type": "shortcut", "modifiers": ["shift", "command"], "key": "v"}},
+        {"id": "c", "name": "c", "action": {"type": "text", "text": "See you soon"}},
+        {"id": "d", "name": "d", "action": {"type": "privateText"}},
+        {"id": "e", "name": "e", "action": {"type": "shortcut", "key": "f12"}}]"#
+    let buttons = UserButton.list_from_json(json)?
+    assert [b.id.clone() for b in buttons] == ["a", "c", "d", "e"]
+    let expected: Vec<PanelAction> = [
+        .Shortcut(paste_plain()),
+        .Text("See you soon"),
+        .PrivateText("d"),
+        .Shortcut(Shortcut.key(Modifiers.NONE, .F(12))),
+    ]
+    assert [b.action.clone() for b in buttons] == expected
+}
+
+test "a user button with an unknown action does not decode" {
+    let json: str = r#"[{"id": "x", "name": "X", "action": {"type": "explode"}}]"#
+    let read: Option<Vec<UserButton>> = try UserButton.list_from_json(json)
+    assert read.is_none()
+}
+
+test "the accessibility label names a private button and never holds text" {
+    let home = UserButton { id: "d", name: "Home Address", action: .PrivateText("d") }
+    assert home.accessibility_label() == "Home Address, private text"
+    let paste = UserButton { id: "a", name: "Paste as Text", action: .Shortcut(paste_plain()) }
+    assert paste.accessibility_label() == "Paste as Text, Shift Command V"
+    let exit = UserButton { id: "b", name: "Exit", action: .Sequence([interrupt(), interrupt()]) }
+    assert exit.accessibility_label() == "Exit, Control C, then Control C"
+}
+
+test "a button and a change hide their text when they are shown" {
+    let card = new_text("Card", "4111 1111")
+    assert !"$card".contains("4111")
+    let d = PanelDesk {}
+    for change in d.panel.plan_add(card, "1") { assert !"$change".contains("4111") }
+    d.panel.make_new_text_private = false
+    for change in d.panel.plan_add(card, "1") { assert !"$change".contains("4111") }
+}
+
+test "new private text goes to the Keychain, and the row holds only its name" {
+    let d = PanelDesk {}
+    d.save(d.panel.plan_add(new_text("Home Address", "1 Main Street"), "1"))
+    let expected: Vec<PanelAction> = [.PrivateText("1")]
+    assert d.actions() == expected
+    assert d.keychain.lookup("1") == .Some("1 Main Street")
+    assert !d.panel.buttons[0].action.to_json().contains("Main")
+}
+
+test "with the switch off, new text stays in the row" {
+    let d = PanelDesk {}
+    d.panel.make_new_text_private = false
+    d.save(d.panel.plan_add(new_text("Greeting", "Hello there"), "1"))
+    let expected: Vec<PanelAction> = [.Text("Hello there")]
+    assert d.actions() == expected
+    assert d.keychain.len() == 0
+}
+
+test "a new button goes to the end after a removal" {
+    let d = PanelDesk {}
+    d.save(d.panel.plan_add(new_keys("Save", save_keys()), "1"))
+    d.save(d.panel.plan_add(new_keys("Exit", interrupt()), "2"))
+    d.save(d.panel.plan_add(new_keys("Paste", paste_plain()), "3"))
+    d.save(d.panel.plan_remove("2"))
+    d.save(d.panel.plan_add(new_keys("Exit", interrupt()), "4"))
+    assert d.names() == ["Save", "Paste", "Exit"]
+}
+
+test "private on and off moves the text between the Keychain and the row" {
+    let d = PanelDesk {}
+    d.panel.make_new_text_private = false
+    d.save(d.panel.plan_add(new_text("Phone", "555 0100"), "1"))
+
+    d.save(d.panel.plan_private("1"))
+    let hidden: Vec<PanelAction> = [.PrivateText("1")]
+    assert d.actions() == hidden
+    assert d.keychain.lookup("1") == .Some("555 0100")
+    assert d.panel.plan_private("1").is_empty()
+
+    d.save(d.panel.plan_public("1", "555 0100"))
+    let open: Vec<PanelAction> = [.Text("555 0100")]
+    assert d.actions() == open
+    assert d.keychain.len() == 0
+    assert d.panel.plan_public("1", "555 0100").is_empty()
+}
+
+test "the text is always in the Keychain or in the row while it moves" {
+    let d = PanelDesk {}
+    d.panel.make_new_text_private = false
+    d.save(d.panel.plan_add(new_text("Phone", "555 0100"), "1"))
+    let hide = d.panel.plan_private("1")
+    assert hide[0] is .SetPrivateText { .. }
+    d.save(hide)
+    let show = d.panel.plan_public("1", "555 0100")
+    assert show[0] is .Update { .. }
+}
+
+test "removing a private button removes its Keychain item first" {
+    let d = PanelDesk {}
+    d.save(d.panel.plan_add(new_text("PIN", "0000"), "1"))
+    let changes = d.panel.plan_remove("1")
+    let expected: Vec<PanelChange> = [.RemovePrivateText("1"), .Delete("1")]
+    assert changes == expected
+    d.save(changes)
+    assert d.panel.buttons.is_empty()
+    assert d.keychain.len() == 0
+}
+
+test "a change of a button that is gone does nothing" {
+    let d = PanelDesk {}
+    assert d.panel.plan_remove("gone").is_empty()
+    assert d.panel.plan_private("gone").is_empty()
+    assert d.panel.plan_public("gone", "").is_empty()
+}
+
+test "the panel ranks the buttons by use, and a tie keeps the saved order" {
+    let d = PanelDesk {}
+    d.save(d.panel.plan_add(new_keys("Save", save_keys()), "save"))
+    d.save(d.panel.plan_add(new_keys("Paste", paste_plain()), "paste"))
+    d.save(d.panel.plan_add(new_keys("Exit", interrupt()), "exit"))
+    let used = d.panel.ranked({ id => if id == "paste" { 9.0 } else if id == "exit" { 2.0 } else { 0.0 } })
+    assert [b.id.clone() for b in used] == ["paste", "exit", "save"]
+    let unused = d.panel.ranked({ _ => 0.0 })
+    assert [b.id.clone() for b in unused] == ["save", "paste", "exit"]
+}
+
+test "the import adds keys, sequences, and private text" {
+    let d = PanelDesk {}
+    let imported: Vec<NewButton> = [
+        new_keys("Paste as Text", paste_plain()),
+        NewButton { name: "Exit", action: .Sequence([interrupt(), interrupt()]) },
+        new_text("Account", "12-3456-78"),
+    ]
+    d.save(d.panel.plan_import(imported, ["1", "2", "3"], true))
+    let expected: Vec<PanelAction> = [
+        .Shortcut(paste_plain()),
+        .Sequence([interrupt(), interrupt()]),
+        .PrivateText("3"),
+    ]
+    assert d.actions() == expected
+    assert d.keychain.lookup("3") == .Some("12-3456-78")
+}
+
+test "the import skips what the panel already has, and a second copy in the import" {
+    let d = PanelDesk {}
+    d.save(d.panel.plan_add(new_keys("Save", save_keys()), "1"))
+    d.save(d.panel.plan_add(new_text("Phone", "555 0100"), "2"))
+    let imported: Vec<NewButton> = [
+        new_keys("Save File", save_keys()),
+        new_text("Phone", "555 0199"),
+        new_text("Bye", "See you"),
+        new_text("Goodbye", "See you"),
+        new_keys("Phone", interrupt()),
+    ]
+    d.save(d.panel.plan_import(imported, ["3", "4", "5", "6", "7"], true))
+    // Private text is the same only by its name.
+    assert d.names() == ["Save", "Phone", "Bye", "Goodbye", "Phone"]
+    assert d.panel.plan_import(imported, ["8", "9", "10", "11", "12"], true).len() == 0
+}
+
+test "an import of open text skips a second copy of the same text" {
+    let d = PanelDesk {}
+    let imported: Vec<NewButton> = [new_text("Bye", "See you"), new_text("Goodbye", "See you")]
+    d.save(d.panel.plan_import(imported, ["1", "2"], false))
+    assert d.names() == ["Bye"]
+}
+
+test "the import can keep text out of the Keychain" {
+    let d = PanelDesk {}
+    d.save(d.panel.plan_import([new_text("Sign-off", "Best, Sam")], ["1"], false))
+    let expected: Vec<PanelAction> = [.Text("Best, Sam")]
+    assert d.actions() == expected
+    assert d.keychain.len() == 0
+}
+
+fn singles(start: u64, count: u64) -> Vec<UserButton> {
+    [UserButton { id: "k$i", name: "k$i", action: .Shortcut(save_keys()) } for i in start..start + count]
+}
+
+fn wides(start: u64, count: u64) -> Vec<UserButton> {
+    [UserButton { id: "t$i", name: "t$i", action: .PrivateText("t$i") } for i in start..start + count]
+}
+
+fn joined(parts: [Vec<UserButton>]) -> Vec<UserButton> {
+    let all: Vec<UserButton> = []
+    for part in parts { all.append_cloned(part) }
+    all
+}
+
+fn cell_text(cell: Option<MineCell>) -> str {
+    match cell {
+        .Some(.Button(b)) => b.id.clone(),
+        .Some(.Page { page, count }) => "page ${page + 1}/$count",
+        .None => "-",
+    }
+}
+
+fn row_texts(rows: [KeypadRow<MineCell>]) -> Vec<str> {
+    let texts: Vec<str> = []
+    for row in rows {
+        match row {
+            .Wide(cell) => texts.push(cell_text(.Some(cell.clone()))),
+            .Cells(cells) => texts.push(std.text.join([cell_text(c) for c in cells], " ")),
+        }
+    }
+    texts
+}
+
+test "twelve slots fit on one page with no page button" {
+    let pages = mine_pages(joined([singles(0, 8), wides(0, 2)]))
+    assert [p.len() for p in pages] == [10]
+}
+
+test "a longer panel has pages of 11 slots" {
+    assert [p.len() for p in mine_pages(singles(0, 30))] == [11, 11, 8]
+}
+
+test "a wide button that does not fit starts the next page" {
+    let pages = mine_pages(joined([singles(0, 10), wides(0, 1), singles(10, 1)]))
+    assert pages.len() == 2
+    assert [b.id.clone() for b in pages[1]] == ["t0", "k10"]
+}
+
+test "the rows pack single buttons around wide ones, and end with the page button" {
+    let page = joined([singles(0, 1), wides(0, 1), singles(1, 2), wides(1, 3)])
+    assert row_texts(mine_rows(page, 0, 3)) == ["k0 k1", "t0", "k2 page 1/3", "t1", "t2", "t3"]
+}
+
+test "a short page fills the grid with empty slots" {
+    assert row_texts(mine_rows(singles(0, 3), 0, 1)) == ["k0 k1", "k2 -", "- -", "- -", "- -", "- -"]
+}
+
+test "the page button names the page and goes to the next one" {
+    assert mine_page_accessibility_label(0, 6) == "Next page. Page 1 of 6"
+    assert next_mine_page(0, 6) == 1
+    assert next_mine_page(5, 6) == 0
+}

@@ -1,0 +1,153 @@
+namespace keys;
+
+@derive(Eq, Show)
+pub struct PanelButton {
+    pub id: str
+    pub label: str
+    /// SF Symbol name.
+    pub symbol: Option<str> = .None
+    /// The part of the screen that a window takes, for a button that places a
+    /// window: fractions of its width and height, from the top left corner. A
+    /// keypad draws it as the icon of the button.
+    pub window_region: Option<Rect> = .None
+    pub action: PanelAction
+}
+
+pub fn PanelButton.accessibility_label(b: PanelButton) -> str { b.action.accessibility_label(b.label) }
+
+/// A block of buttons below the grid of a keypad, with columns of its own. The
+/// Text keypad puts its window buttons in one, as a row of three.
+@derive(Eq, Show)
+pub struct PanelBlock {
+    pub columns: u64
+    pub buttons: Vec<PanelButton>
+}
+
+/// A grid of shortcut buttons: a keypad, such as Text or System, a panel of
+/// Write, or Phrases.
+@derive(Eq, Show)
+pub struct PanelDefinition {
+    pub title: str
+    pub columns: u64
+    pub buttons: Vec<PanelButton>
+    /// The buttons below the grid, if the keypad has them.
+    pub footer: Option<PanelBlock> = .None
+}
+
+/// Reads a panel file. The file is checked more strictly than a row of My
+/// Panel: a key is lowercase, a sequence has keys, and no two buttons share an
+/// ID.
+pub fn PanelDefinition.from_json(text: str) -> PanelDefinition fails { PanelError, std.json.Bad } {
+    let bytes: Vec<u8> = std.bytes.of_str(text)
+    let c: std.json.Cursor = std.json.Cursor.new(bytes)
+    let seen: Set<str> = Set.new()
+    let buttons: Vec<PanelButton> = decode_buttons(c, mut seen)?
+    let footer: Option<PanelBlock> = .None
+    if c.opt_field("footer")? is .Some(block) {
+        let columns: u64 = block.field("columns")?.as_u64()?
+        footer = .Some(PanelBlock { columns, buttons: decode_buttons(block, mut seen)? })
+    }
+    PanelDefinition { title: c.field("title")?.as_str()?, columns: c.field("columns")?.as_u64()?, buttons, footer }
+}
+
+/// The buttons of the grid, then the buttons of the footer.
+pub fn PanelDefinition.all_buttons(p: PanelDefinition) -> Vec<PanelButton> {
+    let buttons: Vec<PanelButton> = p.buttons.clone()
+    if p.footer is .Some(footer) { buttons.append_cloned(footer.buttons) }
+    buttons
+}
+
+/// The key combinations of the buttons.
+pub fn PanelDefinition.shortcuts(p: PanelDefinition) -> Vec<Shortcut> {
+    let shortcuts: Vec<Shortcut> = []
+    for b in p.all_buttons() {
+        if b.action is .Shortcut(shortcut) { shortcuts.push(shortcut.clone()) }
+    }
+    shortcuts
+}
+
+fn decode_buttons(c: std.json.Cursor, mut seen: Set<str>) -> Vec<PanelButton> fails { PanelError, std.json.Bad } {
+    let buttons: Vec<PanelButton> = []
+    let list: std.json.Cursor = c.field("buttons")?
+    while list.next_elem()? is .Some(item) {
+        let button: PanelButton = PanelButton.from_cursor(item)?
+        if !seen.insert(button.id.clone()) { fail PanelError.DuplicateButton(button.id) }
+        buttons.push(button)
+    }
+    buttons
+}
+
+fn PanelButton.from_cursor(c: std.json.Cursor) -> PanelButton fails { PanelError, std.json.Bad } {
+    let action: PanelAction = PanelAction.from_cursor(c.field("action")?, .None)?
+    match action {
+        .Shortcut(shortcut) => check_lowercase(shortcut)?,
+        .Sequence(steps) => {
+            if steps.is_empty() { fail PanelError.EmptySequence }
+            for step in steps { check_lowercase(step)? }
+        }
+        .Text(_) | .PrivateText(_) | .Scroll(_) | .Window(_) => {}
+    }
+    let window_region: Option<Rect> = .None
+    if c.opt_field("region")? is .Some(r) {
+        window_region = .Some(Rect {
+            x: r.field("x")?.as_f64()?,
+            y: r.field("y")?.as_f64()?,
+            width: r.field("width")?.as_f64()?,
+            height: r.field("height")?.as_f64()?,
+        })
+    }
+    PanelButton {
+        id: c.field("id")?.as_str()?,
+        label: c.field("label")?.as_str()?,
+        symbol: c.opt_str("symbol")?,
+        window_region,
+        action,
+    }
+}
+
+fn check_lowercase(shortcut: Shortcut) fails { PanelError } {
+    if shortcut.key is .Character(character) && std.text.lower(character) != character {
+        fail PanelError.UppercaseKey(character.clone())
+    }
+}
+
+/// The screens of Write.
+@derive(Copy, Eq, Show)
+pub enum WritePanel {
+    Paper,
+    Desk,
+    Present,
+}
+
+/// The panels shipped with the app: the Text and System keypads, and the three
+/// panels of Write.
+///
+/// File names are the identity: `text.json`, `system.json`, `write.json`,
+/// `write-documents.json`, and `write-present.json`.
+pub struct PanelSet {
+    pub text: PanelDefinition
+    pub system: PanelDefinition
+    /// The keys of the Write paper.
+    pub write: PanelDefinition
+    /// The keys of the Write desk.
+    pub write_documents: PanelDefinition
+    /// The keys of Present: play, move, and go back to the paper.
+    pub write_present: PanelDefinition
+}
+
+/// The key combinations of the Text and System keypads.
+pub fn PanelSet.keypad_shortcuts(p: PanelSet) -> Set<Shortcut> {
+    let shortcuts: Set<Shortcut> = Set.new()
+    for s in p.text.shortcuts() { shortcuts.insert(s.clone()) }
+    for s in p.system.shortcuts() { shortcuts.insert(s.clone()) }
+    shortcuts
+}
+
+/// The keys of the paper, the desk, or Present of Write.
+pub fn PanelSet.write_panel(p: PanelSet, panel: WritePanel) -> view PanelDefinition {
+    match panel {
+        .Paper => p.write,
+        .Desk => p.write_documents,
+        .Present => p.write_present,
+    }
+}

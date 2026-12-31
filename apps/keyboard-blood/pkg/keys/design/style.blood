@@ -1,0 +1,135 @@
+namespace keys;
+
+/// A colour as plain components, from 0 to 1.
+@derive(Copy, Eq, Show)
+pub struct Rgba {
+    pub red: f64
+    pub green: f64
+    pub blue: f64
+    pub alpha: f64 = 1.0
+}
+
+/// `0xRRGGBB`.
+pub fn Rgba.hex(hex: u32) -> Rgba {
+    Rgba {
+        red: ((hex >> 16) & 0xFF).to_f64() / 255.0,
+        green: ((hex >> 8) & 0xFF).to_f64() / 255.0,
+        blue: (hex & 0xFF).to_f64() / 255.0,
+    }
+}
+
+/// `0xRRGGBBAA`, matching the `#FFFFFF18` notation in the design system.
+pub fn Rgba.hex8(hex: u32) -> Rgba { Rgba.hex(hex >> 8).opacity((hex & 0xFF).to_f64() / 255.0) }
+
+pub fn Rgba.opacity(c: Rgba, alpha: f64) -> Rgba { Rgba { alpha, ..c } }
+
+/// Moves every channel towards white (positive) or black (negative).
+pub fn Rgba.shifted(c: Rgba, amount: f64) -> Rgba {
+    Rgba {
+        red: std.f64.clamp(c.red + amount, 0.0, 1.0),
+        green: std.f64.clamp(c.green + amount, 0.0, 1.0),
+        blue: std.f64.clamp(c.blue + amount, 0.0, 1.0),
+        alpha: c.alpha,
+    }
+}
+
+/// One token in both appearances. Keyboard follows the system setting, so
+/// every colour has to answer for itself in light and in dark.
+@derive(Copy, Eq, Show)
+pub struct ThemeColor {
+    pub light: Rgba
+    pub dark: Rgba
+}
+
+/// The same colour in light and dark.
+pub fn ThemeColor.solid(fill: Rgba) -> ThemeColor { ThemeColor { light: fill, dark: fill } }
+
+pub fn ThemeColor.resolved(c: ThemeColor, is_dark: bool) -> Rgba { if is_dark { c.dark } else { c.light } }
+
+pub fn ThemeColor.opacity(c: ThemeColor, alpha: f64) -> ThemeColor {
+    ThemeColor { light: c.light.opacity(alpha), dark: c.dark.opacity(alpha) }
+}
+
+/// The surface under a finger. A dark key lifts towards the light, a light key
+/// sinks towards the dark: the same "something happened" either way.
+pub fn ThemeColor.pressed(c: ThemeColor) -> ThemeColor {
+    ThemeColor { light: c.light.shifted(-0.06), dark: c.dark.shifted(0.08) }
+}
+
+@derive(Copy, Eq, Show)
+pub enum FontWeight {
+    Regular,
+    Medium,
+    Semibold,
+    Bold,
+}
+
+@derive(Copy, Eq, Show)
+pub enum FontDesign {
+    Standard,
+    /// New York, the serif of the system.
+    Serif,
+    Monospaced,
+    /// The standard design with digits of one width.
+    MonospacedDigit,
+}
+
+/// A font of the system.
+@derive(Copy, Eq, Show)
+pub struct Font {
+    pub size: f64
+    pub weight: FontWeight = .Regular
+    pub design: FontDesign = .Standard
+}
+
+@derive(Copy, Eq, Show)
+pub enum KeyboardStyle {
+    Rainbow,
+    Mono,
+}
+
+pub fn KeyboardStyle.draws_row_accent(s: KeyboardStyle) -> bool { s is .Rainbow }
+
+/// The colour of the labels of a row.
+pub fn KeyboardStyle.tint(s: KeyboardStyle, row: RowId) -> ThemeColor {
+    if s is .Mono { return keys.tokens.KEY_TEXT }
+    match row {
+        .Function => keys.tokens.ROW_FUNCTION,
+        .Number => keys.tokens.ROW_NUMBER,
+        .Qwerty => keys.tokens.ROW_QWERTY,
+        .Home => keys.tokens.ROW_HOME,
+        .Shift => keys.tokens.ROW_SHIFT,
+        .Bottom => keys.tokens.ROW_BOTTOM,
+    }
+}
+
+pub fn KeyKind.size(k: KeyKind) -> Size {
+    match k {
+        .Standard | .Dual => Size { width: 48.0, height: 48.0 },
+        .Special => Size { width: 60.0, height: 48.0 },
+        .Function => Size { width: 60.0, height: 32.0 },
+    }
+}
+
+pub fn KeyKind.font(k: KeyKind) -> Font {
+    match k {
+        .Standard => Font { size: 18.0 },
+        .Dual => Font { size: 16.0 },
+        .Special => Font { size: 12.0 },
+        .Function => Font { size: 11.0, weight: .Medium },
+    }
+}
+
+/// The role of an element in the Debug panel.
+pub fn tree_role_font(is_focused: bool) -> Font {
+    Font { size: 11.0, weight: if is_focused { .Semibold } else { .Regular }, design: .Monospaced }
+}
+
+/// A heading of the Write paper, by its level from 1 to 6.
+pub fn write_heading_font(level: u64) -> Font {
+    let scale: f64 = keys.metrics.write_editor.HEADING_SCALE[std.num.clamp(level, 1, 4) - 1]
+    Font {
+        size: scale * keys.metrics.write_editor.TEXT_SIZE,
+        weight: if level <= 1 { .Bold } else { .Semibold },
+    }
+}

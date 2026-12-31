@@ -1,0 +1,51 @@
+// The fonts of Write and Present.
+namespace keys.fonts;
+
+/// The Find field on the paper, and its count of matches.
+pub const WRITE_FIND_FIELD: keys.Font = keys.Font { size: 13.0 }
+pub const WRITE_FIND_MATCHES: keys.Font = keys.Font { size: 12.0, design: .MonospacedDigit }
+/// A title in the list of a `[[` link.
+pub const WRITE_COMPLETION: keys.Font = keys.Font { size: 13.0 }
+/// The hint of an audio tag in the list of a `[`.
+pub const WRITE_COMPLETION_HINT: keys.Font = keys.Font { size: 11.5 }
+/// The save error at the top of the paper.
+pub const WRITE_NOTICE: keys.Font = keys.Font { size: 11.0 }
+/// The place of the paper in the header pill, such as `1 / 2`.
+pub const WRITE_PILL: keys.Font = keys.Font { size: 10.5, weight: .Semibold, design: .MonospacedDigit }
+pub const WRITE_CARD_TITLE: keys.Font = keys.Font { size: 15.0, weight: .Semibold }
+/// The lines of a document and its date on its card.
+pub const WRITE_CARD_LINE: keys.Font = keys.Font { size: 11.0 }
+/// The New Document card.
+pub const WRITE_CARD_NEW: keys.Font = keys.Font { size: 15.0, weight: .Medium }
+pub const WRITE_FIND: keys.Font = keys.Font { size: 16.0 }
+/// The number of documents beside the Find field.
+pub const WRITE_FIND_COUNT: keys.Font = keys.Font { size: 13.0 }
+/// The actions of the selected card, and the Undo notice.
+pub const WRITE_DESK_ACTION: keys.Font = keys.Font { size: 13.5, weight: .Medium }
+
+/// The place, the pills, and the pace of the bar of controls.
+pub const PRESENT_BAR_LABEL: keys.Font = keys.Font { size: 11.5, weight: .Semibold, design: .MonospacedDigit }
+
+/// Body text on the paper: New York, the serif of the system.
+pub const WRITE_BODY: keys.Font = keys.Font { size: keys.metrics.write_editor.TEXT_SIZE, design: .Serif }
+
+// The fonts of a slide. A size is in points of the slide.
+
+/// A title of a slide: SF Pro, bold.
+pub fn present_title(size: f64) -> keys.Font { keys.Font { size, weight: .Bold } }
+
+/// A heading below the title, a subtitle, and list items.
+pub fn present_heading(size: f64) -> keys.Font { keys.Font { size, weight: .Semibold } }
+
+pub fn present_body(size: f64) -> keys.Font { keys.Font { size } }
+
+/// A quote and a statement: New York, the serif of the system.
+pub fn present_serif(size: f64) -> keys.Font { keys.Font { size, design: .Serif } }
+
+pub fn present_code(size: f64) -> keys.Font { keys.Font { size, design: .Monospaced } }
+
+/// The label of a code card.
+pub fn present_caption(size: f64) -> keys.Font { keys.Font { size, weight: .Medium, design: .MonospacedDigit } }
+
+/// The subtitles: SF Pro, medium, for reading at a distance.
+pub fn present_subtitles(size: f64) -> keys.Font { keys.Font { size, weight: .Medium } }

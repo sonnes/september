@@ -1,0 +1,71 @@
+namespace keys;
+
+/// What the input bar is showing: the focused field's own text, our echo of
+/// what we typed, or nothing at all for a password.
+@derive(Eq)
+pub enum InputMirror {
+    /// No readable field: this is what Keyboard itself has typed.
+    Local { text: str },
+    /// The focused field's text, with its caret and selection.
+    Mirrored { text: str, caret: u64, selection_length: u64 },
+    /// A password field. Neither mirrored nor echoed.
+    Secure,
+}
+
+pub fn InputMirror.text(m: InputMirror) -> str {
+    match m {
+        .Local(text) => text.clone(),
+        .Mirrored { text, .. } => text.clone(),
+        .Secure => "",
+    }
+}
+
+pub fn InputMirror.is_empty(m: InputMirror) -> bool { m.text().is_empty() }
+
+/// The three runs that the bar draws: the text before the caret, the
+/// selection, and the rest.
+@derive(Eq)
+pub struct CaretRuns {
+    pub before: str
+    pub selected: str = ""
+    pub after: str = ""
+}
+
+/// The runs of a text, split on UTF-16 offsets, the units the field reports.
+pub fn CaretRuns.of(text: str, caret: u64, selection_length: u64) -> CaretRuns {
+    let r: TextRange = clamp_range(TextRange { location: caret, length: selection_length }, utf16_len(text))
+    let start: u64 = utf16_to_byte(text, r.location)
+    let end: u64 = utf16_to_byte(text, r.location + r.length)
+    // Offsets can land inside a surrogate pair (a caret between the halves of
+    // an emoji), so fall back to no split.
+    if utf16_len(text[0..start]) != r.location || utf16_len(text[start..end]) != r.length {
+        return CaretRuns { before: text.clone() }
+    }
+    CaretRuns {
+        before: text[0..start].clone(),
+        selected: text[start..end].clone(),
+        after: text[end..text.len()].clone(),
+    }
+}
+
+/// The runs of the one line that the bar draws: the line of the field that
+/// holds the caret. A selection that crosses lines ends at the end of its
+/// first line.
+pub fn CaretRuns.of_line(text: str, caret: u64, selection_length: u64) -> CaretRuns {
+    let count: u64 = utf16_len(text)
+    let at: u64 = std.num.min(caret, count)
+    let start: u64 = 0
+    let end: u64 = count
+    let units: u64 = 0
+    for c in text.chars() {
+        if is_newline(c) {
+            if units >= at {
+                end = units
+                break
+            }
+            start = units + 1
+        }
+        units += utf16_width(c)
+    }
+    CaretRuns.of(utf16_slice(text, start, end), at - start, std.num.min(selection_length, end - at))
+}

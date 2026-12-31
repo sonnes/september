@@ -1,0 +1,37 @@
+namespace keys;
+
+fn key_button(id: str) -> PanelButton {
+    PanelButton { id: id.clone(), label: id.clone(), action: .Shortcut(chord(Modifiers.COMMAND, "k")) }
+}
+
+fn text_button(id: str) -> PanelButton {
+    PanelButton { id: id.clone(), label: id.clone(), action: .Text(id.clone()) }
+}
+
+fn drawn_row(row: KeypadRow<PanelButton>) -> str {
+    match row {
+        .Wide(cell) => cell.id.clone(),
+        .Cells(cells) => std.text.join([if c is .Some(b) { b.id.clone() } else { "-" } for c in cells], " "),
+    }
+}
+
+test "a text button takes a whole row, and later keys fill the gap before it" {
+    let buttons = [key_button("a"), text_button("hello"), key_button("b"), key_button("c")]
+    let rows = panel_grid(buttons, { b => b.action.is_text() })
+    assert [drawn_row(r) for r in rows] == ["a b", "hello", "c -", "- -", "- -", "- -"]
+}
+
+test "cells fill rows of the columns of a keypad" {
+    let rows = KeypadRow.of_cells([key_button("a"), key_button("b"), key_button("c"), key_button("d")], 3)
+    assert [drawn_row(r) for r in rows] == ["a b c", "d"]
+}
+
+test "only the buttons that fit in 12 slots stay" {
+    let buttons = [key_button("k$n") for n in 1..=11]
+    buttons.push(text_button("t"))
+    buttons.push(key_button("last"))
+    let kept = [b.id.clone() for b in fitting_buttons(buttons)]
+    assert kept.len() == 12
+    assert !kept.contains("t")
+    assert kept[11] == "last"
+}

@@ -1,0 +1,38 @@
+namespace keys;
+
+test "a key is the chosen size when the keys fit the screen" {
+    assert KeySize.Large.points_fitting(2000.0, 1000.0) == 64.0
+    assert KeySize.Regular.points_fitting(1000.0, 1000.0) == 48.0
+}
+
+test "a key is the largest size that fits the width of the screen" {
+    // At 48 points the keys are 1000 wide, so 1500 fits 72 points.
+    assert KeySize.ExtraLarge.points_fitting(1500.0, 1000.0) == 72.0
+    assert KeySize.Regular.points_fitting(900.0, 1000.0) == 43.0
+}
+
+test "the keyboard window scales by the key size over 48 points" {
+    assert KeySize.Regular.window_scale(3000.0, 1000.0) == 1.0
+    assert KeySize.Large.window_scale(3000.0, 1000.0) == 64.0 / 48.0
+    assert KeySize.ExtraLarge.window_scale(3000.0, 1000.0) == 88.0 / 48.0
+    assert KeySize.ExtraLarge.window_scale(1500.0, 1000.0) == 72.0 / 48.0
+    assert KeySize.Regular.window_scale(900.0, 1000.0) == 43.0 / 48.0
+}
+
+test "at 88 points the number row and the function row fold away" {
+    let folded: Vec<RowId> = [row.id for row in layout_rows(.ExtraLarge)]
+    assert folded == [.Qwerty, .Home, .Shift, .Bottom]
+    assert layout_rows(.Large).len() == 6
+}
+
+test "each key size has one Delete key" {
+    for size in KEY_SIZES {
+        let count: u64 = 0
+        for row in layout_rows(size) {
+            for k in row.keys {
+                if k.action == .Virtual(.Delete) { count += 1 }
+            }
+        }
+        assert count == 1
+    }
+}

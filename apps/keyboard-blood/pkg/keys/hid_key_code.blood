@@ -1,0 +1,44 @@
+namespace keys;
+
+// The Mac key code of each key position, by its HID usage on the keyboard page
+// (0x07). The Accessibility Keyboard saves some keys as a USB key code,
+// `0x07_00uu`. This maps a position, not a character. The character comes from
+// the layout of the user.
+
+const KEYBOARD_PAGE: i64 = 7
+
+/// Usage 0x04 and up: letters a to z, digits 1 to 0, return, escape, delete,
+/// tab, space, the punctuation keys, and caps lock.
+const TYPING_USAGES: [u16; 54] = [
+    0, 11, 8, 2, 14, 3, 5, 4, 34, 38, 40, 37, 46,
+    45, 31, 35, 12, 15, 1, 17, 32, 9, 13, 7, 16, 6,
+    18, 19, 20, 21, 23, 22, 26, 28, 25, 29,
+    36, 53, 51, 48, 49, 27, 24, 33, 30, 42, 42, 41, 39, 50, 43, 47, 44, 57,
+]
+
+/// Usage 0x3A and up: F1 to F12.
+const FUNCTION_USAGES: [u16; 12] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111]
+
+/// Usage 0x4A and up: home, page up, forward delete, end, page down, and the
+/// arrows.
+const MOVE_USAGES: [u16; 9] = [115, 116, 117, 119, 121, 124, 123, 125, 126]
+
+/// Usage 0xE0 and up: control, shift, option, and command, left then right.
+const MODIFIER_USAGES: [u16; 8] = [59, 56, 58, 55, 62, 60, 61, 54]
+
+/// The key between left shift and z on an ISO keyboard.
+const ISO_USAGE: u64 = 0x64
+
+/// The Mac key code for a USB key code, or `None` if it names no known key.
+pub fn mac_key_code(usb: i64) -> Option<u16> {
+    if usb < 0 || usb / 0x10000 != KEYBOARD_PAGE { return .None }
+    let usage: u64 = (usb % 0x10000).to_u64()
+    if usage == ISO_USAGE { return .Some(10) }
+    if usage >= 0xE0 { return code_at(MODIFIER_USAGES, usage - 0xE0) }
+    if usage >= 0x4A { return code_at(MOVE_USAGES, usage - 0x4A) }
+    if usage >= 0x3A { return code_at(FUNCTION_USAGES, usage - 0x3A) }
+    if usage >= 0x04 { return code_at(TYPING_USAGES, usage - 0x04) }
+    .None
+}
+
+fn code_at(codes: [u16], index: u64) -> Option<u16> { if index < codes.len { .Some(codes[index]) } else { .None } }

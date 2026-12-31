@@ -1,0 +1,156 @@
+namespace keys;
+
+/// The rows of the main keyboard, in visual order. Rainbow tints key by row.
+@derive(Copy, Eq, Show)
+pub enum RowId {
+    Function,
+    Number,
+    Qwerty,
+    Home,
+    Shift,
+    Bottom,
+}
+
+pub struct KeyRow {
+    pub id: RowId
+    pub keys: Vec<KeyDefinition>
+}
+
+/// The width of each row, in units of a standard key.
+///
+/// The layout is the US keyboard in the 75% layout of a Keychron K2. A key
+/// carries its width in units as its weight. The right column holds the
+/// navigation keys, and the arrows sit under the right shift.
+pub const LAYOUT_UNITS: f64 = 16.0
+
+/// The rows for a key size. At a size that folds away, the number row and the
+/// function row go. Delete then takes the place of the backslash key at the
+/// end of the QWERTY row, so that the user can still erase.
+pub fn layout_rows(size: KeySize) -> Vec<KeyRow> {
+    let folded: bool = size.folds_away()
+    let rows: Vec<KeyRow> = []
+    if !folded {
+        rows.push(KeyRow { id: .Function, keys: function_row() })
+        rows.push(KeyRow { id: .Number, keys: number_row() })
+    }
+    rows.push(KeyRow { id: .Qwerty, keys: qwerty_row(folded) })
+    rows.push(KeyRow { id: .Home, keys: home_row() })
+    rows.push(KeyRow { id: .Shift, keys: shift_row() })
+    rows.push(KeyRow { id: .Bottom, keys: bottom_row() })
+    rows
+}
+
+/// Widths for one row on a grid of `LAYOUT_UNITS` columns. A key of weight `w`
+/// spans `w` columns and the gaps between them, so a key edge in one row lines
+/// up with the key edges in the other rows.
+pub fn KeyRow.widths(row: KeyRow, total_width: f64, spacing: f64) -> Vec<f64> {
+    let unit: f64 = (total_width - spacing * (LAYOUT_UNITS - 1.0)) / LAYOUT_UNITS
+    [k.weight * unit + (k.weight - 1.0) * spacing for k in row.keys]
+}
+
+priv fn function_row() -> Vec<KeyDefinition> {
+    let keys: Vec<KeyDefinition> = []
+    keys.push(KeyDefinition { id: "esc", kind: .Function, label: "esc", action: .Virtual(.Escape) })
+    for n in 1..=12 {
+        keys.push(KeyDefinition { id: "f$n", kind: .Function, label: "F$n", action: .Function(n.to_u8()) })
+    }
+    keys.push(KeyDefinition { id: "screenshot", kind: .Function, label: "", action: .System(.Screenshot) })
+    keys.push(KeyDefinition { id: "forward-delete", kind: .Function, label: "⌦", action: .Virtual(.ForwardDelete) })
+    keys.push(KeyDefinition { id: "lock-screen", kind: .Function, label: "", action: .System(.LockScreen) })
+    keys
+}
+
+priv fn number_row() -> Vec<KeyDefinition> {
+    let keys: Vec<KeyDefinition> = []
+    let pairs: [(str, str); 13] = [
+        ("`", "~"), ("1", "!"), ("2", "@"), ("3", "#"), ("4", "$$"), ("5", "%"), ("6", "^"), ("7", "&"), ("8", "*"),
+        ("9", "("), ("0", ")"), ("-", "_"), ("=", "+"),
+    ]
+    for pair in pairs { keys.push(dual_key(pair.0, pair.1, 1.0)) }
+    keys.push(delete_key(2.0))
+    keys.push(virtual_key("home", "home", .Home))
+    keys
+}
+
+priv fn qwerty_row(folded: bool) -> Vec<KeyDefinition> {
+    let keys: Vec<KeyDefinition> = []
+    keys.push(KeyDefinition { weight: 1.5, ..virtual_key("tab", "⇥", .Tab) })
+    push_letters(mut keys, "QWERTYUIOP")
+    keys.push(dual_key("[", "{", 1.0))
+    keys.push(dual_key("]", "}", 1.0))
+    keys.push(if folded { delete_key(1.5) } else { dual_key("\\", "|", 1.5) })
+    keys.push(virtual_key("page-up", "pg up", .PageUp))
+    keys
+}
+
+priv fn home_row() -> Vec<KeyDefinition> {
+    let keys: Vec<KeyDefinition> = []
+    keys.push(modifier_key("capslock", "⇪", 1.75, Modifiers.CAPS_LOCK))
+    push_letters(mut keys, "ASDFGHJKL")
+    keys.push(dual_key(";", ":", 1.0))
+    keys.push(dual_key("'", "\"", 1.0))
+    keys.push(KeyDefinition { weight: 2.25, ..virtual_key("return", "↩", .Return) })
+    keys.push(virtual_key("page-down", "pg dn", .PageDown))
+    keys
+}
+
+priv fn shift_row() -> Vec<KeyDefinition> {
+    let keys: Vec<KeyDefinition> = []
+    keys.push(modifier_key("shift-left", "⇧", 2.25, Modifiers.SHIFT))
+    push_letters(mut keys, "ZXCVBNM")
+    keys.push(dual_key(",", "<", 1.0))
+    keys.push(dual_key(".", ">", 1.0))
+    keys.push(dual_key("/", "?", 1.0))
+    keys.push(modifier_key("shift-right", "⇧", 1.75, Modifiers.SHIFT))
+    keys.push(virtual_key("arrow-up", "↑", .Up))
+    keys.push(virtual_key("end", "end", .End))
+    keys
+}
+
+priv fn bottom_row() -> Vec<KeyDefinition> {
+    let keys: Vec<KeyDefinition> = []
+    keys.push(modifier_key("control-left", "⌃", 1.25, Modifiers.CONTROL))
+    keys.push(modifier_key("option-left", "⌥", 1.25, Modifiers.OPTION))
+    keys.push(modifier_key("command-left", "⌘", 1.25, Modifiers.COMMAND))
+    keys.push(KeyDefinition { weight: 6.25, ..virtual_key("space", "space", .Space) })
+    keys.push(modifier_key("command-right", "⌘", 1.0, Modifiers.COMMAND))
+    keys.push(modifier_key("fn", "fn", 1.0, Modifiers.FUNCTION))
+    keys.push(modifier_key("control-right", "⌃", 1.0, Modifiers.CONTROL))
+    keys.push(virtual_key("arrow-left", "←", .Left))
+    keys.push(virtual_key("arrow-down", "↓", .Down))
+    keys.push(virtual_key("arrow-right", "→", .Right))
+    keys
+}
+
+priv fn push_letters(mut keys: Vec<KeyDefinition>, letters: str) {
+    for label in characters(letters) {
+        let base: str = std.text.lower(label)
+        keys.push(KeyDefinition {
+            id: "key-$base",
+            kind: .Standard,
+            label: label.clone(),
+            action: KeyAction.Character(move base),
+        })
+    }
+}
+
+priv fn dual_key(primary: str, secondary: str, weight: f64) -> KeyDefinition {
+    KeyDefinition {
+        id: "key-$primary",
+        kind: .Dual,
+        label: primary.clone(),
+        secondary_label: .Some(secondary.clone()),
+        weight,
+        action: KeyAction.Character(primary.clone()),
+    }
+}
+
+priv fn delete_key(weight: f64) -> KeyDefinition { KeyDefinition { weight, ..virtual_key("delete", "⌫", .Delete) } }
+
+priv fn virtual_key(id: str, label: str, key: VirtualKey) -> KeyDefinition {
+    KeyDefinition { id: id.clone(), kind: .Special, label: label.clone(), action: KeyAction.Virtual(key) }
+}
+
+priv fn modifier_key(id: str, label: str, weight: f64, modifier: Modifiers) -> KeyDefinition {
+    KeyDefinition { id: id.clone(), kind: .Special, label: label.clone(), weight, action: KeyAction.Modifier(modifier) }
+}

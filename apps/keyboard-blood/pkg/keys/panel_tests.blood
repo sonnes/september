@@ -1,0 +1,267 @@
+namespace keys;
+
+fn chord(modifiers: Modifiers, character: str) -> Shortcut { Shortcut.character(modifiers, character) }
+
+fn bare_key(key: VirtualKey) -> Shortcut { Shortcut.key(Modifiers.NONE, key) }
+
+/// A panel with one button that has this action.
+fn one_button(action: str) -> str {
+    "{\"title\": \"X\", \"columns\": 1, \"buttons\": [{\"id\": \"b\", \"label\": \"B\", \"action\": $action}]}"
+}
+
+fn refused(json: str) -> bool {
+    let panel: Option<PanelDefinition> = try PanelDefinition.from_json(json)
+    panel.is_none()
+}
+
+fn refused_action(json: str) -> bool {
+    let action: Option<PanelAction> = try PanelAction.from_json(json, .None)
+    action.is_none()
+}
+
+fn bundled_panel(name: str) -> PanelDefinition
+needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, PanelError, std.json.Bad } {
+    PanelDefinition.from_json(bundled("Panels/$name.json")?)?
+}
+
+fn bundled_panels() -> PanelSet
+needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, PanelError, std.json.Bad } {
+    PanelSet {
+        text: bundled_panel("text")?,
+        system: bundled_panel("system")?,
+        write: bundled_panel("write")?,
+        write_documents: bundled_panel("write-documents")?,
+        write_present: bundled_panel("write-present")?,
+    }
+}
+
+fn action_of(panel: PanelDefinition, id: str) -> Option<PanelAction> {
+    for b in panel.all_buttons() {
+        if b.id == id { return .Some(b.action.clone()) }
+    }
+    .None
+}
+
+fn slots(panel: PanelDefinition) -> u64 {
+    let used: u64 = 0
+    for b in panel.buttons { used += b.action.span() }
+    used
+}
+
+test "a panel decodes with its buttons and actions" {
+    let panel = PanelDefinition.from_json(r#"
+    {
+      "title": "EDIT",
+      "columns": 2,
+      "buttons": [
+        {"id": "cut", "label": "Cut", "symbol": "scissors",
+         "action": {"type": "shortcut", "modifiers": ["command"], "key": "x"}},
+        {"id": "undo", "label": "Undo", "symbol": "arrow.uturn.backward",
+         "action": {"type": "shortcut", "modifiers": ["command", "shift"], "key": "z"}},
+        {"id": "enter", "label": "Return", "symbol": "return",
+         "action": {"type": "shortcut", "modifiers": [], "key": "return"}},
+        {"id": "hello", "label": "Hello", "action": {"type": "text", "text": "Hello"}}
+      ]
+    }
+    "#)?
+    assert panel.title == "EDIT"
+    assert panel.columns == 2
+    assert panel.buttons.len() == 4
+    assert panel.buttons[0].symbol == .Some("scissors")
+    assert panel.buttons[0].action == .Shortcut(chord(Modifiers.COMMAND, "x"))
+    assert panel.buttons[1].action == .Shortcut(chord(Modifiers.COMMAND.union(Modifiers.SHIFT), "z"))
+    assert panel.buttons[2].action == .Shortcut(bare_key(.Return))
+    assert panel.buttons[3].action == .Text("Hello")
+    assert panel.buttons[3].symbol == .None
+}
+
+test "a button can name the part of the screen that its window takes" {
+    let panel = PanelDefinition.from_json(r#"
+    {"title": "X", "columns": 1, "buttons": [
+      {"id": "left", "label": "Left Half", "region": {"x": 0, "y": 0, "width": 0.5, "height": 1},
+       "action": {"type": "shortcut", "modifiers": ["control", "option"], "key": "left"}},
+      {"id": "keys", "label": "Keys",
+       "action": {"type": "shortcut", "modifiers": ["command"], "key": "k"}}]}
+    "#)?
+    assert panel.buttons[0].window_region == .Some(Rect { x: 0.0, y: 0.0, width: 0.5, height: 1.0 })
+    assert panel.buttons[1].window_region == .None
+}
+
+test "an unknown action type is refused" {
+    assert refused(one_button(r#"{"type": "explode"}"#))
+}
+
+test "a scroll action names its direction, and an unknown direction is refused" {
+    let panel = PanelDefinition.from_json(one_button(r#"{"type": "scroll", "direction": "down"}"#))?
+    assert panel.buttons[0].action == .Scroll(.Down)
+    assert refused(one_button(r#"{"type": "scroll", "direction": "sideways"}"#))
+}
+
+test "an uppercase key letter is refused, in a shortcut and in a sequence" {
+    assert refused(one_button(r#"{"type": "shortcut", "modifiers": ["command"], "key": "T"}"#))
+    assert refused(one_button(r#"{"type": "sequence", "keys": [{"modifiers": ["command"], "key": "T"}]}"#))
+}
+
+test "two buttons with one id are refused, in the grid and in the footer" {
+    let up = r#"{"id": "up", "label": "Up", "action": {"type": "shortcut", "key": "up"}}"#
+    assert refused("{\"title\": \"X\", \"columns\": 1, \"buttons\": [$up, $up]}")
+    let footer = "{\"columns\": 3, \"buttons\": [$up]}"
+    assert refused("{\"title\": \"X\", \"columns\": 1, \"buttons\": [$up], \"footer\": $footer}")
+}
+
+test "a sequence action decodes its keys in order" {
+    let action = PanelAction.from_json(r#"
+    {"type": "sequence", "keys": [
+      {"modifiers": ["control"], "key": "c"}, {"modifiers": [], "key": "escape"}]}
+    "#, .None)?
+    assert action == .Sequence([chord(Modifiers.CONTROL, "c"), bare_key(.Escape)])
+}
+
+test "an empty sequence is refused" { assert refused(one_button(r#"{"type": "sequence", "keys": []}"#)) }
+
+test "the keys of a sequence show and read in order" {
+    let exit = PanelButton {
+        id: "exit",
+        label: "Exit",
+        action: .Sequence([chord(Modifiers.CONTROL, "c"), chord(Modifiers.CONTROL, "c")]),
+    }
+    assert exit.action.keys_label() == .Some("⌃C ⌃C")
+    assert exit.accessibility_label() == "Exit, Control C, then Control C"
+}
+
+test "an action reads back from the JSON that it writes" {
+    let actions: Vec<PanelAction> = [
+        .Shortcut(chord(Modifiers.SHIFT.union(Modifiers.COMMAND), "\"")),
+        .Sequence([bare_key(.Escape), bare_key(.F(12))]),
+        .Text("a \"quote\"\nand a line"),
+        .PrivateText("home"),
+        .Scroll(.Left),
+        .Window(.LeftHalf),
+    ]
+    for action in actions { assert PanelAction.from_json(action.to_json(), .Some("home"))? == action }
+}
+
+test "private text needs the ID of its button" {
+    assert refused_action(r#"{"type": "privateText"}"#)
+}
+
+test "a shown action never holds its text" {
+    let secret = "4111 1111"
+    let button = PanelButton { id: "card", label: "Card", action: .Text(secret.clone()) }
+    assert !"${button.action} $button".contains(secret)
+}
+
+test "a button shows its keys, and a text button shows its name" {
+    assert PanelAction.Shortcut(chord(Modifiers.SHIFT.union(Modifiers.COMMAND), "v")).keys_label() == .Some("⇧⌘V")
+    assert PanelAction.Text("Hi there").keys_label() == .None
+    assert PanelAction.PrivateText("d").hint() == .None
+    assert PanelAction.Text("Hi").is_text()
+    assert PanelAction.PrivateText("d").is_text()
+    assert !PanelAction.Shortcut(chord(Modifiers.COMMAND, "v")).is_text()
+}
+
+test "a text button of marks only is one key wide and shows its marks" {
+    assert PanelAction.Text("# ").span() == 1
+    assert PanelAction.Text("# ").hint() == .Some("#")
+    assert PanelAction.Text("/clear").span() == 2
+    assert PanelAction.Text("/clear").hint() == .None
+}
+
+test "a window action reads its place, and an unknown place is refused" {
+    assert PanelAction.from_json(r#"{"type": "window", "place": "left-half"}"#, .None)? == .Window(.LeftHalf)
+    assert refused_action(r#"{"type": "window", "place": "top-half"}"#)
+}
+
+test "a window button acts once, types no text, and speaks its name" {
+    let action: PanelAction = .Window(.Center)
+    assert action.hold_behavior() == .Once
+    assert !action.is_text()
+    assert action.keys_label() == .None
+    assert action.accessibility_label("Center") == "Center"
+}
+
+test "the bundled panels load" {
+    provide { std.sys.Host } {
+        let panels = bundled_panels()?
+        for p in [panels.text, panels.system, panels.write, panels.write_documents, panels.write_present] {
+            assert !p.buttons.is_empty()
+        }
+    }
+}
+
+test "the Text keypad places the window on the three buttons of its footer, each with an icon" {
+    provide { std.sys.Host } {
+        let .Some(footer) = bundled_panel("text")?.footer else { fail std.NotFound {} }
+        assert [b.action.clone() for b in footer.buttons] == [.Window(.LeftHalf), .Window(.Center), .Window(.RightHalf)]
+        for b in footer.buttons { assert b.window_region.is_some() || b.symbol.is_some() }
+    }
+}
+
+test "each keypad has six rows at most" {
+    provide { std.sys.Host } {
+        for name in ["text", "system"] {
+            let keypad = bundled_panel(name)?
+            let rows = (keypad.buttons.len() + keypad.columns - 1) / keypad.columns
+            if keypad.footer is .Some(footer) { rows += (footer.buttons.len() + footer.columns - 1) / footer.columns }
+            assert rows <= PANEL_ROWS
+        }
+    }
+}
+
+test "no keypad and no Write panel repeats a key, a clipboard button, or a button of another panel" {
+    provide { std.sys.Host } {
+        let panels = bundled_panels()?
+        let seen: Set<Shortcut> = Set.new()
+        for s in clipboard_shortcuts() { seen.insert(s.clone()) }
+        seen.insert(chord(Modifiers.SHIFT.union(Modifiers.COMMAND), "4"))
+        for row in layout_rows(.Regular) {
+            for k in row.keys {
+                if k.action is .Virtual(key) { seen.insert(bare_key(key)) }
+            }
+        }
+        for p in [panels.system, panels.text] {
+            for s in p.shortcuts() { assert !seen.contains(s) }
+            for s in p.shortcuts() { seen.insert(s.clone()) }
+        }
+        // The paper, the desk, and Present never show at the same time.
+        for p in [panels.write, panels.write_documents, panels.write_present] {
+            for s in p.shortcuts() { assert !seen.contains(s) }
+        }
+    }
+}
+
+test "the Write panel types a voice tag and a slide break, and presents with Command-Shift-Return" {
+    provide { std.sys.Host } {
+        let write = bundled_panel("write")?
+        assert action_of(write, "voice-tag") == .Some(.Text("["))
+        assert action_of(write, "slide-break") == .Some(.Text("---"))
+        let present = Shortcut.key(Modifiers.COMMAND.union(Modifiers.SHIFT), .Return)
+        assert action_of(write, "present") == .Some(.Shortcut(present))
+        assert slots(write) == PANEL_SLOTS
+    }
+}
+
+test "each button of the Present panel has its own shortcut, and none switches the space" {
+    provide { std.sys.Host } {
+        let panels = bundled_panels()?
+        assert panels.write_panel(.Present).title == panels.write_present.title
+        let own: Set<Shortcut> = Set.new()
+        for s in panels.write_present.shortcuts() {
+            assert own.insert(s.clone())
+            // Control-Left and Control-Right move between the spaces of macOS,
+            // so a press would never reach the slide window.
+            let moves = s.key == .Virtual(.Left) || s.key == .Virtual(.Right)
+            assert !(moves && s.modifiers.contains(Modifiers.CONTROL))
+        }
+        assert own.len() == 10
+    }
+}
+
+test "the Write panels fit the two-column grid" {
+    provide { std.sys.Host } {
+        let panels = bundled_panels()?
+        for p in [panels.write, panels.write_documents, panels.write_present] {
+            assert slots(p) <= PANEL_SLOTS
+        }
+    }
+}

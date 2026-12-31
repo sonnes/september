@@ -1,0 +1,90 @@
+namespace keys;
+
+/// The key and the modifiers that produce a character.
+@derive(Copy, Eq, Hash, Show)
+pub struct ResolvedKey {
+    pub virtual_key: u16
+    pub modifiers: Modifiers
+}
+
+const LAYERS: [Modifiers; 4] = [Modifiers.NONE, Modifiers.SHIFT, Modifiers.OPTION, Modifiers { bits: 5 }]
+
+/// Character to virtual key and modifiers for the current keyboard layout.
+///
+/// Hardcoding US QWERTY would break every other layout, so the map is built by
+/// asking the layout what each key produces. The app passes a probe that calls
+/// `UCKeyTranslate`, and tests pass a table. A probe gives an empty text for a
+/// key that produces nothing.
+pub struct KeyCodeMap {
+    priv table: Map<str, ResolvedKey>
+    priv shortcuts: Map<str, ResolvedKey>
+    priv unshifted: Map<str, u16>
+    priv displays: Map<ResolvedKey, str>
+}
+
+priv fn resolve_table(probe: (u16, Modifiers) -> str) -> Map<str, ResolvedKey> {
+    let table: Map<str, ResolvedKey> = Map.new()
+    for modifiers in LAYERS {
+        for code in 0u16..128u16 {
+            let produced: str = probe(code, modifiers)
+            if !produced.is_empty() && !table.contains(produced) {
+                table.insert(move produced, ResolvedKey { virtual_key: code, modifiers })
+            }
+        }
+    }
+    table
+}
+
+priv fn display_table(probe: (u16, Modifiers) -> str) -> Map<ResolvedKey, str> {
+    let displays: Map<ResolvedKey, str> = Map.new()
+    for code in 0u16..128u16 {
+        for modifiers in LAYERS {
+            let shown: str = probe(code, modifiers)
+            if !shown.is_empty() { displays.insert(ResolvedKey { virtual_key: code, modifiers }, move shown) }
+        }
+    }
+    displays
+}
+
+/// - `probe`: what the layout produces for a key code held with the modifiers.
+/// - `shortcut_probe`: the same for the ASCII-capable layout. macOS uses that
+///   layout for a shortcut on a layout without Latin letters.
+/// - `display_probe`: what a key cap displays, with the glyphs of dead keys.
+pub fn KeyCodeMap.new(
+    probe: (u16, Modifiers) -> str,
+    shortcut_probe: (u16, Modifiers) -> str,
+    display_probe: (u16, Modifiers) -> str,
+) -> KeyCodeMap {
+    let map: KeyCodeMap = KeyCodeMap.from_probe(probe)
+    map.shortcuts = resolve_table(shortcut_probe)
+    map.displays = display_table(display_probe)
+    map
+}
+
+/// A map where the caps display what the keys produce, and shortcuts use the
+/// same layout.
+pub fn KeyCodeMap.from_probe(probe: (u16, Modifiers) -> str) -> KeyCodeMap {
+    let unshifted: Map<str, u16> = Map.new()
+    for code in 0u16..128u16 {
+        let plain: str = probe(code, Modifiers.NONE)
+        if !plain.is_empty() && !unshifted.contains(plain) { unshifted.insert(move plain, code) }
+    }
+    KeyCodeMap { table: resolve_table(probe), shortcuts: Map.new(), unshifted, displays: display_table(probe) }
+}
+
+pub fn KeyCodeMap.keystroke(m: KeyCodeMap, text: str) -> Option<ResolvedKey> { m.table.lookup(text) }
+
+/// The key for the character of a shortcut, such as the Z of ⌘Z.
+pub fn KeyCodeMap.shortcut_keystroke(m: KeyCodeMap, character: str) -> Option<ResolvedKey> {
+    match m.table.lookup(character) {
+        .Some(key) => .Some(key),
+        .None => m.shortcuts.lookup(character),
+    }
+}
+
+/// What the layout displays on the key whose unshifted character is `base`
+/// when `modifiers` are active.
+pub fn KeyCodeMap.display(m: KeyCodeMap, base: str, modifiers: Modifiers) -> Option<str> {
+    let .Some(virtual_key) = m.unshifted.lookup(base) else { return .None }
+    m.displays.lookup(ResolvedKey { virtual_key, modifiers })
+}

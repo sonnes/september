@@ -1,0 +1,76 @@
+namespace keys;
+
+/// The key of a shortcut.
+@derive(Eq, Hash, Show)
+pub enum ShortcutKey {
+    Character { text: str }
+    Virtual { key: VirtualKey }
+}
+
+@derive(Eq, Hash, Show)
+pub struct Shortcut {
+    pub modifiers: Modifiers = Modifiers.NONE
+    pub key: ShortcutKey
+}
+
+pub fn Shortcut.character(modifiers: Modifiers, character: str) -> Shortcut {
+    Shortcut { modifiers, key: .Character(character.clone()) }
+}
+
+pub fn Shortcut.key(modifiers: Modifiers, key: VirtualKey) -> Shortcut {
+    Shortcut { modifiers, key: .Virtual(key) }
+}
+
+/// The chords of Cut, Copy, and Paste.
+pub fn clipboard_shortcuts() -> Vec<Shortcut> {
+    [Shortcut.character(Modifiers.COMMAND, c) for c in ["x", "c", "v"]]
+}
+
+/// "⌘C", "⇧⌘Z", "⌘↩": the hint drawn on shortcut buttons.
+pub fn Shortcut.display(s: Shortcut) -> str {
+    let key: str = match s.key {
+        .Character(text) => uppercase(text),
+        .Virtual(key) => key.hint(),
+    }
+    "${s.modifiers.symbols()}$key"
+}
+
+pub fn Shortcut.spoken_name(s: Shortcut) -> str {
+    let key: str = match s.key {
+        .Character(text) => uppercase(text),
+        .Virtual(key) => key.spoken_name(),
+    }
+    let held: str = s.modifiers.spoken_name()
+    if held.is_empty() { key } else { "$held $key" }
+}
+
+/// A single character is typed as it is. Anything longer names a virtual key.
+pub fn ShortcutKey.from_name(name: str) -> ShortcutKey fails { PanelError } {
+    if characters(name).len() == 1 { return ShortcutKey.Character(name.clone()) }
+    let .Some(key) = VirtualKey.from_name(name) else { fail PanelError.UnknownKey(name.clone()) }
+    ShortcutKey.Virtual(key)
+}
+
+pub fn ShortcutKey.name(k: ShortcutKey) -> str {
+    match k {
+        .Character(text) => text.clone(),
+        .Virtual(key) => key.name(),
+    }
+}
+
+/// A shortcut in JSON: `{"modifiers": ["command"], "key": "s"}`. The
+/// modifiers can be left out.
+fn Shortcut.from_cursor(c: std.json.Cursor) -> Shortcut fails { PanelError, std.json.Bad } {
+    let names: Vec<str> = []
+    if c.opt_field("modifiers")? is .Some(found) {
+        let list: std.json.Cursor = found
+        while list.next_elem()? is .Some(name) { names.push(name.as_str()?) }
+    }
+    Shortcut { modifiers: Modifiers.from_names(names)?, key: ShortcutKey.from_name(c.field("key")?.as_str()?)? }
+}
+
+/// The members of the JSON object that `from_cursor` reads.
+fn Shortcut.json_members(s: Shortcut) -> str {
+    let names: Vec<str> = [std.json.encode(h.name()) for h in s.modifiers.held_keys()]
+    "\"modifiers\":[${std.text.join(names, ",")}],\"key\":${std.json.encode(s.key.name())}"
+}
