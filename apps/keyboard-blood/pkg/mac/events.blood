@@ -1,0 +1,150 @@
+namespace mac
+
+/// A change that macOS reports. Most events hold no data: the app reads the
+/// new state from the service of the area.
+@derive(Eq, Show)
+pub enum Event {
+    /// Another app came to the front. A `FocusChanged` follows.
+    AppChanged(Option<FrontApp>)
+    /// Another field has the focus.
+    FocusChanged
+    /// The text or the selection of the focused field changed.
+    FieldChanged
+    /// The read with this ID is ready in `Focus.take_context`.
+    ContextReady(u64)
+    /// The user chose another keyboard layout.
+    LayoutChanged
+    /// A key or a click that does not come from the keyboard app.
+    OtherInput
+    /// The modifiers that the hardware keyboard holds.
+    HardwareModifiers(u8)
+    /// The pointer moved outside the windows of the app. The point counts
+    /// from the top left of the main screen.
+    PointerMoved(Point)
+    /// A left click ended outside the windows of the app.
+    PointerClicked(Point)
+    /// The candidates with this ID are ready in `Language.take_candidates`.
+    CandidatesReady(u64)
+    /// The predictions with this ID are ready in `Intelligence.take`.
+    PredictionsReady(u64)
+    /// The reply with this ID is ready in `ElevenLabs.take`.
+    ReplyReady(u64)
+    /// A speech of `Voice` or `Player` starts this word.
+    Word { speech: u64, range: Range }
+    /// A speech of `Voice` or `Player` came to its end. A speech that the app
+    /// stops sends no event.
+    SpeechEnded(u64)
+    /// The user answered the question about Personal Voice.
+    PersonalVoiceAnswered
+    /// A sound output came or went, or the default changed.
+    OutputsChanged
+    /// The user chose the menu item with this ID.
+    MenuChosen(u64)
+    /// The user dragged the window with this title by its grip.
+    WindowMoved(str)
+    /// The Mac woke from sleep.
+    Woke
+    /// The app became active.
+    BecameActive
+    /// The light or dark appearance, or an accessibility display option, changed.
+    AppearanceChanged
+    /// A screen came, went, or changed its size.
+    ScreensChanged
+    /// SIGTERM or SIGINT. The app releases its modifiers, then ends.
+    Quit
+}
+
+/// The queue of changes. The native layer writes a byte to a pipe when the
+/// queue gets its first event, so `Shell.fd` can wake the app.
+pub service Events {
+    /// The end of the pipe to watch.
+    fn fd() -> i32
+    /// The events since the last call, oldest first. It empties the pipe.
+    fn take() -> Vec<Event>
+}
+
+pub extern service EventsSys {
+    priv fn fd() -> i32 = "mac_events_fd"
+    priv fn take() -> u64 = "mac_events_take"
+}
+
+/// Sends an event of a native kind from another thread after a time. A test
+/// uses it to wake a loop that sleeps.
+pub extern service LaterEvents {
+    fn send(kind: [u8], milliseconds: u64) = "mac_events_send_later"
+}
+
+/// The main run loop, for a program that has no Blood UI to run it. The answers
+/// of macOS arrive only while it runs.
+pub extern service RunLoop {
+    fn run(seconds: f64) = "mac_run_loop"
+}
+
+/// An event as the native layer sends it. Each kind uses some of the fields.
+@derive(std.Json)
+priv struct RawEvent {
+    kind: str
+    id: u64 = 0
+    start: u64 = 0
+    len: u64 = 0
+    x: f64 = 0.0
+    y: f64 = 0.0
+    title: str = ""
+    app: Option<FrontApp>
+}
+
+priv fn event_of(raw: RawEvent) -> Option<Event> {
+    match raw.kind {
+        "app" => .Some(.AppChanged(raw.app.clone()))
+        "focus" => .Some(.FocusChanged)
+        "field" => .Some(.FieldChanged)
+        "context" => .Some(.ContextReady(raw.id))
+        "layout" => .Some(.LayoutChanged)
+        "input" => .Some(.OtherInput)
+        "modifiers" => .Some(.HardwareModifiers(raw.id.to_u8()))
+        "moved" => .Some(.PointerMoved(Point { x: raw.x, y: raw.y }))
+        "clicked" => .Some(.PointerClicked(Point { x: raw.x, y: raw.y }))
+        "candidates" => .Some(.CandidatesReady(raw.id))
+        "predictions" => .Some(.PredictionsReady(raw.id))
+        "reply" => .Some(.ReplyReady(raw.id))
+        "word" => .Some(.Word { speech: raw.id, range: Range { start: raw.start, len: raw.len } })
+        "spoken" => .Some(.SpeechEnded(raw.id))
+        "personal_voice" => .Some(.PersonalVoiceAnswered)
+        "outputs" => .Some(.OutputsChanged)
+        "menu" => .Some(.MenuChosen(raw.id))
+        "window_moved" => .Some(.WindowMoved(raw.title.clone()))
+        "wake" => .Some(.Woke)
+        "active" => .Some(.BecameActive)
+        "appearance" => .Some(.AppearanceChanged)
+        "screens" => .Some(.ScreensChanged)
+        "quit" => .Some(.Quit)
+        _ => .None
+    }
+}
+
+pub layer Events.Live: Events needs { EventsSys, ResultSys } {
+    fn fd() -> i32 { EventsSys.fd() }
+
+    fn take() -> Vec<Event> {
+        let raw = answer<Vec<RawEvent>>(EventsSys.take()) ?? []
+        let events: Vec<Event> = []
+        for each in raw {
+            if event_of(each) is .Some(event) { events.push(event.clone()) }
+        }
+        events
+    }
+}
+
+/// Sends events in a test.
+pub service EventsControl {
+    fn send(event: Event)
+}
+
+/// A queue that a test fills. It has no pipe, so `fd` is -1.
+pub layer Events.Memory: Events, EventsControl {
+    let queue: Shared<Mutex<Vec<Event>>> = Shared.new_mutex([])
+
+    fn fd() -> i32 { -1 }
+    fn take() -> Vec<Event> { queue.with_mutex { mut events => std.mem.take(mut events) } }
+    fn send(event: Event) { queue.with_mutex { mut events => events.push(event.clone()) } }
+}

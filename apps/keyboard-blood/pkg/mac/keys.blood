@@ -1,0 +1,222 @@
+namespace mac
+
+/// The bits of a modifier set, as `Modifiers` in the Swift keyboard numbers
+/// them. macOS owns the toggle of caps lock, so no event carries it.
+pub const SHIFT: u8 = 1
+pub const CONTROL: u8 = 2
+pub const OPTION: u8 = 4
+pub const COMMAND: u8 = 8
+pub const FUNCTION: u8 = 16
+
+/// One key event to post.
+@derive(Copy, Eq, Show)
+pub struct KeyEvent {
+    /// A macOS `kVK_*` code.
+    pub code: u16
+    pub modifiers: u8
+    pub is_down: bool
+    /// True for the events of a held key after the first press.
+    pub is_repeat: bool = false
+}
+
+/// What a media key does. macOS ignores most of these keys from an app, so
+/// only some of them are events.
+@derive(Eq, Show)
+pub enum MediaAction {
+    /// A system-defined event with this `NX_KEYTYPE`, as volume and brightness.
+    System(i32)
+    /// Opens the app at this path, as Mission Control.
+    App(str)
+    /// Presses the Spotlight shortcut of the macOS settings.
+    Spotlight
+    /// Presses Start Dictation in the menu of the app in front.
+    Dictation
+    /// Runs the Shortcut with this name.
+    Shortcut(str)
+}
+
+/// The key settings of macOS.
+@derive(Copy, Eq, Show, std.Json)
+pub struct KeyTiming {
+    /// Seconds from the press to the first repeat.
+    pub repeat_delay: f64
+    /// Seconds from one repeat to the next.
+    pub repeat_interval: f64
+    /// True when a held letter shows its accents and does not repeat.
+    pub press_and_hold: bool
+    pub slow_keys: bool
+    pub slow_key_ms: f64
+}
+
+/// Key events for the app in front. Each event carries the marker and the
+/// fields that the Apple Accessibility Keyboard sets.
+pub service Keys {
+    fn post(events: Vec<KeyEvent>)
+    /// Types a text that the layout cannot make, one event pair for each
+    /// character.
+    fn type_text(text: str)
+    /// Beeps when the action cannot run.
+    fn press_media(action: MediaAction)
+    /// Scrolls the window of another app at `at`, in pixels, from the top left
+    /// of the main screen. Beeps when no window is there.
+    fn scroll(vertical: i32, horizontal: i32, at: Point)
+    fn beep()
+    fn timing() -> Option<KeyTiming>
+}
+
+/// The keys that a hardware keyboard sends with the Fn flag: the arrows, the
+/// navigation keys, Forward Delete, and the F-keys.
+priv fn sends_function(code: u16) -> bool {
+    match code {
+        123 | 124 | 125 | 126 => true
+        115 | 119 | 116 | 121 | 117 => true
+        122 | 120 | 99 | 118 | 96 | 97 | 98 | 100 | 101 | 109 | 103 | 111 => true
+        _ => false
+    }
+}
+
+@derive(Copy)
+priv struct HeldKey {
+    modifier: u8
+    code: u16
+    flag: u64
+}
+
+/// Every modifier that a chord can hold, in press order.
+priv const HELD_KEYS: [HeldKey; 5] = [
+    HeldKey { modifier: FUNCTION, code: 63, flag: 0x800000 },
+    HeldKey { modifier: CONTROL, code: 59, flag: 0x40000 },
+    HeldKey { modifier: OPTION, code: 58, flag: 0x80000 },
+    HeldKey { modifier: SHIFT, code: 56, flag: 0x20000 },
+    HeldKey { modifier: COMMAND, code: 55, flag: 0x100000 },
+]
+
+priv const FUNCTION_FLAG: u64 = 0x800000
+
+/// The `CGEventFlags` of a modifier set. It leaves out caps lock.
+pub fn event_flags(modifiers: u8) -> u64 {
+    let flags: u64 = 0
+    for key in HELD_KEYS {
+        if modifiers & key.modifier != 0 { flags |= key.flag }
+    }
+    flags
+}
+
+/// The modifier set of `CGEventFlags`.
+priv fn modifiers_of(flags: u64) -> u8 {
+    let modifiers: u8 = 0
+    for key in HELD_KEYS {
+        if flags & key.flag != 0 { modifiers |= key.modifier }
+    }
+    modifiers
+}
+
+/// The event as `mac_keys_post` reads it: the code in bits 0 to 15, down in
+/// bit 16, repeat in bit 17, and the flags in bits 32 to 63.
+priv fn packed(event: KeyEvent) -> u64 {
+    let flags = event_flags(event.modifiers) | if sends_function(event.code) { FUNCTION_FLAG } else { 0 }
+    let down: u64 = if event.is_down { 1 } else { 0 }
+    let repeat: u64 = if event.is_repeat { 1 } else { 0 }
+    event.code.to_u64() | down << 16 | repeat << 17 | flags << 32
+}
+
+/// The modifier downs, the key, then the modifier ups in reverse.
+priv fn chord(code: u16, modifiers: u8) -> Vec<KeyEvent> {
+    let events: Vec<KeyEvent> = []
+    let held: u8 = 0
+    for key in HELD_KEYS {
+        if modifiers & key.modifier == 0 { continue }
+        held |= key.modifier
+        events.push(KeyEvent { code: key.code, modifiers: held, is_down: true })
+    }
+    events.push(KeyEvent { code, modifiers: held, is_down: true })
+    events.push(KeyEvent { code, modifiers: held, is_down: false })
+    for i in 0..HELD_KEYS.len() {
+        let key = HELD_KEYS[HELD_KEYS.len() - 1 - i]
+        if modifiers & key.modifier == 0 { continue }
+        held &= ~key.modifier
+        events.push(KeyEvent { code: key.code, modifiers: held, is_down: false })
+    }
+    events
+}
+
+pub extern service KeysSys {
+    priv fn post(events: [u64]) = "mac_keys_post"
+    /// Builds an event and reads it back. It posts nothing.
+    priv fn echo(event: u64) -> u64 = "mac_keys_echo"
+    /// The characters that `type_text` posts, as a JSON list.
+    priv fn characters(text: [u8]) -> u64 = "mac_keys_characters"
+    priv fn type_text(text: [u8]) = "mac_keys_type"
+    priv fn system(kind: i32) = "mac_keys_system"
+    priv fn open_app(path: [u8]) = "mac_keys_open_app"
+    priv fn spotlight() -> u64 = "mac_keys_spotlight"
+    priv fn dictation() -> bool = "mac_keys_dictation"
+    priv fn run_shortcut(name: [u8]) = "mac_keys_run_shortcut"
+    priv fn scroll(vertical: i32, horizontal: i32, x: f64, y: f64) -> bool = "mac_keys_scroll"
+    priv fn beep() = "mac_keys_beep"
+    priv fn timing() -> u64 = "mac_keys_timing"
+}
+
+priv fn post_events(events: Vec<KeyEvent>) needs { KeysSys } {
+    let words = [packed(event) for event in events]
+    KeysSys.post(words)
+}
+
+pub layer Keys.Live: Keys needs { KeysSys, ResultSys } {
+    fn post(events: Vec<KeyEvent>) { post_events(events) }
+    fn type_text(text: str) { KeysSys.type_text(text) }
+
+    fn press_media(action: MediaAction) {
+        match action {
+            .System(kind) => KeysSys.system(kind)
+            .App(path) => KeysSys.open_app(path)
+            .Shortcut(name) => KeysSys.run_shortcut(name)
+            .Dictation => { if !KeysSys.dictation() { KeysSys.beep() } }
+            .Spotlight => {
+                let keys = KeysSys.spotlight()
+                if keys == NONE {
+                    KeysSys.beep()
+                } else {
+                    post_events(chord((keys & 0xFFFF).to_u16(), modifiers_of(keys >> 32)))
+                }
+            }
+        }
+    }
+
+    fn scroll(vertical: i32, horizontal: i32, at: Point) {
+        if !KeysSys.scroll(vertical, horizontal, at.x, at.y) { KeysSys.beep() }
+    }
+
+    fn beep() { KeysSys.beep() }
+    fn timing() -> Option<KeyTiming> { answer<KeyTiming>(KeysSys.timing()) }
+}
+
+/// What the app sent to `Keys.Memory`.
+@derive(Eq, Show)
+pub enum SentKeys {
+    Events(Vec<KeyEvent>)
+    Text(str)
+    Media(MediaAction)
+    Scroll { vertical: i32, horizontal: i32, at: Point }
+    Beep
+}
+
+/// Reads what `Keys.Memory` recorded.
+pub service KeysControl {
+    fn sent() -> Vec<SentKeys>
+}
+
+/// Records each call and posts nothing.
+pub layer Keys.Memory: Keys, KeysControl {
+    let log: Shared<Mutex<Vec<SentKeys>>> = Shared.new_mutex([])
+
+    fn post(events: Vec<KeyEvent>) { log.with_mutex { mut sent => sent.push(.Events(events.clone())) } }
+    fn type_text(text: str) { log.with_mutex { mut sent => sent.push(.Text(text.clone())) } }
+    fn press_media(action: MediaAction) { log.with_mutex { mut sent => sent.push(.Media(action.clone())) } }
+    fn scroll(vertical: i32, horizontal: i32, at: Point) {
+        log.with_mutex { mut sent => sent.push(.Scroll { vertical, horizontal, at }) }
+    }
+    fn beep() { log.with_mutex { mut sent => sent.push(.Beep) } }
+    fn timing() -> Option<KeyTiming> { .None }
+    fn sent() -> Vec<SentKeys> { log.with_mutex { mut sent => sent.clone() } }
+}

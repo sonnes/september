@@ -1,0 +1,66 @@
+namespace mac
+
+priv fn events_in(json: str) -> Vec<Event> fails { std.json.Bad } {
+    let events: Vec<Event> = []
+    for raw in std.json.decode<Vec<RawEvent>>(json)? {
+        if event_of(raw) is .Some(event) { events.push(event.clone()) }
+    }
+    events
+}
+
+test "each kind of the native layer becomes its event" {
+    let events = events_in("""
+        [
+        {"kind": "app", "app": {"pid": 7, "name": "Notes", "bundle": null}},
+        {"kind": "app", "app": null},
+        {"kind": "word", "id": 3, "start": 4, "len": 2},
+        {"kind": "modifiers", "id": 9},
+        {"kind": "clicked", "x": 10, "y": 20.5},
+        {"kind": "window_moved", "title": "keys"},
+        {"kind": "spoken", "id": 3},
+        {"kind": "quit"}
+        ]
+    """)?
+    assert events == [
+        .AppChanged(.Some(FrontApp { pid: 7, name: .Some("Notes"), bundle: .None })),
+        .AppChanged(.None),
+        .Word { speech: 3, range: Range { start: 4, len: 2 } },
+        .HardwareModifiers(9),
+        .PointerClicked(Point { x: 10.0, y: 20.5 }),
+        .WindowMoved("keys"),
+        .SpeechEnded(3),
+        .Quit,
+    ]
+}
+
+test "an unknown kind is left out" {
+    assert events_in("[{\"kind\": \"later\"}, {\"kind\": \"focus\"}]")? == [.FocusChanged]
+}
+
+test "every kind that the native files send has an event" {
+    // The native files are the only place that names the kinds.
+    for kind in [
+        "app", "focus", "field", "context", "layout", "input", "modifiers", "moved", "clicked",
+        "candidates", "predictions", "reply", "word", "spoken", "personal_voice", "outputs", "menu",
+        "window_moved", "wake", "active", "appearance", "screens", "quit",
+    ] {
+        assert events_in("[{\"kind\": \"$kind\"}]")?.len() == 1
+    }
+}
+
+test "the queue in memory gives each event one time" {
+    provide { Events.Memory } {
+        EventsControl.send(.LayoutChanged)
+        EventsControl.send(.Quit)
+        assert Events.take() == [.LayoutChanged, .Quit]
+        assert Events.take().is_empty()
+    }
+}
+
+test "the queue of the Mac opens its pipe and starts empty" {
+    provide { ResultSys, EventsSys, Events.Live } {
+        assert Events.fd() >= 0
+        let _ = Events.take()
+        assert Events.take().is_empty()
+    }
+}

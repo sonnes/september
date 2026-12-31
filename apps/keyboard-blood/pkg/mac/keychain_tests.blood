@@ -1,0 +1,30 @@
+namespace mac
+
+test "a Keychain in memory keeps the items of each service apart" {
+    provide { Keychain.Memory } {
+        Keychain.write("app.september.keyboard.blood", "elevenlabs", "abc")?
+        assert Keychain.read("app.september.keyboard.blood", "elevenlabs")? == .Some("abc")
+        assert Keychain.contains("app.september.keyboard.blood", "elevenlabs")
+        assert !Keychain.contains("another", "elevenlabs")
+        Keychain.delete("app.september.keyboard.blood", "elevenlabs")?
+        assert Keychain.read("app.september.keyboard.blood", "elevenlabs")? == .None
+        Keychain.delete("app.september.keyboard.blood", "elevenlabs")?
+    }
+}
+
+test "a missing item of the Mac is no error" {
+    provide { ResultSys, KeychainSys, Keychain.Live } {
+        let name = "app.september.keyboard.blood.tests"
+        assert !Keychain.contains(name, "missing")
+        assert Keychain.read(name, "missing")? == .None
+        assert Keychain.read(name, "missing")? == .None
+    }
+}
+
+test "a failure has a message" {
+    provide { ResultSys, KeychainSys } {
+        let failure = try check(-25293)
+        let .Err(error) = failure else { assert false; return }
+        assert error.status == -25293 && !error.message.is_empty()
+    }
+}

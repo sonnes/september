@@ -1,0 +1,95 @@
+namespace mac
+
+/// A word of a spoken text and the time that the voice starts it.
+@derive(Copy, Eq, Show)
+pub struct TimedWord {
+    pub range: Range
+    /// Seconds from the start of the audio.
+    pub start: f64
+}
+
+/// Plays the audio of ElevenLabs.
+pub service Player {
+    /// Plays MP3 audio and gives the ID of the speech, or none when the audio
+    /// does not play. Audio in progress stops first. `Word` and `SpeechEnded`
+    /// follow.
+    fn play(audio: Vec<u8>, words: Vec<TimedWord>, volume: f64, output: Option<str>) -> Option<u64>
+    /// Plays the sample of a voice from an https address. No event follows.
+    fn play_url(address: str, volume: f64, output: Option<str>) -> bool
+    fn stop()
+}
+
+pub extern service PlayerSys {
+    priv fn play(audio: [u8], starts: [f64], ranges: [u64], volume: f64, output: [u8]) -> u64 = "mac_player_play"
+    priv fn play_url(address: [u8], volume: f64, output: [u8]) -> bool = "mac_player_play_url"
+    priv fn stop() = "mac_player_stop"
+}
+
+pub layer Player.Live: Player needs { PlayerSys } {
+    fn play(audio: Vec<u8>, words: Vec<TimedWord>, volume: f64, output: Option<str>) -> Option<u64> {
+        let starts = [word.start for word in words]
+        let ranges: Vec<u64> = []
+        for word in words {
+            ranges.push(word.range.start)
+            ranges.push(word.range.len)
+        }
+        let uid = output ?? ""
+        let id = PlayerSys.play(audio, starts, ranges, volume, uid)
+        if id == 0 { .None } else { .Some(id) }
+    }
+    fn play_url(address: str, volume: f64, output: Option<str>) -> bool {
+        let uid = output ?? ""
+        PlayerSys.play_url(address, volume, uid)
+    }
+    fn stop() { PlayerSys.stop() }
+}
+
+/// Audio that the app sent to `Player.Memory`.
+@derive(Eq, Show)
+pub struct PlayedAudio {
+    pub id: u64
+    pub audio: Vec<u8>
+    pub words: Vec<TimedWord>
+    pub volume: f64
+    pub output: Option<str>
+}
+
+/// Reads what `Player.Memory` recorded.
+pub service PlayerControl {
+    fn played() -> Vec<PlayedAudio>
+    /// The addresses of the samples.
+    fn samples() -> Vec<str>
+    /// The number of calls to `stop`.
+    fn stops() -> u64
+}
+
+priv struct PlayerLog {
+    played: Vec<PlayedAudio> = []
+    samples: Vec<str> = []
+    stops: u64 = 0
+}
+
+/// Records the audio and makes no sound. Empty audio does not play, as bad
+/// audio on the Mac. It sends no event. The IDs start at 2001.
+pub layer Player.Memory: Player, PlayerControl {
+    let log: Shared<Mutex<PlayerLog>> = Shared.new_mutex(PlayerLog {})
+
+    fn play(audio: Vec<u8>, words: Vec<TimedWord>, volume: f64, output: Option<str>) -> Option<u64> {
+        if audio.is_empty() { return .None }
+        log.with_mutex { mut now =>
+            let id = 2001 + now.played.len()
+            now.played.push(PlayedAudio {
+                id, audio: audio.clone(), words: words.clone(), volume, output: output.clone()
+            })
+            .Some(id)
+        }
+    }
+    fn play_url(address: str, volume: f64, output: Option<str>) -> bool {
+        log.with_mutex { mut now => now.samples.push(address.clone()) }
+        true
+    }
+    fn stop() { log.with_mutex { mut now => now.stops += 1 } }
+    fn played() -> Vec<PlayedAudio> { log.with_mutex { mut now => now.played.clone() } }
+    fn samples() -> Vec<str> { log.with_mutex { mut now => now.samples.clone() } }
+    fn stops() -> u64 { log.with_mutex { mut now => now.stops } }
+}

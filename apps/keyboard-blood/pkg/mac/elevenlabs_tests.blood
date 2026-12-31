@@ -1,0 +1,92 @@
+namespace mac
+
+priv fn reply(status: i32, body: str) -> Reply { Reply { status, body: std.bytes.of_str(body) } }
+
+priv const VOICES: str = """
+{"voices": [
+    {"voice_id": "v-sarah", "name": "Sarah", "category": "premade",
+     "labels": {"description": "soft", "age": "young", "accent": "american"},
+     "preview_url": "https://eleven.test/sarah.mp3", "settings": null},
+    {"voice_id": "v-dad", "name": "Dad", "category": "cloned"},
+    {"voice_id": "v-me", "name": "My Voice", "category": "cloned", "is_owner": true},
+    {"voice_id": "v-pro", "name": "Rachel - calm narrator", "category": "professional", "is_owner": false}
+]}
+"""
+
+test "the voices of the account keep their order" {
+    let voices = voices_in(reply(200, VOICES))?
+    assert [voice.id.clone() for voice in voices] == ["v-sarah", "v-dad", "v-me", "v-pro"]
+    assert voices[0].preview_url == .Some("https://eleven.test/sarah.mp3")
+}
+
+test "the voices fall into groups, sorted by name" {
+    let voices = voices_in(reply(200, VOICES))?
+    let mine = voices_of_group(voices, .Mine)
+    assert [voice.name.clone() for voice in mine] == ["Dad", "My Voice"]
+    assert mine[0].detail == .Some("Cloned")
+    let library = voices_of_group(voices, .Library)
+    assert library.len() == 1
+    assert library[0].name == "Rachel" && library[0].detail == .Some("Calm narrator")
+    assert voices_of_group(voices, .ElevenLabs)[0].detail == .Some("Soft, young, American")
+}
+
+test "the credits left are never negative" {
+    let body = """
+        {"tier": "creator", "character_count": 38800, "character_limit": 100000,
+         "next_character_count_reset_unix": 1764547200}
+    """
+    let subscription = subscription_in(reply(200, body))?
+    assert credits_left(subscription) == 61200
+    assert subscription.resets_at == .Some(1764547200.0)
+    assert credits_left(Subscription { character_count: 200000, ..subscription }) == 0
+    assert credits_left(subscription_in(reply(200, "{}"))?) == 0
+}
+
+test "a speech request holds the settings and never the key" {
+    let request = SpeechRequest {
+        voice: "v-me", model: "eleven_v3", text: "Can we go", stability: 1.0, similarity: 0.75, speed: 1.1
+    }
+    assert speech_path("v-me") == "v1/text-to-speech/v-me/with-timestamps?output_format=mp3_44100_128"
+    assert !speech_path("../user?x=/").contains("../")
+    let body = std.json.Value.parse(speech_body(request))?
+    assert body.get("text")?.as_str() == .Some("Can we go")
+    assert body.get("model_id")?.as_str() == .Some("eleven_v3")
+    let sound = body.get("voice_settings")?
+    assert sound.get("stability")?.as_f64() == .Some(1.0)
+    assert sound.get("similarity_boost")?.as_f64() == .Some(0.75)
+    assert sound.get("speed")?.as_f64() == .Some(1.1)
+}
+
+test "a speech reply gives the audio and the word times" {
+    let body = """
+        {"audio_base64": "bXAz", "alignment": {
+        "characters": ["C","a","n"," ","w","e"," ","g","o"],
+        "character_start_times_seconds": [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4]}}
+    """
+    let speech = speech_in(reply(200, body), "Can we go")?
+    assert speech.audio == std.bytes.of_str("mp3")
+    assert speech.words == [
+        TimedWord { range: Range { start: 0, len: 3 }, start: 0.0 },
+        TimedWord { range: Range { start: 4, len: 2 }, start: 0.2 },
+        TimedWord { range: Range { start: 7, len: 2 }, start: 0.35 },
+    ]
+    assert speech_in(reply(200, "{\"audio_base64\": \"bXAz\", \"alignment\": null}"), "Hi")?.words.is_empty()
+}
+
+priv fn error_of(status: i32, body: str) -> Option<ElevenLabsError> {
+    let _ = subscription_in(reply(status, body)) catch { error => { return .Some(error) } }
+    .None
+}
+
+test "a refusal says why" {
+    assert error_of(0, "") == .Some(.Unreachable)
+    assert error_of(401, "") == .Some(.Rejected)
+    assert error_of(403, "") == .Some(.Rejected)
+    assert error_of(429, "") == .Some(.QuotaEmpty)
+    assert error_of(200, "<html>") == .Some(.BadResponse)
+    assert error_of(500, "{\"detail\": {\"message\": \"Voice not found\"}}") == .Some(.Refused("Voice not found"))
+    assert error_of(422, "{\"detail\": \"Too long\"}") == .Some(.Refused("Too long"))
+    assert error_message(.Refused("x")) == "x"
+    assert error_of(503, "") == .Some(.Refused("ElevenLabs answered HTTP 503."))
+    assert error_of(200, "{}").is_none()
+}

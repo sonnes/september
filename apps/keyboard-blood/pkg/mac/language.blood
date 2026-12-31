@@ -1,0 +1,57 @@
+namespace mac
+
+/// The `NSTextCheckingType` bits that a candidate can have.
+pub const CANDIDATE_SPELLING: u64 = 0x2
+pub const CANDIDATE_REPLACEMENT: u64 = 0x100
+pub const CANDIDATE_CORRECTION: u64 = 0x200
+pub const CANDIDATE_EMOJI: u64 = 0x4000
+
+/// A word that macOS offers for the QuickType bar.
+@derive(Eq, std.Json)
+pub struct Candidate {
+    pub text: str
+    /// `NSTextCheckingType` bits.
+    @std.Json(rename: "type")
+    pub kind: u64
+    /// The part of the text that the word replaces.
+    pub range: Option<Range>
+}
+
+/// Word candidates and sentences, on this Mac only.
+pub service Language {
+    /// Asks for the words at `caret`, in UTF-16 units, and gives the ID of the
+    /// request. `CandidatesReady` says when they are here. With no language,
+    /// macOS finds the language of the text.
+    fn candidates(text: str, caret: u64, language: Option<str>) -> u64
+    /// The words of a request. A second call gives none.
+    fn take_candidates(id: u64) -> Vec<Candidate>
+    /// Tells macOS what the user did with a word, so that it learns.
+    fn record(word: str, typed: str, accepted: bool)
+    /// The sentences of a text, each with the spaces that follow it.
+    fn sentences(text: str) -> Vec<str>
+}
+
+pub extern service LanguageSys {
+    priv fn candidates(text: [u8], caret: u64, language: [u8]) -> u64 = "mac_language_candidates"
+    priv fn take(id: u64) -> u64 = "mac_language_take"
+    priv fn record(word: [u8], typed: [u8], accepted: bool) = "mac_language_record"
+    priv fn sentences(text: [u8]) -> u64 = "mac_language_sentences"
+}
+
+pub layer Language.Live: Language needs { LanguageSys, ResultSys } {
+    fn candidates(text: str, caret: u64, language: Option<str>) -> u64 {
+        let code = language ?? ""
+        LanguageSys.candidates(text, caret, code)
+    }
+    fn take_candidates(id: u64) -> Vec<Candidate> { answer<Vec<Candidate>>(LanguageSys.take(id)) ?? [] }
+    fn record(word: str, typed: str, accepted: bool) { LanguageSys.record(word, typed, accepted) }
+    fn sentences(text: str) -> Vec<str> { answer<Vec<str>>(LanguageSys.sentences(text)) ?? [] }
+}
+
+/// It offers no word, and a text is one sentence.
+pub layer Language.Null: Language {
+    fn candidates(text: str, caret: u64, language: Option<str>) -> u64 { 0 }
+    fn take_candidates(id: u64) -> Vec<Candidate> { [] }
+    fn record(word: str, typed: str, accepted: bool) {}
+    fn sentences(text: str) -> Vec<str> { if text.is_empty() { [] } else { [text.clone()] } }
+}

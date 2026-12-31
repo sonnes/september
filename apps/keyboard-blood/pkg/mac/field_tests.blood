@@ -1,0 +1,82 @@
+/// The rules of `native/field.m`: how a field that gives its text in parts
+/// becomes one text with a caret.
+namespace mac
+
+pub extern service FieldSys {
+    priv fn window(count: u64, start: u64, len: u64) -> u64 = "mac_field_window"
+    priv fn clean(text: [u8], start: i64, len: u64) -> u64 = "mac_field_clean"
+    priv fn join(before: [u8], selected: [u8], after: [u8]) -> u64 = "mac_field_join"
+    priv fn snapshot(text: [u8], start: i64, len: i64, reported: i64, answered: i64) -> u64 = "mac_field_snapshot"
+    priv fn replace(text: [u8], typed: [u8], with: [u8]) -> u64 = "mac_field_replace"
+}
+
+@derive(Eq, Show, std.Json)
+priv struct Read {
+    text: str
+    start: u64
+    length: u64
+}
+
+priv fn read(text: str, start: u64, length: u64) -> Option<Read> {
+    .Some(Read { text: text.clone(), start, length })
+}
+
+test "a long field is read in a window around the selection" {
+    provide { FieldSys } {
+        assert FieldSys.window(10000, 5000, 3) == 4800 << 32 | 403
+        assert FieldSys.window(10000, 50, 0) == 400
+        assert FieldSys.window(10000, 9990, 0) == 9790 << 32 | 210
+    }
+}
+
+test "the parts around a chip lose their U+FEFF spacers, and the caret stays exact" {
+    provide { ResultSys, FieldSys } {
+        let chip = answer<Read>(FieldSys.join("\u{FEFF}[september]\u{FEFF} like thi", "", "\u{FEFF}"))
+        assert chip == read("[september] like thi", 20, 0)
+        let emoji = answer<Read>(FieldSys.join("\u{FEFF}🙂 hi \u{FEFF}", "\u{FEFF}👩🏽‍💻!\u{FEFF}", "\u{FEFF} bye\u{FEFF}"))
+        assert emoji == read("🙂 hi 👩🏽‍💻! bye", 6, 8)
+    }
+}
+
+test "one text loses its spacers before, inside, and after the selection" {
+    provide { ResultSys, FieldSys } {
+        let whole = "\u{FEFF}ab\u{FEFF} \u{FEFF}cd\u{FEFF}🙂\u{FEFF}ef"
+        assert answer<Read>(FieldSys.clean(whole, 5, 6)) == read("ab cd🙂ef", 3, 4)
+        assert answer<Read>(FieldSys.clean("\u{FEFF}hello\u{FEFF}", 6, 0)) == read("hello", 5, 0)
+        // With no selection, the caret is at the end.
+        assert answer<Read>(FieldSys.clean("\u{FEFF}hello\u{FEFF}", -1, 0)) == read("hello", 5, 0)
+    }
+}
+
+test "an input client gives the whole field, or the part around the caret" {
+    provide { ResultSys, FieldSys } {
+        assert answer<Read>(FieldSys.snapshot("See you soon", 7, 0, 12, 0)) == read("See you soon", 7, 0)
+        let long = std.text.repeat("a", 1000)
+        let .Some(part) = answer<Read>(FieldSys.snapshot(long, 500, 0, 1000, 0)) else { assert false; return }
+        assert part.text.len() == 400 && part.start == 200
+        // A client that gives no length gets 100 characters on each side.
+        let short = std.text.repeat("a", 300)
+        let .Some(near) = answer<Read>(FieldSys.snapshot(short, 150, 0, 0, 0)) else { assert false; return }
+        assert near.text.len() == 200 && near.start == 100
+    }
+}
+
+test "an input client with a bad answer gives no text" {
+    provide { ResultSys, FieldSys } {
+        assert answer<Read>(FieldSys.snapshot("x", -1, -1, 1, 0)).is_none()
+        assert answer<Read>(FieldSys.snapshot("hello", 2, -1, 0, 0)).is_none()
+        assert answer<Read>(FieldSys.snapshot("hello", 2, 0, 5, -1)).is_none()
+        assert answer<Read>(FieldSys.snapshot("hello", 2, 0, 5, 4)).is_none()
+        assert answer<Read>(FieldSys.snapshot("x", 1, 0, 0x7FFFFFFF, 0)).is_none()
+        // The password dialog of macOS gives NUL characters.
+        assert answer<Read>(FieldSys.snapshot("\0\0\0\0", 4, 0, 4, 0)).is_none()
+    }
+}
+
+test "a replace changes only the typed word before the caret" {
+    provide { ResultSys, FieldSys } {
+        assert answer_text(FieldSys.replace("I recieve", "recieve", "receive ")) == .Some("I receive ")
+        assert answer_text(FieldSys.replace("I recieve", "relieve", "receive ")).is_none()
+        assert answer_text(FieldSys.replace("a", "longer", "b")).is_none()
+    }
+}

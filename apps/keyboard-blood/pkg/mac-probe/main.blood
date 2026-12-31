@@ -1,0 +1,109 @@
+namespace mac_probe
+
+priv fn show(label: str, value: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("$label: $value\n") catch { std.sys.IoError { .. } => return }
+}
+
+priv fn count(label: str, value: u64) needs { std.sys.Stdio } { show(label, "$value") }
+priv fn state(label: str, value: bool) needs { std.sys.Stdio } { show(label, "$value") }
+
+/// Runs the loop until the event comes, for 10 seconds at most.
+priv fn wait_for(event: mac.Event) -> bool needs { mac.Events, mac.RunLoop } {
+    for _ in 0..100 {
+        mac.RunLoop.run(0.1)
+        if mac.Events.take().contains(event) { return true }
+    }
+    false
+}
+
+priv fn probe_app() needs { mac.App, mac.InputMethod, mac.Keychain, std.sys.Stdio } {
+    state("app: trusted", mac.App.is_trusted())
+    state("app: dark", mac.App.is_dark())
+    state("app: reduces motion", mac.App.reduces_motion())
+    state("app: frame of no window", mac.App.frame("no window").is_some())
+    state("input method: enabled", mac.InputMethod.is_enabled("app.september.keyboard.blood"))
+    state("input method: active", mac.InputMethod.is_active())
+    state("keychain: missing item found", mac.Keychain.contains("app.september.keyboard.blood.probe", "missing"))
+}
+
+priv fn probe_keys() needs { mac.Keys, mac.Layout, std.sys.Stdio } {
+    state("keys: timing", mac.Keys.timing().is_some())
+    if mac.Layout.read() is .Some(layout) {
+        state("layout: language", layout.language.is_some())
+        count("layout: keys that type", [text.len() for text in layout.typed if !text.is_empty()].len())
+        count("layout: keys with a shortcut", [text.len() for text in layout.shortcuts if !text.is_empty()].len())
+        count("layout: keys that show", [text.len() for text in layout.shown if !text.is_empty()].len())
+    }
+}
+
+priv fn probe_focus() needs { mac.Focus, mac.Events, mac.RunLoop, mac.Windows, std.sys.Stdio } {
+    mac.Focus.start()
+    mac.RunLoop.run(0.5)
+    count("focus: events after the start", mac.Events.take().len())
+    state("focus: field", mac.Focus.field().is_some())
+    if mac.Focus.field() is .Some(field) {
+        show("focus: role", field.role)
+        state("focus: editable", field.editable)
+        state("focus: secure", field.secure)
+        state("focus: text", field.text.is_some())
+        state("focus: selection", field.selection.is_some())
+    }
+    count("focus: tree nodes", mac.Focus.tree().len())
+    if mac.Focus.front_app() is .Some(app) {
+        let id = mac.Focus.context(app.pid, [])
+        state("focus: context came", wait_for(.ContextReady(id)))
+        count("focus: context nodes", mac.Focus.take_context(id).len())
+        let by_rule = mac.Focus.context(app.pid, [mac.Match { identifier: .None, role: .Some("AXStaticText"), subrole: .None }])
+        state("focus: context by rule came", wait_for(.ContextReady(by_rule)))
+        count("focus: context by rule nodes", mac.Focus.take_context(by_rule).len())
+        let menu = mac.Windows.menu(app.pid)
+        count("menu: items", menu.len())
+        count("menu: items with a character", [item.depth for item in menu if item.character.is_some()].len())
+        count("menu: items with a key code", [item.depth for item in menu if item.key_code.is_some()].len())
+    }
+    mac.Focus.stop()
+    state("window: frame", mac.Windows.focused_frame().is_some())
+    count("screens", mac.Windows.screens().len())
+    count("screens with the pointer", [screen.frame.w for screen in mac.Windows.screens() if screen.has_pointer].len())
+}
+
+priv fn probe_text() needs { mac.Clipboard, mac.Language, mac.Events, mac.RunLoop, mac.Intelligence, std.sys.Stdio } {
+    state("clipboard: change count", mac.Clipboard.change_count() > 0)
+    count("clipboard: types", mac.Clipboard.types().len())
+    state("clipboard: can enter the history", mac.keeps_copy(mac.Clipboard.types()))
+    count("language: sentences of 2", mac.Language.sentences("How are you? I am well.").len())
+    let id = mac.Language.candidates("I recieve", 9, .Some("en"))
+    state("language: candidates came", wait_for(.CandidatesReady(id)))
+    count("language: candidates", mac.Language.take_candidates(id).len())
+    show("intelligence", "${mac.Intelligence.state()}")
+    if mac.Intelligence.state() == .Ready {
+        let request = mac.Intelligence.predict("Finish the sentence of the user.", "I would like a cup of", 3)
+        state("intelligence: predictions came", wait_for(.PredictionsReady(request)))
+        count("intelligence: predictions of 3", (mac.Intelligence.take(request) ?? []).len())
+    }
+}
+
+priv fn probe_sound() needs { mac.Voice, mac.Outputs, std.sys.Stdio } {
+    let voices = mac.Voice.voices()
+    count("voice: voices", voices.len())
+    count("voice: personal", [voice.quality for voice in voices if voice.is_personal].len())
+    count("voice: novelty", [voice.quality for voice in voices if voice.is_novelty].len())
+    state("voice: default", mac.Voice.default_voice().is_some())
+    show("voice: personal voice", "${mac.Voice.personal_voice_access()}")
+    let outputs = mac.Outputs.list()
+    count("outputs", outputs.len())
+    let uid = mac.Outputs.default_uid() ?? ""
+    count("outputs: default in the list", [output.uid.len() for output in outputs if output.uid == uid].len())
+}
+
+pub fn main() {
+    provide { std.sys.Host, ui.WindowHost, mac.RunLoop, mac.Live } {
+        state("events: pipe", mac.Events.fd() >= 0)
+        probe_app()
+        probe_keys()
+        probe_focus()
+        probe_text()
+        probe_sound()
+        probe_loop()
+    }
+}

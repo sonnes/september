@@ -1,0 +1,166 @@
+/// The words of a spoken text, and the times that ElevenLabs gives for them.
+namespace mac
+
+/// A character with its place in UTF-16 units.
+@derive(Copy)
+priv struct Unit {
+    char: std.text.Char
+    at: u64
+}
+
+priv fn units_of(text: str) -> Vec<Unit> {
+    let units: Vec<Unit> = []
+    let at: u64 = 0
+    for char in text.chars() {
+        units.push(Unit { char, at })
+        at += if char >= 0x10000 { 2 } else { 1 }
+    }
+    units
+}
+
+/// The end of the unit at `i`, in UTF-16 units.
+priv fn unit_end(unit: Unit) -> u64 { unit.at + if unit.char >= 0x10000 { 2 } else { 1 } }
+
+/// The parts of the text in backticks, as unit indexes with the end left out.
+priv fn code_spans(units: Vec<Unit>) -> Vec<Range> {
+    let spans: Vec<Range> = []
+    let i: u64 = 0
+    while i < units.len() {
+        let end = i + 1
+        if units[i].char == '`' {
+            while end < units.len() && units[end].char != '`' && units[end].char != '\n' { end += 1 }
+            if end < units.len() && units[end].char == '`' && end > i + 1 {
+                spans.push(Range { start: i, len: end + 1 - i })
+                i = end + 1
+                continue
+            }
+        }
+        i += 1
+    }
+    spans
+}
+
+/// True when the brackets around `open` and `close` are an audio tag. A task
+/// box, a `[[` link, a Markdown link, a reference link, and code are not tags.
+priv fn is_tag(units: Vec<Unit>, code: Vec<Range>, open: u64, close: u64) -> bool {
+    let count = close - open - 1
+    if count == 0 || count > 40 { return false }
+    if count == 1 && (units[open + 1].char == 'x' || units[open + 1].char == 'X') { return false }
+    let blank = true
+    for i in open + 1..close {
+        if !std.text.is_whitespace(units[i].char) { blank = false }
+    }
+    if blank { return false }
+    if open > 0 && (units[open - 1].char == '[' || units[open - 1].char == ']') { return false }
+    if close + 1 < units.len() {
+        let next = units[close + 1].char
+        if next == ']' || next == '(' || next == '[' { return false }
+    }
+    for span in code {
+        if span.start <= close && open < span.start + span.len { return false }
+    }
+    true
+}
+
+/// The audio tags of a text, such as `[laughs]`, as unit indexes. The rules
+/// are those of `packages/core/rules/audio-tags.ts`.
+priv fn tag_spans(units: Vec<Unit>) -> Vec<Range> {
+    let code = code_spans(units)
+    let tags: Vec<Range> = []
+    let i: u64 = 0
+    while i < units.len() {
+        if units[i].char != '[' {
+            i += 1
+            continue
+        }
+        let close = i + 1
+        while close < units.len() && units[close].char != ']' && units[close].char != '[' && units[close].char != '\n' {
+            close += 1
+        }
+        if close < units.len() && units[close].char == ']' {
+            if is_tag(units, code, i, close) { tags.push(Range { start: i, len: close + 1 - i }) }
+            close += 1
+        }
+        i = close
+    }
+    tags
+}
+
+/// The audio tags of a text, with their brackets.
+pub fn audio_tags(text: str) -> Vec<Range> {
+    let units = units_of(text)
+    let tags: Vec<Range> = []
+    for tag in tag_spans(units) {
+        let start = units[tag.start].at
+        tags.push(Range { start, len: unit_end(units[tag.start + tag.len - 1]) - start })
+    }
+    tags
+}
+
+/// The runs of text between whitespace and audio tags.
+pub fn word_ranges(text: str) -> Vec<Range> {
+    let units = units_of(text)
+    let tags = tag_spans(units)
+    let words: Vec<Range> = []
+    let tag: u64 = 0
+    let start: Option<u64> = .None
+    for i in 0..units.len() {
+        while tag < tags.len() && i >= tags[tag].start + tags[tag].len { tag += 1 }
+        let in_tag = tag < tags.len() && i >= tags[tag].start
+        if in_tag || std.text.is_whitespace(units[i].char) {
+            if start is .Some(from) { words.push(Range { start: from, len: units[i].at - from }) }
+            start = .None
+        } else if start.is_none() {
+            start = .Some(units[i].at)
+        }
+    }
+    if start is .Some(from) { words.push(Range { start: from, len: unit_end(units[units.len() - 1]) - from }) }
+    words
+}
+
+/// The words of `text` with the times of the ElevenLabs alignment.
+///
+/// ElevenLabs sends one start time for each character it read. The characters
+/// can differ from the text, so the words match by their order, not by their
+/// offsets. A word with no time is left out. An audio tag is a direction, not
+/// a word, so the characters from `[` through `]` are skipped.
+pub fn word_times(text: str, characters: Vec<str>, starts: Vec<f64>) -> Vec<TimedWord> {
+    let times: Vec<f64> = []
+    let in_word = false
+    let in_tag = false
+    for i in 0..std.num.min(characters.len(), starts.len()) {
+        let character = characters.get_view(i) ?? ""
+        if character == "[" {
+            in_tag = true
+            in_word = false
+            continue
+        }
+        if in_tag {
+            if character == "]" { in_tag = false }
+            continue
+        }
+        let space = true
+        for char in character.chars() {
+            if !std.text.is_whitespace(char) { space = false }
+        }
+        if !space && !in_word { times.push(starts[i]) }
+        in_word = !space
+    }
+    let ranges = word_ranges(text)
+    let words: Vec<TimedWord> = []
+    for i in 0..std.num.min(ranges.len(), times.len()) {
+        words.push(TimedWord { range: ranges[i], start: times[i] })
+    }
+    words
+}
+
+/// The word of `text` at the place of the word `range` of `spoken`, when
+/// `spoken` is `text` without some of its tags. Words match by order.
+pub fn map_word(range: Range, spoken: str, text: str) -> Option<Range> {
+    let from = word_ranges(spoken)
+    let to = word_ranges(text)
+    for i in 0..std.num.min(from.len(), to.len()) {
+        if from[i] == range { return .Some(to[i]) }
+    }
+    .None
+}

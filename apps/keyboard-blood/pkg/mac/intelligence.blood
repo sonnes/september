@@ -1,0 +1,56 @@
+namespace mac
+
+/// Whether the on-device model can answer.
+@derive(Copy, Eq, Show)
+pub enum ModelState {
+    Ready
+    /// The user turned Apple Intelligence off.
+    Off
+    /// macOS still downloads the model.
+    NotReady
+    /// This Mac or this macOS has no model.
+    NotSupported
+}
+
+/// The on-device model of Apple Intelligence. Nothing leaves the Mac.
+pub service Intelligence {
+    fn state() -> ModelState
+    /// Asks for `count` texts and gives the ID of the request.
+    /// `PredictionsReady` says when they are here.
+    fn predict(instructions: str, prompt: str, count: u64) -> u64
+    /// The texts of a request, best first. None when the model gave no answer.
+    fn take(id: u64) -> Option<Vec<str>>
+    /// Stops a request. No event follows.
+    fn cancel(id: u64)
+}
+
+pub extern service IntelligenceSys {
+    priv fn availability() -> i32 = "mac_intelligence_availability"
+    priv fn predict(instructions: [u8], prompt: [u8], count: i32) -> u64 = "mac_intelligence_predict"
+    priv fn take(id: u64) -> u64 = "mac_intelligence_take"
+    priv fn cancel(id: u64) = "mac_intelligence_cancel"
+}
+
+pub layer Intelligence.Live: Intelligence needs { IntelligenceSys, ResultSys } {
+    fn state() -> ModelState {
+        match IntelligenceSys.availability() {
+            0 => .Ready
+            1 => .Off
+            2 => .NotReady
+            _ => .NotSupported
+        }
+    }
+    fn predict(instructions: str, prompt: str, count: u64) -> u64 {
+        IntelligenceSys.predict(instructions, prompt, count.to_i32())
+    }
+    fn take(id: u64) -> Option<Vec<str>> { answer<Vec<str>>(IntelligenceSys.take(id)) }
+    fn cancel(id: u64) { IntelligenceSys.cancel(id) }
+}
+
+/// A Mac with no model.
+pub layer Intelligence.Null: Intelligence {
+    fn state() -> ModelState { .NotSupported }
+    fn predict(instructions: str, prompt: str, count: u64) -> u64 { 0 }
+    fn take(id: u64) -> Option<Vec<str>> { .None }
+    fn cancel(id: u64) {}
+}

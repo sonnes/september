@@ -1,0 +1,48 @@
+namespace mac
+
+/// What each key of a keyboard layout types. Each table holds 128 key codes
+/// for each of 4 layers: no modifier, Shift, Option, and Option with Shift. A
+/// key that types nothing has an empty text.
+@derive(Eq, std.Json)
+pub struct KeyboardLayout {
+    /// The language of the layout, such as "en".
+    pub language: Option<str>
+    /// The text that the key types.
+    pub typed: Vec<str>
+    /// The text that a shortcut reads. A layout with no Latin letters uses the
+    /// last Latin layout for shortcuts.
+    pub shortcuts: Vec<str>
+    /// The text to show on the key, with the accents of dead keys.
+    pub shown: Vec<str>
+}
+
+/// The place of a key in the tables of `KeyboardLayout`. Only `SHIFT` and
+/// `OPTION` count.
+pub fn layout_index(code: u16, modifiers: u8) -> u64 {
+    let layer: u64 = (if modifiers & SHIFT != 0 { 1 } else { 0 }) + (if modifiers & OPTION != 0 { 2 } else { 0 })
+    layer * 128 + code.to_u64()
+}
+
+/// The keyboard layout of the Mac.
+pub service Layout {
+    /// Every key of the current layout.
+    fn read() -> Option<KeyboardLayout>
+    /// Sends `LayoutChanged` from now on.
+    fn start()
+}
+
+pub extern service LayoutSys {
+    priv fn read() -> u64 = "mac_layout_read"
+    priv fn start() = "mac_layout_start"
+}
+
+pub layer Layout.Live: Layout needs { LayoutSys, ResultSys } {
+    fn read() -> Option<KeyboardLayout> { answer<KeyboardLayout>(LayoutSys.read()) }
+    fn start() { LayoutSys.start() }
+}
+
+/// A Mac with no layout.
+pub layer Layout.Null: Layout {
+    fn read() -> Option<KeyboardLayout> { .None }
+    fn start() {}
+}

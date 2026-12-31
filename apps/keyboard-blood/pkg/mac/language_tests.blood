@@ -1,0 +1,16 @@
+namespace mac
+
+test "a text becomes its sentences, and nothing is lost" {
+    provide { ResultSys, LanguageSys, Language.Live } {
+        let text = "Dr. Rao is here. Can we go? Yes!"
+        let sentences = Language.sentences(text)
+        assert sentences.len() == 3
+        assert std.text.join(sentences, "") == text
+        assert Language.sentences("").is_empty()
+    }
+}
+
+test "the bits of a candidate have the values of macOS" {
+    let found = std.json.decode<Vec<Candidate>>("[{\"text\": \"🙂\", \"type\": 16384, \"range\": null}]")?
+    assert found == [Candidate { text: "🙂", kind: CANDIDATE_EMOJI, range: .None }]
+}

@@ -1,0 +1,120 @@
+namespace mac
+
+/// A macOS voice.
+@derive(Eq, Show, std.Json)
+pub struct SystemVoice {
+    pub id: str
+    pub name: str
+    /// Such as "en-US".
+    pub language: str
+    /// 0 default, 1 enhanced, 2 premium.
+    pub quality: u8
+    pub is_personal: bool
+    pub is_novelty: bool
+}
+
+/// How a speech sounds.
+@derive(Eq, Show)
+pub struct SpeechOptions {
+    /// A macOS voice ID, or none for the voice of the Mac.
+    pub voice: Option<str> = .None
+    /// 1 is the default rate of macOS.
+    pub speed: f64 = 1.0
+    /// From 0 to 1.
+    pub volume: f64 = 1.0
+    /// The UID of a sound output, or none for the default output. A lost
+    /// output also gives the default.
+    pub output: Option<str> = .None
+}
+
+@derive(Copy, Eq, Show)
+pub enum PersonalVoiceAccess {
+    NotAsked
+    Denied
+    NotSupported
+    Allowed
+}
+
+/// The macOS voices, which include Personal Voice. Nothing leaves the Mac.
+pub service Voice {
+    /// Speaks a text and gives the ID of the speech. A speech in progress
+    /// stops first. `Word` and `SpeechEnded` follow.
+    fn speak(text: str, options: SpeechOptions) -> u64
+    fn stop()
+    fn voices() -> Vec<SystemVoice>
+    /// The voice that speaks when the options name none.
+    fn default_voice() -> Option<str>
+    fn personal_voice_access() -> PersonalVoiceAccess
+    /// Asks the user for Personal Voice. `PersonalVoiceAnswered` follows.
+    fn ask_personal_voice()
+}
+
+pub extern service VoiceSys {
+    priv fn speak(text: [u8], voice: [u8], speed: f64, volume: f64, output: [u8]) -> u64 = "mac_voice_speak"
+    priv fn stop() = "mac_voice_stop"
+    priv fn list() -> u64 = "mac_voice_list"
+    priv fn default_voice() -> u64 = "mac_voice_default"
+    priv fn personal_access() -> i32 = "mac_voice_personal_access"
+    priv fn ask_personal() = "mac_voice_ask_personal"
+}
+
+pub layer Voice.Live: Voice needs { VoiceSys, ResultSys } {
+    fn speak(text: str, options: SpeechOptions) -> u64 {
+        let voice = options.voice ?? ""
+        let output = options.output ?? ""
+        VoiceSys.speak(text, voice, options.speed, options.volume, output)
+    }
+    fn stop() { VoiceSys.stop() }
+    fn voices() -> Vec<SystemVoice> { answer<Vec<SystemVoice>>(VoiceSys.list()) ?? [] }
+    fn default_voice() -> Option<str> { answer_text(VoiceSys.default_voice()) }
+    fn personal_voice_access() -> PersonalVoiceAccess {
+        match VoiceSys.personal_access() {
+            1 => .Denied
+            2 => .NotSupported
+            3 => .Allowed
+            _ => .NotAsked
+        }
+    }
+    fn ask_personal_voice() { VoiceSys.ask_personal() }
+}
+
+/// A speech that the app sent to `Voice.Memory`.
+@derive(Eq)
+pub struct SpokenText {
+    pub id: u64
+    pub text: str
+    pub options: SpeechOptions
+}
+
+/// Reads what `Voice.Memory` recorded.
+pub service VoiceControl {
+    fn spoken() -> Vec<SpokenText>
+    /// The number of calls to `stop`.
+    fn stops() -> u64
+}
+
+priv struct VoiceLog {
+    spoken: Vec<SpokenText> = []
+    stops: u64 = 0
+}
+
+/// Records each speech and makes no sound. It sends no event: a test gives the
+/// app the events of a speech. The IDs start at 1001.
+pub layer Voice.Memory: Voice, VoiceControl {
+    let log: Shared<Mutex<VoiceLog>> = Shared.new_mutex(VoiceLog {})
+
+    fn speak(text: str, options: SpeechOptions) -> u64 {
+        log.with_mutex { mut now =>
+            let id = 1001 + now.spoken.len()
+            now.spoken.push(SpokenText { id, text: text.clone(), options: options.clone() })
+            id
+        }
+    }
+    fn stop() { log.with_mutex { mut now => now.stops += 1 } }
+    fn voices() -> Vec<SystemVoice> { [] }
+    fn default_voice() -> Option<str> { .None }
+    fn personal_voice_access() -> PersonalVoiceAccess { .NotSupported }
+    fn ask_personal_voice() {}
+    fn spoken() -> Vec<SpokenText> { log.with_mutex { mut now => now.spoken.clone() } }
+    fn stops() -> u64 { log.with_mutex { mut now => now.stops } }
+}

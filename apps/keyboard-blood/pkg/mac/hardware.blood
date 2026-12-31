@@ -1,0 +1,27 @@
+namespace mac
+
+/// Keys, clicks, and pointer moves that do not come from the keyboard app. It
+/// reads no character of a key.
+pub service Hardware {
+    /// Sends `OtherInput`, `HardwareModifiers`, `PointerMoved`, and
+    /// `PointerClicked` from now on.
+    fn start()
+    fn stop()
+}
+
+pub extern service HardwareSys {
+    priv fn start() = "mac_hardware_start"
+    priv fn stop() = "mac_hardware_stop"
+    priv fn modifiers(flags: u64) -> u8 = "mac_hardware_modifiers"
+}
+
+pub layer Hardware.Live: Hardware needs { HardwareSys } {
+    fn start() { HardwareSys.start() }
+    fn stop() { HardwareSys.stop() }
+}
+
+/// A Mac with no other input.
+pub layer Hardware.Null: Hardware {
+    fn start() {}
+    fn stop() {}
+}

@@ -1,0 +1,72 @@
+namespace mac
+
+priv const Z: u16 = 6
+
+test "event flags hold each modifier and leave out caps lock" {
+    assert event_flags(COMMAND | SHIFT | FUNCTION | 32) == 0x100000 | 0x20000 | 0x800000
+    assert event_flags(CONTROL | OPTION) == 0x40000 | 0x80000
+    assert modifiers_of(0x100000 | 0x20000 | 0x800000 | 0x10000) == COMMAND | SHIFT | FUNCTION
+}
+
+test "the arrows, the navigation keys, and the F-keys get Fn, and keep Shift" {
+    for code in [123u16, 126, 115, 119, 116, 121, 117, 122, 111] {
+        let flags = packed(KeyEvent { code, modifiers: SHIFT, is_down: true }) >> 32
+        assert flags & FUNCTION_FLAG != 0
+        assert flags & event_flags(SHIFT) != 0
+    }
+    for code in [0u16, 36, 48, 49, 51, 53] {
+        assert packed(KeyEvent { code, modifiers: 0, is_down: true }) >> 32 == 0
+    }
+}
+
+test "a chord presses its modifiers in order, and releases them in reverse" {
+    assert chord(Z, SHIFT | COMMAND) == [
+        KeyEvent { code: 56, modifiers: SHIFT, is_down: true },
+        KeyEvent { code: 55, modifiers: SHIFT | COMMAND, is_down: true },
+        KeyEvent { code: Z, modifiers: SHIFT | COMMAND, is_down: true },
+        KeyEvent { code: Z, modifiers: SHIFT | COMMAND, is_down: false },
+        KeyEvent { code: 55, modifiers: SHIFT, is_down: false },
+        KeyEvent { code: 56, modifiers: 0, is_down: false },
+    ]
+}
+
+test "a macOS event keeps the key, the flags, the repeat, and the marker" {
+    provide { KeysSys } {
+        for event in [
+            KeyEvent { code: 0, modifiers: 0, is_down: true },
+            KeyEvent { code: Z, modifiers: COMMAND | SHIFT, is_down: false },
+            KeyEvent { code: 123, modifiers: OPTION, is_down: true, is_repeat: true },
+        ] {
+            // The echo is 0 when the event has no marker.
+            assert KeysSys.echo(packed(event)) == packed(event)
+        }
+    }
+}
+
+test "a text posts one event pair for each character" {
+    provide { ResultSys, KeysSys } {
+        assert answer<Vec<str>>(KeysSys.characters("a👍🏽é")) == .Some(["a", "👍🏽", "é"])
+        assert answer<Vec<str>>(KeysSys.characters("👩🏽‍💻!")) == .Some(["👩🏽‍💻", "!"])
+        assert answer<Vec<str>>(KeysSys.characters("")) == .Some([])
+    }
+}
+
+test "the key settings of the Mac have a delay" {
+    provide { ResultSys, KeysSys, Keys.Live } {
+        let .Some(timing) = Keys.timing() else { assert false; return }
+        assert timing.repeat_delay > 0.0 && timing.repeat_interval > 0.0
+    }
+}
+
+test "the recorder keeps each call in order" {
+    provide { Keys.Memory } {
+        Keys.type_text("é")
+        Keys.press_media(.System(16))
+        Keys.scroll(-40, 0, Point { x: 1.0, y: 2.0 })
+        Keys.beep()
+        assert KeysControl.sent() == [
+            .Text("é"), .Media(.System(16)),
+            .Scroll { vertical: -40, horizontal: 0, at: Point { x: 1.0, y: 2.0 } }, .Beep,
+        ]
+    }
+}

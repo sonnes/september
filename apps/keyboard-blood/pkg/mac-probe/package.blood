@@ -1,0 +1,12 @@
+/// A program that calls the read-only functions of `mac` on this Mac. It
+/// prints counts and states only, never a text.
+Package {
+    name: "mac-probe"
+    entry: "mac_probe.main"
+    deps: [
+        Dep { name: "mac", source: .Workspace, allow_ffi: true },
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true },
+    ]
+    caps: [.Stdio]
+}

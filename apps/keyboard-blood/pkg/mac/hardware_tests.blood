@@ -1,0 +1,22 @@
+namespace mac
+
+test "the device flags give each left and right modifier key that the hardware holds" {
+    provide { HardwareSys } {
+        assert HardwareSys.modifiers(0x1) == CONTROL
+        assert HardwareSys.modifiers(0x2000) == CONTROL
+        assert HardwareSys.modifiers(0x2) == SHIFT
+        assert HardwareSys.modifiers(0x4) == SHIFT
+        assert HardwareSys.modifiers(0x8) == COMMAND
+        assert HardwareSys.modifiers(0x10) == COMMAND
+        assert HardwareSys.modifiers(0x20) == OPTION
+        assert HardwareSys.modifiers(0x40) == OPTION
+        assert HardwareSys.modifiers(0x8 | 0x4) == COMMAND | SHIFT
+    }
+}
+
+test "the device flags leave out a modifier that only the posted flags hold" {
+    provide { HardwareSys } {
+        assert HardwareSys.modifiers(event_flags(COMMAND | SHIFT)) == 0
+        assert HardwareSys.modifiers(event_flags(COMMAND) | 0x2) == SHIFT
+    }
+}

@@ -1,0 +1,18 @@
+namespace mac
+
+priv fn copy_and_paste(text: str) needs { Clipboard, Keys, App } {
+    if !App.is_trusted() { return }
+    Clipboard.write(text)
+    Keys.post(chord(9, COMMAND))
+}
+
+test "app code runs with no call to macOS" {
+    provide { Memory } {
+        copy_and_paste("Hello")
+        assert Clipboard.text() == .Some("Hello")
+        assert KeysControl.sent().len() == 1
+        assert Focus.field().is_none()
+        assert Intelligence.state() == .NotSupported
+        assert Windows.screens().len() == 1
+    }
+}

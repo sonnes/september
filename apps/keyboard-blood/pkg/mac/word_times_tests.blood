@@ -1,0 +1,60 @@
+namespace mac
+
+priv fn range(start: u64, len: u64) -> Range { Range { start, len } }
+
+test "a tag in square brackets is an audio tag" {
+    assert audio_tags("[warmly] Hello [clears throat] there") == [range(0, 8), range(15, 15)]
+}
+
+test "a checkbox, a wiki link, a Markdown link, and code are not audio tags" {
+    for text in [
+        "- [ ] buy milk", "- [x] done and [X] too", "See [[Plan]] and [[Plan|the plan]]",
+        "Read [the docs](https://x.test) now", "Read [the docs][ref] now", "Run `a[0]` and `[warmly]`",
+    ] {
+        assert audio_tags(text).is_empty()
+    }
+}
+
+test "a tag holds 1 to 40 characters with no bracket or line break" {
+    assert audio_tags("[]").is_empty()
+    assert audio_tags("[two\nlines]").is_empty()
+    assert audio_tags("[${std.text.repeat("a", 41)}]").is_empty()
+    assert audio_tags("[${std.text.repeat("a", 40)}]").len() == 1
+}
+
+test "words count in UTF-16 units" {
+    assert word_ranges("Hi  👍🏽 you\n") == [range(0, 2), range(4, 4), range(9, 3)]
+    assert word_ranges("  ").is_empty()
+    assert word_ranges("").is_empty()
+}
+
+test "word times follow the words in order when ElevenLabs changes the characters" {
+    // ElevenLabs can send fewer characters than the text, for example without
+    // a double space.
+    let words = word_times(
+        "Hi  there", ["H", "i", " ", "t", "h", "e", "r", "e"], [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7])
+    assert words == [
+        TimedWord { range: range(0, 2), start: 0.0 }, TimedWord { range: range(4, 5), start: 0.3 },
+    ]
+}
+
+test "word times skip the audio tags of the characters and of the text" {
+    let text = "[warmly] Hi [laughs] you"
+    let characters: Vec<str> = []
+    let starts: Vec<f64> = []
+    for char in text.chars() {
+        let one = ""
+        std.text.push_char(mut one, char)
+        starts.push(characters.len().to_f64())
+        characters.push(move one)
+    }
+    assert word_times(text, characters, starts) == [
+        TimedWord { range: range(9, 2), start: 9.0 }, TimedWord { range: range(21, 3), start: 21.0 },
+    ]
+}
+
+test "a spoken word maps back onto the text with its tags" {
+    assert map_word(range(12, 3), "[warmly] Hi you", "[warmly] Hi [pause 1s] you") == .Some(range(23, 3))
+    assert map_word(range(3, 3), "Hi you", "Hi [laughs] you") == .Some(range(12, 3))
+    assert map_word(range(1, 1), "Hi you", "Hi [laughs] you").is_none()
+}

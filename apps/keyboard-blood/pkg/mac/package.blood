@@ -1,0 +1,49 @@
+/// The calls to macOS, one service for each area. The Objective-C files in
+/// `native/` do the work. The Swift library in `vendor/lib` comes from
+/// `swift/build.sh`, because Apple Intelligence has only a Swift interface.
+Package {
+    name: "mac"
+    caps: []
+    ffi: Ffi {
+        symbols: ["mac_*"]
+        macos: Link {
+            c_sources: [
+                "native/app.m",
+                "native/ax.m",
+                "native/bridge.m",
+                "native/clipboard.m",
+                "native/elevenlabs.m",
+                "native/field.m",
+                "native/focus.m",
+                "native/hardware.m",
+                "native/input_method.m",
+                "native/intelligence.m",
+                "native/keychain.m",
+                "native/keys.m",
+                "native/language.m",
+                "native/layout.m",
+                "native/outputs.m",
+                "native/player.m",
+                "native/voice.m",
+                "native/windows.m",
+            ]
+            c_flags: ["-fobjc-arc"]
+            include_dirs: ["native"]
+            libs: ["macintelligence"]
+            lib_dirs: ["vendor/lib"]
+            frameworks: [
+                "AVFoundation",
+                "AppKit",
+                "ApplicationServices",
+                "AudioToolbox",
+                "Carbon",
+                "CoreAudio",
+                "FoundationModels",
+                "InputMethodKit",
+                "NaturalLanguage",
+                "Security",
+            ]
+            ld_flags: ["-L/usr/lib/swift"]
+        }
+    }
+}

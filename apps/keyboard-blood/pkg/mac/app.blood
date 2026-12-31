@@ -1,0 +1,116 @@
+namespace mac
+
+/// An item of the menu bar item. The items of a submenu follow their title
+/// with a greater depth. An item with no title is a separator.
+@derive(Eq, Show, std.Json)
+pub struct MenuItem {
+    /// `MenuChosen` gives this ID.
+    pub id: u64 = 0
+    pub depth: u64 = 0
+    pub title: str = ""
+    /// The key of the Command shortcut, or an empty text.
+    pub key: str = ""
+    pub checked: bool = false
+    pub enabled: bool = true
+}
+
+/// The app itself, and what Blood UI does not do for its windows. A window has
+/// the name of its title. The window calls give false when no window has it.
+pub service App {
+    /// Sends `Woke`, `BecameActive`, `AppearanceChanged`, `ScreensChanged`,
+    /// and `Quit` from now on. SIGTERM and SIGINT no longer end the process.
+    fn start()
+    /// True when macOS lets the app use accessibility. The user can change it
+    /// at any time, and macOS sends no event, so the app polls.
+    fn is_trusted() -> bool
+    /// Shows the system prompt, which macOS shows only once, and opens the
+    /// Accessibility pane of System Settings.
+    fn ask_trust()
+    fn open_url(address: str) -> bool
+    fn is_dark() -> bool
+    fn reduces_motion() -> bool
+    /// Shows the menu bar item with an SF Symbol. A second call replaces it.
+    fn set_menu(symbol: str, label: str, items: Vec<MenuItem>)
+    fn set_shadow(window: str, shadow: bool) -> bool
+    /// Sets the `NSWindowLevel`: 3 floats above the windows of other apps.
+    fn set_level(window: str, level: i32) -> bool
+    /// Lets the user drag the window by this part of it, from its top left
+    /// corner. A second call moves the grip. `WindowMoved` says when a drag
+    /// ends.
+    fn set_grip(window: str, grip: Rect) -> bool
+    fn frame(window: str) -> Option<Rect>
+    fn set_frame(window: str, frame: Rect, animated: bool) -> bool
+    /// Brings a window to the front with the focus. When macOS does not
+    /// activate the app, the window shows on top, and takes the focus when the
+    /// app becomes active.
+    fn bring_to_front(window: str) -> bool
+    /// Gives the focus to another app. False when no app has this process ID.
+    fn activate(pid: i32) -> bool
+    /// Sleeps in the event loop of AppKit until a pipe has a byte, an event
+    /// for a window waits, or the time is over. It leaves the event in its
+    /// queue, and is true then. The answers of macOS arrive while it sleeps.
+    fn wait(pipes: Vec<i32>, time: std.time.Duration) -> bool
+}
+
+pub extern service AppSys {
+    priv fn start() = "mac_app_start"
+    priv fn trusted() -> bool = "mac_app_trusted"
+    priv fn ask_trust() = "mac_app_ask_trust"
+    priv fn open_url(address: [u8]) -> bool = "mac_app_open"
+    priv fn is_dark() -> bool = "mac_app_is_dark"
+    priv fn reduces_motion() -> bool = "mac_app_reduces_motion"
+    priv fn set_menu(symbol: [u8], label: [u8], items: [u8]) = "mac_app_set_menu"
+    priv fn set_shadow(window: [u8], shadow: bool) -> bool = "mac_app_set_shadow"
+    priv fn set_level(window: [u8], level: i32) -> bool = "mac_app_set_level"
+    priv fn set_grip(window: [u8], x: f64, y: f64, w: f64, h: f64) -> bool = "mac_app_set_grip"
+    priv fn frame(window: [u8]) -> u64 = "mac_app_frame"
+    priv fn set_frame(window: [u8], x: f64, y: f64, w: f64, h: f64, animated: bool) -> bool = "mac_app_set_frame"
+    priv fn bring_to_front(window: [u8]) -> bool = "mac_app_bring_to_front"
+    priv fn activate(pid: i32) -> bool = "mac_app_activate"
+    priv fn watch(pipe: i32) = "mac_app_watch"
+    priv fn wait(seconds: f64) -> bool = "mac_app_wait"
+}
+
+pub layer App.Live: App needs { AppSys, ResultSys } {
+    fn start() { AppSys.start() }
+    fn is_trusted() -> bool { AppSys.trusted() }
+    fn ask_trust() { AppSys.ask_trust() }
+    fn open_url(address: str) -> bool { AppSys.open_url(address) }
+    fn is_dark() -> bool { AppSys.is_dark() }
+    fn reduces_motion() -> bool { AppSys.reduces_motion() }
+    fn set_menu(symbol: str, label: str, items: Vec<MenuItem>) {
+        AppSys.set_menu(symbol, label, std.json.encode(items))
+    }
+    fn set_shadow(window: str, shadow: bool) -> bool { AppSys.set_shadow(window, shadow) }
+    fn set_level(window: str, level: i32) -> bool { AppSys.set_level(window, level) }
+    fn set_grip(window: str, grip: Rect) -> bool { AppSys.set_grip(window, grip.x, grip.y, grip.w, grip.h) }
+    fn frame(window: str) -> Option<Rect> { answer<Rect>(AppSys.frame(window)) }
+    fn set_frame(window: str, frame: Rect, animated: bool) -> bool {
+        AppSys.set_frame(window, frame.x, frame.y, frame.w, frame.h, animated)
+    }
+    fn bring_to_front(window: str) -> bool { AppSys.bring_to_front(window) }
+    fn activate(pid: i32) -> bool { AppSys.activate(pid) }
+    fn wait(pipes: Vec<i32>, time: std.time.Duration) -> bool {
+        for pipe in pipes { AppSys.watch(pipe) }
+        AppSys.wait(time.ns.to_f64() / 1_000_000_000.0)
+    }
+}
+
+/// A trusted app with a light appearance and no window.
+pub layer App.Null: App {
+    fn start() {}
+    fn is_trusted() -> bool { true }
+    fn ask_trust() {}
+    fn open_url(address: str) -> bool { false }
+    fn is_dark() -> bool { false }
+    fn reduces_motion() -> bool { false }
+    fn set_menu(symbol: str, label: str, items: Vec<MenuItem>) {}
+    fn set_shadow(window: str, shadow: bool) -> bool { false }
+    fn set_level(window: str, level: i32) -> bool { false }
+    fn set_grip(window: str, grip: Rect) -> bool { false }
+    fn frame(window: str) -> Option<Rect> { .None }
+    fn set_frame(window: str, frame: Rect, animated: bool) -> bool { false }
+    fn bring_to_front(window: str) -> bool { false }
+    fn activate(pid: i32) -> bool { false }
+    fn wait(pipes: Vec<i32>, time: std.time.Duration) -> bool { false }
+}

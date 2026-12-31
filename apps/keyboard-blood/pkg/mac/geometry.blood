@@ -1,0 +1,23 @@
+namespace mac
+
+/// A part of a text, in UTF-16 units, as macOS counts it.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Range {
+    pub start: u64
+    pub len: u64
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Point {
+    pub x: f64
+    pub y: f64
+}
+
+/// A rect of a window or a screen, from the bottom left of the main screen.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Rect {
+    pub x: f64
+    pub y: f64
+    pub w: f64
+    pub h: f64
+}

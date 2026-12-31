@@ -1,0 +1,60 @@
+/// An app loop that watches the events of `mac`, as the keyboard app does.
+namespace mac_probe
+
+@derive(Copy, Eq, Show)
+priv enum LoopWindow { Main }
+
+@derive(Copy, Eq, Show)
+priv enum LoopMessage { Changed }
+
+priv struct LoopState {
+    wakes: u64 = 0
+    events: Vec<mac.Event> = []
+}
+
+/// One turn of the app. The shell watches the pipe, and the update takes the
+/// events. The panel stays hidden.
+priv fn turn(mut runner: ui.app.Runner<LoopWindow, LoopMessage>, mut state: LoopState) -> bool
+    needs { ui.WindowHost, mac.Events } {
+    let fd = mac.Events.fd()
+    runner.next(
+        mut state,
+        { _, mut shell =>
+            shell.window_with(.Main, "Loop", ui.app.WindowSpec {
+                kind: .OverlayHud { size: ui.Size { w: 100.0, h: 80.0 }, visible: false }
+            })
+            shell.fd(fd, LoopMessage.Changed)
+        },
+        { _, _, mut view => view.text("label", "", ui.StyleId.none()) },
+        { mut now, move _, mut _ =>
+            now.wakes += 1
+            for event in mac.Events.take() { now.events.push(event.clone()) }
+        },
+    )
+}
+
+/// Asks macOS for candidates in a real app loop. The answer comes on the main
+/// queue, so it arrives only if the loop of Blood UI runs that queue.
+priv fn probe_loop() needs { ui.WindowHost, mac.Events, mac.Language, std.sys.Stdio } {
+    let _ = mac.Events.take()
+    let runner = ui.app.Runner.open<LoopWindow, LoopMessage>()
+    defer runner.close()
+    runner.set_quit_policy(.Explicit)
+    let state = LoopState {}
+    for _ in 0..3 {
+        runner.wake_now()
+        let _ = turn(mut runner, mut state)
+    }
+    count("loop: wakes with no event", state.wakes)
+    let start = ui.WindowHost.now_ns()
+    let id = mac.Language.candidates("I recieve", 9, .Some("en"))
+    let turns: u64 = 0
+    while !state.events.contains(.CandidatesReady(id)) && turns < 100 && ui.WindowHost.now_ns() - start < 5_000_000_000 {
+        let _ = turn(mut runner, mut state)
+        turns += 1
+    }
+    show("loop: candidates came", "${state.events.contains(.CandidatesReady(id))}")
+    count("loop: turns", turns)
+    count("loop: wakes", state.wakes)
+    count("loop: milliseconds", (ui.WindowHost.now_ns() - start) / 1_000_000)
+}

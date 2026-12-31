@@ -1,0 +1,43 @@
+namespace mac
+
+/// Every service on the real Mac.
+pub layer Live = {
+    ResultSys,
+    AppSys, App.Live,
+    ClipboardSys, Clipboard.Live,
+    ElevenLabsSys, ElevenLabs.Live,
+    EventsSys, Events.Live,
+    FocusSys, Focus.Live,
+    HardwareSys, Hardware.Live,
+    InputMethodSys, InputMethod.Live,
+    IntelligenceSys, Intelligence.Live,
+    KeychainSys, Keychain.Live,
+    KeysSys, Keys.Live,
+    LanguageSys, Language.Live,
+    LayoutSys, Layout.Live,
+    OutputsSys, Outputs.Live,
+    PlayerSys, Player.Live,
+    VoiceSys, Voice.Live,
+    WindowsSys, Windows.Live,
+}
+
+/// Every service with no call to macOS, for a test. The memory layers record
+/// what the app does, and their control services read it.
+pub layer Memory = {
+    App.Null,
+    Clipboard.Memory,
+    ElevenLabs.Memory,
+    Events.Memory,
+    Focus.Memory,
+    Hardware.Null,
+    InputMethod.Null,
+    Intelligence.Null,
+    Keychain.Memory,
+    Keys.Memory,
+    Language.Null,
+    Layout.Null,
+    Outputs.Null,
+    Player.Memory,
+    Voice.Memory,
+    Windows.Null,
+}

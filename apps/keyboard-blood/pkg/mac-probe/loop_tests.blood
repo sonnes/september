@@ -1,0 +1,61 @@
+/// The way of an event from the native layer to the update function of an app.
+namespace mac_probe
+
+/// An event that comes this late did not wake the loop. A headless loop with
+/// nothing to do sleeps for 2 seconds.
+priv const LATE_NS: u64 = 1_000_000_000
+
+test "an event wakes a sleeping app loop at once, and each event wakes it one time" {
+    provide { ui.WindowHost, mac.LaterEvents, mac.Live } {
+        let _ = mac.Events.take()
+        let runner = ui.app.Runner.open_headless<LoopWindow, LoopMessage>()
+        defer runner.close()
+        let state = LoopState {}
+        // The first turns open the window, draw it, and watch the pipe. A loop
+        // that cannot watch the pipe polls, and wakes here with no event.
+        for _ in 0..3 {
+            runner.wake_now()
+            assert turn(mut runner, mut state)
+        }
+        assert state.wakes == 0
+
+        // The second event shows that the watch starts again after the first.
+        for round in 1u64..=2 {
+            let start = ui.WindowHost.now_ns()
+            let turns: u64 = 0
+            mac.LaterEvents.send("layout", 100)
+            while state.wakes < round && turns < 10 {
+                assert turn(mut runner, mut state)
+                turns += 1
+            }
+            let waited = ui.WindowHost.now_ns() - start
+            assert waited >= 100_000_000 && waited < LATE_NS
+            assert state.wakes == round
+            assert state.events.len() == round && state.events.contains(.LayoutChanged)
+        }
+
+        // An empty pipe wakes nothing.
+        runner.set_idle_wait_ms(50)
+        for _ in 0..3 { assert turn(mut runner, mut state) }
+        assert state.wakes == 2
+    }
+}
+
+test "the sleep of the app ends at once for each event, and at its time without one" {
+    provide { ui.WindowHost, mac.LaterEvents, mac.Live } {
+        let _ = mac.Events.take()
+        let pipes: Vec<i32> = [mac.Events.fd()]
+        let long = std.time.millis(2000)
+        for _ in 0..2 {
+            let start = ui.WindowHost.now_ns()
+            mac.LaterEvents.send("layout", 100)
+            assert !mac.App.wait(pipes, long)
+            assert mac.Events.take() == [.LayoutChanged]
+            assert ui.WindowHost.now_ns() - start < LATE_NS
+        }
+        let start = ui.WindowHost.now_ns()
+        assert !mac.App.wait(pipes, std.time.millis(50))
+        assert ui.WindowHost.now_ns() - start >= 45_000_000
+        assert mac.Events.take().is_empty()
+    }
+}

@@ -1,0 +1,38 @@
+namespace mac
+
+/// The input method part of the app. It reads and changes a field that gives
+/// no text to accessibility. This service never registers the input source.
+pub service InputMethod {
+    /// Starts the server. False when this process is not an app in
+    /// `~/Library/Input Methods` that names its connection.
+    fn start() -> bool
+    /// True when the user allowed the input source with this ID.
+    fn is_enabled(source: str) -> bool
+    /// True when the app in front uses the input source now.
+    fn is_active() -> bool
+    /// Replaces `typed`, just before the caret, in one edit. False when the
+    /// field does not hold it, or when the input source is not active.
+    fn replace(typed: str, text: str) -> bool
+}
+
+pub extern service InputMethodSys {
+    priv fn start() -> bool = "mac_input_start"
+    priv fn enabled(source: [u8]) -> bool = "mac_input_enabled"
+    priv fn active() -> bool = "mac_input_active"
+    priv fn replace(typed: [u8], text: [u8]) -> bool = "mac_input_replace"
+}
+
+pub layer InputMethod.Live: InputMethod needs { InputMethodSys } {
+    fn start() -> bool { InputMethodSys.start() }
+    fn is_enabled(source: str) -> bool { InputMethodSys.enabled(source) }
+    fn is_active() -> bool { InputMethodSys.active() }
+    fn replace(typed: str, text: str) -> bool { InputMethodSys.replace(typed, text) }
+}
+
+/// An app with no input method.
+pub layer InputMethod.Null: InputMethod {
+    fn start() -> bool { false }
+    fn is_enabled(source: str) -> bool { false }
+    fn is_active() -> bool { false }
+    fn replace(typed: str, text: str) -> bool { false }
+}

@@ -1,0 +1,18 @@
+namespace mac
+
+test "the tables put Shift before Option" {
+    assert layout_index(5, COMMAND) == 5
+    assert layout_index(5, SHIFT) == 133
+    assert layout_index(5, OPTION) == 261
+    assert layout_index(5, SHIFT | OPTION) == 389
+}
+
+test "the layout of the Mac has a text for its keys in each table" {
+    provide { ResultSys, LayoutSys, Layout.Live } {
+        let .Some(layout) = Layout.read() else { assert false; return }
+        for table in [layout.typed.clone(), layout.shortcuts.clone(), layout.shown.clone()] {
+            assert table.len() == 512
+            assert table.get_view(layout_index(0, 0)) != .Some("")
+        }
+    }
+}

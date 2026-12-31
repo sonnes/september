@@ -1,0 +1,363 @@
+/// The ElevenLabs API, as the September desktop app calls it. The service
+/// sends the requests, and pure functions read the replies.
+namespace mac
+
+/// A request that failed. No message holds the key or the text.
+@derive(Eq, Show)
+pub enum ElevenLabsError {
+    /// ElevenLabs did not accept the key.
+    Rejected
+    /// The account has no credits left.
+    QuotaEmpty
+    BadResponse
+    Unreachable
+    /// ElevenLabs refused the request with this message.
+    Refused(str)
+}
+
+/// The words for the user.
+pub fn error_message(error: ElevenLabsError) -> str {
+    match error {
+        .Rejected => "ElevenLabs did not accept the key."
+        .QuotaEmpty => "ElevenLabs has no credits left on this account."
+        .BadResponse => "ElevenLabs sent a reply that the keyboard cannot read."
+        .Unreachable => "The keyboard cannot reach ElevenLabs."
+        .Refused(message) => message.clone()
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum VoiceGroup {
+    /// The voices that the user cloned or designed.
+    Mine
+    /// The voices that the user added from the voice library.
+    Library
+    /// The stock voices of ElevenLabs.
+    ElevenLabs
+}
+
+/// A voice of the ElevenLabs account.
+@derive(Eq, Show)
+pub struct ElevenLabsVoice {
+    pub id: str
+    /// The short name. ElevenLabs names many voices "Name - description".
+    pub name: str
+    /// The line under the name: the description, the labels, or the category.
+    pub detail: Option<str>
+    pub group: VoiceGroup
+    /// The sample of the voice. It plays with no credits.
+    pub preview_url: Option<str>
+}
+
+/// The character allowance of the account.
+@derive(Eq, Show)
+pub struct Subscription {
+    pub tier: Option<str>
+    pub character_count: u64
+    pub character_limit: u64
+    /// Unix seconds.
+    pub resets_at: Option<f64>
+}
+
+/// The characters that the account can still speak.
+pub fn credits_left(subscription: Subscription) -> u64 {
+    if subscription.character_limit > subscription.character_count {
+        subscription.character_limit - subscription.character_count
+    } else {
+        0
+    }
+}
+
+/// A text to speak, with the settings that ElevenLabs reads.
+@derive(Eq)
+pub struct SpeechRequest {
+    pub voice: str
+    pub model: str
+    pub text: str
+    pub stability: f64
+    pub similarity: f64
+    pub speed: f64
+}
+
+/// The audio of one text and the time of each word.
+@derive(Eq)
+pub struct SpeechAudio {
+    /// MP3 bytes for `Player.play`.
+    pub audio: Vec<u8>
+    pub words: Vec<TimedWord>
+}
+
+/// An answer of ElevenLabs. Status 0 says that no answer came.
+@derive(Eq)
+pub struct Reply {
+    pub status: i32
+    pub body: Vec<u8>
+}
+
+/// Requests to ElevenLabs. Each call gives the ID of the request, and
+/// `ReplyReady` says when the reply is here.
+pub service ElevenLabs {
+    /// Read the reply with `voices_in`.
+    fn voices(key: str) -> u64
+    /// Read the reply with `subscription_in`.
+    fn subscription(key: str) -> u64
+    /// Read the reply with `speech_in`.
+    fn speech(request: SpeechRequest, key: str) -> u64
+    /// The reply of a request. A second call gives status 0.
+    fn take(id: u64) -> Reply
+    /// Stops a request. No event follows.
+    fn cancel(id: u64)
+}
+
+pub extern service ElevenLabsSys {
+    priv fn send(path: [u8], key: [u8], body: [u8]) -> u64 = "mac_elevenlabs_send"
+    priv fn take(id: u64, mut status: i32) -> u64 = "mac_elevenlabs_take"
+    priv fn cancel(id: u64) = "mac_elevenlabs_cancel"
+}
+
+@derive(Copy, std.Json)
+priv struct SoundBody {
+    stability: f64
+    similarity_boost: f64
+    speed: f64
+}
+
+@derive(std.Json)
+priv struct SpeechBody {
+    text: str
+    model_id: str
+    voice_settings: SoundBody
+}
+
+priv fn speech_path(voice: str) -> str {
+    let id = ""
+    std.url.encode_component(mut id, voice)
+    "v1/text-to-speech/$id/with-timestamps?output_format=mp3_44100_128"
+}
+
+priv fn speech_body(request: SpeechRequest) -> str {
+    std.json.encode(SpeechBody {
+        text: request.text.clone()
+        model_id: request.model.clone()
+        voice_settings: SoundBody {
+            stability: request.stability
+            similarity_boost: request.similarity
+            speed: request.speed
+        }
+    })
+}
+
+pub layer ElevenLabs.Live: ElevenLabs needs { ElevenLabsSys, ResultSys } {
+    fn voices(key: str) -> u64 { ElevenLabsSys.send("v1/voices", key, "") }
+    fn subscription(key: str) -> u64 { ElevenLabsSys.send("v1/user/subscription", key, "") }
+    fn speech(request: SpeechRequest, key: str) -> u64 {
+        ElevenLabsSys.send(speech_path(request.voice), key, speech_body(request))
+    }
+    fn take(id: u64) -> Reply {
+        let status: i32 = 0
+        let len = ElevenLabsSys.take(id, mut status)
+        Reply { status, body: answer_bytes(len) ?? [] }
+    }
+    fn cancel(id: u64) { ElevenLabsSys.cancel(id) }
+}
+
+/// What a request to `ElevenLabs.Memory` asks for.
+@derive(Eq)
+pub enum RequestKind {
+    Voices
+    Subscription
+    Speech(SpeechRequest)
+}
+
+/// A request that the app sent to `ElevenLabs.Memory`.
+@derive(Eq)
+pub struct SentRequest {
+    pub id: u64
+    pub kind: RequestKind
+    pub key: str
+}
+
+/// Answers the requests to `ElevenLabs.Memory`, and reads them.
+pub service ElevenLabsControl {
+    fn requests() -> Vec<SentRequest>
+    fn answer(id: u64, reply: Reply)
+    /// The IDs of the requests that the app stopped.
+    fn cancelled() -> Vec<u64>
+}
+
+priv struct ElevenLabsLog {
+    requests: Vec<SentRequest> = []
+    replies: Map<u64, Reply>
+    cancelled: Vec<u64> = []
+}
+
+priv fn log_request(mut log: ElevenLabsLog, move kind: RequestKind, key: str) -> u64 {
+    let id = 3001 + log.requests.len()
+    log.requests.push(SentRequest { id, kind: move kind, key: key.clone() })
+    id
+}
+
+/// Records each request and sends none. A request with no answer from the test
+/// gets status 0. It sends no event. The IDs start at 3001.
+pub layer ElevenLabs.Memory: ElevenLabs, ElevenLabsControl {
+    let log: Shared<Mutex<ElevenLabsLog>> = Shared.new_mutex(ElevenLabsLog { replies: Map.new() })
+
+    fn voices(key: str) -> u64 { log.with_mutex { mut now => log_request(mut now, .Voices, key) } }
+    fn subscription(key: str) -> u64 { log.with_mutex { mut now => log_request(mut now, .Subscription, key) } }
+    fn speech(request: SpeechRequest, key: str) -> u64 {
+        log.with_mutex { mut now => log_request(mut now, .Speech(request.clone()), key) }
+    }
+    fn take(id: u64) -> Reply {
+        log.with_mutex { mut now => now.replies.remove(id) ?? Reply { status: 0, body: [] } }
+    }
+    fn cancel(id: u64) { log.with_mutex { mut now => now.cancelled.push(id) } }
+    fn requests() -> Vec<SentRequest> { log.with_mutex { mut now => now.requests.clone() } }
+    fn answer(id: u64, reply: Reply) { log.with_mutex { mut now => now.replies.insert(id, reply.clone()) } }
+    fn cancelled() -> Vec<u64> { log.with_mutex { mut now => now.cancelled.clone() } }
+}
+
+/// The message of a refusal: `detail.message`, or `detail`.
+priv fn refusal(body: Vec<u8>) -> Option<str> {
+    let root = std.json.Value.parse_bytes(body) catch { std.json.Bad { .. } => { return .None } }
+    let detail = root.get_view("detail")?
+    if detail.get_view("message") is .Some(message) {
+        if message.as_str() is .Some(text) { return .Some(text) }
+    }
+    detail.as_str()
+}
+
+/// The body of a reply, or why the request failed.
+priv fn decoded<T: std.Json>(reply: Reply) -> T fails { ElevenLabsError } {
+    match reply.status {
+        0 => fail .Unreachable
+        401 | 403 => fail .Rejected
+        429 => fail .QuotaEmpty
+        _ => {}
+    }
+    if reply.status < 200 || reply.status > 299 {
+        fail .Refused(refusal(reply.body) ?? "ElevenLabs answered HTTP ${reply.status}.")
+    }
+    std.json.decode_bytes<T>(reply.body) catch { std.json.Bad { .. } => fail .BadResponse }
+}
+
+@derive(std.Json)
+priv struct VoiceList {
+    voices: Vec<VoiceBody>
+}
+
+@derive(std.Json)
+priv struct VoiceBody {
+    voice_id: str
+    name: str
+    category: Option<str>
+    is_owner: Option<bool>
+    preview_url: Option<str>
+    labels: Option<Map<str, str>>
+}
+
+priv fn sentence_case(text: str) -> str {
+    let result = ""
+    for char in text.chars() {
+        std.text.push_char(mut result, if result.is_empty() { std.text.upper_char(char) } else { char })
+    }
+    result
+}
+
+/// "Soft, young, American", from the labels of a stock voice.
+priv fn label_detail(labels: Map<str, str>) -> Option<str> {
+    let words: Vec<str> = []
+    if labels.lookup("description") is .Some(text) { words.push(text.clone()) }
+    if labels.lookup("age") is .Some(text) { words.push(text.clone()) }
+    if labels.lookup("accent") is .Some(text) {
+        words.push(std.text.join([sentence_case(part) for part in text.split(" ")], " "))
+    }
+    let shown = [word.clone() for word in words if !word.is_empty()]
+    if shown.is_empty() { .None } else { .Some(std.text.join(shown, ", ")) }
+}
+
+/// ElevenLabs sets `is_owner` on a voice that the user made. An older reply
+/// has no `is_owner`, so the category decides.
+priv fn group_of(body: VoiceBody) -> VoiceGroup {
+    let category = body.category ?? ""
+    let mine = body.is_owner ?? (category == "cloned" || category == "generated")
+    if mine { .Mine } else if category == "premade" { .ElevenLabs } else { .Library }
+}
+
+priv fn voice_of(body: VoiceBody) -> ElevenLabsVoice {
+    let name = body.name.clone()
+    let detail: Option<str> = .None
+    let parts = body.name.split(" - ")
+    if parts.len() > 1 {
+        name = parts.try_remove(0) ?? ""
+        detail = .Some(std.text.join(parts, " - "))
+    }
+    if detail.is_none() {
+        if body.labels is .Some(labels) { detail = label_detail(labels) }
+    }
+    if detail.is_none() { detail = body.category.clone() }
+    if detail is .Some(text) { detail = .Some(sentence_case(text)) }
+    ElevenLabsVoice {
+        id: body.voice_id.clone()
+        name
+        detail
+        group: group_of(body)
+        preview_url: body.preview_url.clone()
+    }
+}
+
+/// The voices in the reply of `ElevenLabs.voices`.
+pub fn voices_in(reply: Reply) -> Vec<ElevenLabsVoice> fails { ElevenLabsError } {
+    let list = decoded<VoiceList>(reply)?
+    [voice_of(body) for body in list.voices]
+}
+
+/// The voices of one group, sorted by name.
+pub fn voices_of_group(voices: Vec<ElevenLabsVoice>, group: VoiceGroup) -> Vec<ElevenLabsVoice> {
+    let members = [voice.clone() for voice in voices if voice.group == group]
+    members.sort_by { a, b => std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) }
+    members
+}
+
+@derive(std.Json)
+priv struct SubscriptionBody {
+    tier: Option<str>
+    character_count: Option<u64>
+    character_limit: Option<u64>
+    next_character_count_reset_unix: Option<f64>
+}
+
+/// The allowance in the reply of `ElevenLabs.subscription`.
+pub fn subscription_in(reply: Reply) -> Subscription fails { ElevenLabsError } {
+    let body = decoded<SubscriptionBody>(reply)?
+    Subscription {
+        tier: body.tier.clone()
+        character_count: body.character_count ?? 0
+        character_limit: body.character_limit ?? 0
+        resets_at: body.next_character_count_reset_unix
+    }
+}
+
+@derive(std.Json)
+priv struct AlignmentBody {
+    characters: Vec<str>
+    character_start_times_seconds: Vec<f64>
+}
+
+@derive(std.Json)
+priv struct TimestampsBody {
+    audio_base64: str
+    alignment: Option<AlignmentBody>
+}
+
+/// The audio in the reply of `ElevenLabs.speech` for this text.
+pub fn speech_in(reply: Reply, text: str) -> SpeechAudio fails { ElevenLabsError } {
+    let body = decoded<TimestampsBody>(reply)?
+    let audio = std.enc.base64_decode_vec(body.audio_base64, .Standard) catch {
+        std.Malformed { .. } => fail .BadResponse
+    }
+    let words: Vec<TimedWord> = []
+    if body.alignment is .Some(alignment) {
+        words = word_times(text, alignment.characters, alignment.character_start_times_seconds)
+    }
+    SpeechAudio { audio, words }
+}

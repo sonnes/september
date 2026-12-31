@@ -1,0 +1,126 @@
+namespace mac
+
+/// The app in front.
+@derive(Eq, Show, std.Json)
+pub struct FrontApp {
+    pub pid: i32
+    pub name: Option<str>
+    /// The bundle ID.
+    pub bundle: Option<str>
+}
+
+/// The focused field of the app in front.
+@derive(Eq, std.Json)
+pub struct Field {
+    pub app: Option<FrontApp>
+    pub role: str
+    pub subrole: Option<str>
+    pub editable: bool
+    /// True for a password field. Such a field has no text.
+    pub secure: bool
+    /// The text, or the part around the caret when the text is long.
+    pub text: Option<str>
+    /// The selection in `text`.
+    pub selection: Option<Range>
+}
+
+/// An accessibility element. A list of nodes is a tree in reading order: the
+/// children of a node follow it with a greater depth.
+@derive(Eq, std.Json)
+pub struct Node {
+    pub depth: u64
+    pub role: str
+    pub subrole: Option<str>
+    pub identifier: Option<str>
+    pub title: Option<str>
+    pub description: Option<str>
+    pub value: Option<str>
+    pub placeholder: Option<str>
+    /// True when the node holds the focused element, or is that element.
+    pub on_path: bool = false
+    pub focused: bool = false
+    /// All the children, also those that the read left out.
+    pub child_count: u64 = 0
+}
+
+/// An element that the context rule of an app names. A missing part fits
+/// each element.
+@derive(Eq, std.Json)
+pub struct Match {
+    pub identifier: Option<str>
+    pub role: Option<str>
+    pub subrole: Option<str>
+}
+
+/// The focused field, through the accessibility access of the app.
+pub service Focus {
+    /// Follows the app in front. Sends `AppChanged`, `FocusChanged`, and
+    /// `FieldChanged` from now on.
+    fn start()
+    fn stop()
+    /// Reads the field again a moment from now. `Keys` calls it after each post.
+    fn refresh_soon()
+    /// Watches the app in front again, for example after the user gives the
+    /// accessibility permission.
+    fn refollow()
+    /// The field, or none when no field has the focus.
+    fn field() -> Option<Field>
+    fn front_app() -> Option<FrontApp>
+    /// The tree of the app in front, open on the path to the focused element.
+    /// The debug panel shows it.
+    fn tree() -> Vec<Node>
+    /// Reads the text near the field on another thread, and gives the ID of
+    /// the read. `ContextReady` says when it is done. With no matches, the
+    /// nodes hold what comes before the field. With matches, the first node is
+    /// the field, and the window follows from depth 0 again.
+    fn context(pid: i32, matches: Vec<Match>) -> u64
+    /// The nodes of a read. A second call gives none.
+    fn take_context(id: u64) -> Vec<Node>
+}
+
+pub extern service FocusSys {
+    priv fn start() = "mac_focus_start"
+    priv fn stop() = "mac_focus_stop"
+    priv fn refresh_soon() = "mac_focus_refresh_soon"
+    priv fn refollow() = "mac_focus_refollow"
+    priv fn field() -> u64 = "mac_focus_field"
+    priv fn front_app() -> u64 = "mac_focus_app"
+    priv fn tree() -> u64 = "mac_focus_tree"
+    priv fn context(pid: i32, matches: [u8]) -> u64 = "mac_focus_context"
+    priv fn take_context(id: u64) -> u64 = "mac_focus_context_take"
+}
+
+pub layer Focus.Live: Focus needs { FocusSys, ResultSys } {
+    fn start() { FocusSys.start() }
+    fn stop() { FocusSys.stop() }
+    fn refresh_soon() { FocusSys.refresh_soon() }
+    fn refollow() { FocusSys.refollow() }
+    fn field() -> Option<Field> { answer<Field>(FocusSys.field()) }
+    fn front_app() -> Option<FrontApp> { answer<FrontApp>(FocusSys.front_app()) }
+    fn tree() -> Vec<Node> { answer<Vec<Node>>(FocusSys.tree()) ?? [] }
+    fn context(pid: i32, matches: Vec<Match>) -> u64 { FocusSys.context(pid, std.json.encode(matches)) }
+    fn take_context(id: u64) -> Vec<Node> { answer<Vec<Node>>(FocusSys.take_context(id)) ?? [] }
+}
+
+/// Sets the field that `Focus.Memory` gives.
+pub service FocusControl {
+    fn set_field(field: Option<Field>)
+}
+
+/// A focused field that a test sets. It finds no context.
+pub layer Focus.Memory: Focus, FocusControl {
+    let current: Shared<Mutex<Option<Field>>> = Shared.new_mutex(.None)
+
+    fn start() {}
+    fn stop() {}
+    fn refresh_soon() {}
+    fn refollow() {}
+    fn field() -> Option<Field> { current.with_mutex { mut field => field.clone() } }
+    fn front_app() -> Option<FrontApp> {
+        current.with_mutex { mut field => if field is .Some(f) { f.app.clone() } else { .None } }
+    }
+    fn tree() -> Vec<Node> { [] }
+    fn context(pid: i32, matches: Vec<Match>) -> u64 { 0 }
+    fn take_context(id: u64) -> Vec<Node> { [] }
+    fn set_field(field: Option<Field>) { current.with_mutex { mut now => now = field.clone() } }
+}

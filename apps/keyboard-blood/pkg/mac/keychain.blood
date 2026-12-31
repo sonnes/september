@@ -1,0 +1,69 @@
+namespace mac
+
+/// A Keychain call that failed. The message never holds a secret.
+@derive(Eq, Show)
+pub struct KeychainError {
+    /// The `OSStatus` of the Security framework.
+    pub status: i32
+    pub message: str
+}
+
+/// Generic passwords in the Keychain of the user.
+pub service Keychain {
+    /// The secret, or none when there is no item. macOS can ask the user when
+    /// another app made the item.
+    fn read(service_name: str, account: str) -> Option<str> fails { KeychainError }
+    /// True when the item exists. It reads no secret, so macOS asks nothing.
+    fn contains(service_name: str, account: str) -> bool
+    fn write(service_name: str, account: str, secret: str) fails { KeychainError }
+    /// Deletes an item. No item is no error.
+    fn delete(service_name: str, account: str) fails { KeychainError }
+}
+
+pub extern service KeychainSys {
+    priv fn read(service_name: [u8], account: [u8], mut len: u64) -> i32 = "mac_keychain_read"
+    priv fn contains(service_name: [u8], account: [u8]) -> bool = "mac_keychain_contains"
+    priv fn write(service_name: [u8], account: [u8], secret: [u8]) -> i32 = "mac_keychain_write"
+    priv fn delete(service_name: [u8], account: [u8]) -> i32 = "mac_keychain_delete"
+    priv fn message(status: i32) -> u64 = "mac_keychain_message"
+}
+
+priv fn check(status: i32) needs { KeychainSys, ResultSys } fails { KeychainError } {
+    if status == 0 { return }
+    fail KeychainError { status, message: answer_text(KeychainSys.message(status)) ?? "" }
+}
+
+pub layer Keychain.Live: Keychain needs { KeychainSys, ResultSys } {
+    fn read(service_name: str, account: str) -> Option<str> fails { KeychainError } {
+        let len: u64 = NONE
+        check(KeychainSys.read(service_name, account, mut len))?
+        answer_text(len)
+    }
+    fn contains(service_name: str, account: str) -> bool { KeychainSys.contains(service_name, account) }
+    fn write(service_name: str, account: str, secret: str) fails { KeychainError } {
+        check(KeychainSys.write(service_name, account, secret))?
+    }
+    fn delete(service_name: str, account: str) fails { KeychainError } {
+        check(KeychainSys.delete(service_name, account))?
+    }
+}
+
+priv fn item_name(service_name: str, account: str) -> str { "$service_name/$account" }
+
+/// A Keychain in memory.
+pub layer Keychain.Memory: Keychain {
+    let items: Shared<Mutex<Map<str, str>>> = Shared.new_mutex(Map.new())
+
+    fn read(service_name: str, account: str) -> Option<str> {
+        items.with_mutex { mut map => map.lookup(item_name(service_name, account)) }
+    }
+    fn contains(service_name: str, account: str) -> bool {
+        items.with_mutex { mut map => map.contains(item_name(service_name, account)) }
+    }
+    fn write(service_name: str, account: str, secret: str) {
+        items.with_mutex { mut map => map.insert(item_name(service_name, account), secret.clone()) }
+    }
+    fn delete(service_name: str, account: str) {
+        items.with_mutex { mut map => { let _ = map.remove(item_name(service_name, account)) } }
+    }
+}

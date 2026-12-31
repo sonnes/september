@@ -1,0 +1,37 @@
+namespace mac
+
+/// A sound output.
+@derive(Eq, Show, std.Json)
+pub struct Output {
+    /// The Core Audio UID. It stays the same when the device comes back.
+    pub uid: str
+    pub name: str
+}
+
+/// The sound outputs of the Mac.
+pub service Outputs {
+    fn list() -> Vec<Output>
+    /// The UID of the default output.
+    fn default_uid() -> Option<str>
+    /// Sends `OutputsChanged` from now on.
+    fn start()
+}
+
+pub extern service OutputsSys {
+    priv fn list() -> u64 = "mac_outputs_list"
+    priv fn default_uid() -> u64 = "mac_outputs_default"
+    priv fn start() = "mac_outputs_start"
+}
+
+pub layer Outputs.Live: Outputs needs { OutputsSys, ResultSys } {
+    fn list() -> Vec<Output> { answer<Vec<Output>>(OutputsSys.list()) ?? [] }
+    fn default_uid() -> Option<str> { answer_text(OutputsSys.default_uid()) }
+    fn start() { OutputsSys.start() }
+}
+
+/// A Mac with no sound output.
+pub layer Outputs.Null: Outputs {
+    fn list() -> Vec<Output> { [] }
+    fn default_uid() -> Option<str> { .None }
+    fn start() {}
+}

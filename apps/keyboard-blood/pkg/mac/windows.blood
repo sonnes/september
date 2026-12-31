@@ -1,0 +1,66 @@
+namespace mac
+
+/// An item of a menu bar. The items are a tree in reading order: the items of
+/// a menu follow its title with a greater depth.
+@derive(Eq, std.Json)
+pub struct MenuNode {
+    pub depth: u64
+    pub title: Option<str>
+    /// The character of the shortcut, such as "C".
+    pub character: Option<str>
+    /// The key code of a shortcut with no character, such as an arrow.
+    pub key_code: Option<u16>
+    /// `kAXMenuItemModifier*` bits: Shift 1, Option 2, Control 4, no Command 8.
+    pub modifiers: u64
+    /// True for each item with no shortcut, because its state is not read.
+    pub enabled: bool
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Screen {
+    pub frame: Rect
+    /// The frame without the menu bar and the Dock.
+    pub visible: Rect
+    pub has_pointer: bool
+}
+
+/// The menus and the focused window of other apps, and the screens.
+pub service Windows {
+    /// The menu bar of an app. It holds hundreds of items, so read it only
+    /// when a suggestion needs it.
+    fn menu(pid: i32) -> Vec<MenuNode>
+    /// The frame of the focused window of the app in front. None when the app
+    /// in front is this app.
+    fn focused_frame() -> Option<Rect>
+    /// Moves that window, and gives the frame that the window took.
+    fn set_focused_frame(frame: Rect) -> Option<Rect>
+    /// The screens. The main screen comes first.
+    fn screens() -> Vec<Screen>
+}
+
+pub extern service WindowsSys {
+    priv fn menu(pid: i32) -> u64 = "mac_windows_menu"
+    priv fn frame() -> u64 = "mac_windows_frame"
+    priv fn set_frame(x: f64, y: f64, w: f64, h: f64) -> u64 = "mac_windows_set_frame"
+    priv fn screens() -> u64 = "mac_windows_screens"
+}
+
+pub layer Windows.Live: Windows needs { WindowsSys, ResultSys } {
+    fn menu(pid: i32) -> Vec<MenuNode> { answer<Vec<MenuNode>>(WindowsSys.menu(pid)) ?? [] }
+    fn focused_frame() -> Option<Rect> { answer<Rect>(WindowsSys.frame()) }
+    fn set_focused_frame(frame: Rect) -> Option<Rect> {
+        answer<Rect>(WindowsSys.set_frame(frame.x, frame.y, frame.w, frame.h))
+    }
+    fn screens() -> Vec<Screen> { answer<Vec<Screen>>(WindowsSys.screens()) ?? [] }
+}
+
+/// A Mac with one screen and no window of another app.
+pub layer Windows.Null: Windows {
+    fn menu(pid: i32) -> Vec<MenuNode> { [] }
+    fn focused_frame() -> Option<Rect> { .None }
+    fn set_focused_frame(frame: Rect) -> Option<Rect> { .None }
+    fn screens() -> Vec<Screen> {
+        let frame = Rect { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 }
+        [Screen { frame, visible: frame, has_pointer: true }]
+    }
+}
