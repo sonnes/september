@@ -1,0 +1,113 @@
+/// The cases of `AudioTagsTests.swift` in the Swift keyboard.
+namespace speech
+
+priv fn elevenlabs(model: str) -> VoiceSettings {
+    VoiceSettings { provider: .ElevenLabs, elevenlabs_voice: .Some("v-me"), model: model.clone() }
+}
+
+priv fn first_pause(text: str) -> Option<f64> { audio_tags(text)[0].pause }
+
+test "a tag in square brackets is an audio tag, with its label" {
+    let tags = audio_tags("[warmly] Hello [clears throat] there")
+    assert [tag.label.clone() for tag in tags] == ["warmly", "clears throat"]
+    assert tags[0].range == mac.Range { start: 0, len: 8 }
+    assert tags[0].pause.is_none() && tags[1].pause.is_none()
+}
+
+test "a checkbox, a wiki link, and a Markdown link are not audio tags" {
+    let texts = [
+        "- [ ] buy milk", "- [x] done and [X] too", "See [[Plan]] and [[Plan|the plan]]"
+        "Read [the docs](https://x.test) now", "Read [the docs][ref] now", "Run `a[0]` and `[warmly]`"
+    ]
+    for text in texts { assert audio_tags(text).is_empty() }
+}
+
+test "a tag holds 1 to 40 characters with no bracket or line break" {
+    assert audio_tags("[]").is_empty()
+    assert audio_tags("[${std.text.repeat("a", 41)}]").is_empty()
+    assert audio_tags("[${std.text.repeat("a", 40)}]").len() == 1
+    assert audio_tags("[two\nlines]").is_empty()
+}
+
+test "a pause tag takes its seconds, clamped, and a bare pause is 0.6 seconds" {
+    assert first_pause("[pause]") == .Some(0.6)
+    assert first_pause("[pause 1.5s]") == .Some(1.5)
+    assert first_pause("[Pause .5 S]") == first_pause("[pause 0.5s]")
+    assert first_pause("[pause 250ms]") == .Some(0.25)
+    assert first_pause("[pause 30s]") == .Some(10.0)
+    assert first_pause("[pause 10ms]") == .Some(0.1)
+    assert first_pause("[warmly]").is_none()
+    assert first_pause("[pause1s]").is_none()
+    assert first_pause("[pause 1.s]").is_none()
+    assert first_pause("[pause for effect]").is_none()
+    assert has_direction("Hi [laughs]")
+    assert !has_direction("Hi [pause 1s] there")
+    assert !has_direction("- [ ] task")
+}
+
+test "strip removes tags and the spaces that they leave" {
+    assert strip_tags("[warmly] Hello , [laughs] there [pause 1s]!") == "Hello, there!"
+    assert strip_tags("  Hi   [sighs]   you  ") == "Hi you"
+    assert strip_tags("Hi [sighs]\n[laughs] you") == "Hi \n you"
+    assert strip_tags("Caf\u{e9} \u{1F600} [laughs] ok") == "Caf\u{e9} \u{1F600} ok"
+    assert strip_tags("- [ ] keep [[Links]] and [a](b)") == "- [ ] keep [[Links]] and [a](b)"
+}
+
+test "only Eleven v3 on ElevenLabs speaks tags" {
+    assert reads_tags(elevenlabs("eleven_v3"))
+    assert !reads_tags(elevenlabs("eleven_flash_v2_5"))
+    let system = elevenlabs("eleven_v3")
+    system.provider = .System
+    assert !reads_tags(system)
+}
+
+test "a tagged text on ElevenLabs speaks with Eleven v3 and its stability modes" {
+    let flash = elevenlabs("eleven_flash_v2_5")
+    let upgraded = effective_voice("[warmly] Hi", flash)
+    assert upgraded.model == "eleven_v3"
+    assert sound_of(upgraded.expression, upgraded.model).stability == 0.5
+    assert upgraded.elevenlabs_voice == .Some("v-me")
+
+    assert effective_voice("Hi [pause 1s] you", flash) == flash
+    assert effective_voice("Hi", flash) == flash
+    let no_voice = flash.clone()
+    no_voice.elevenlabs_voice = .None
+    assert effective_voice("[warmly] Hi", no_voice) == no_voice
+    let system = flash.clone()
+    system.provider = .System
+    assert effective_voice("[warmly] Hi", system) == system
+}
+
+test "the speakable text keeps directions only for Eleven v3, and never pause tags" {
+    let text = "[warmly] Hello [pause 1s] there"
+    assert speakable_text(text, elevenlabs("eleven_v3")) == "[warmly] Hello there"
+    assert speakable_text(text, elevenlabs("eleven_flash_v2_5")) == "Hello there"
+}
+
+test "a beat splits around its pause tags" {
+    assert segments("[warmly] Hello. [pause 0.8s] Welcome [laughs] back. [pause]") == [
+        Segment.Speech { raw: "[warmly] Hello.", clean: "Hello." }
+        Segment.Pause(0.8)
+        Segment.Speech { raw: "Welcome [laughs] back.", clean: "Welcome back." }
+        Segment.Pause(0.6)
+    ]
+    assert segments("[sighs] [pause 1s]") == [Segment.Pause(1.0)]
+    assert segments("Plain") == [Segment.Speech { raw: "Plain", clean: "Plain" }]
+}
+
+test "the tag before the caret is the whole tag, across at most one space" {
+    let text = "Hi [warmly] there"
+    assert tag_before_caret(text, 11) == .Some(mac.Range { start: 3, len: 8 })
+    assert tag_before_caret(text, 12) == .Some(mac.Range { start: 3, len: 9 })
+    assert tag_before_caret(text, 13).is_none()
+    assert tag_before_caret("- [ ] ", 6).is_none()
+    assert tag_before_caret("[[Plan]]", 8).is_none()
+    assert tag_before_caret("[docs](x)", 6).is_none()
+    assert tag_before_caret("", 0).is_none()
+}
+
+test "the catalog filters its presets by prefix" {
+    assert [preset.tag.clone() for preset in presets_matching("WH")] == ["whispers"]
+    assert [preset.tag.clone() for preset in presets_matching("pause")] == ["pause 1s", "pause 2s"]
+    assert presets_matching("").len() == TAG_PRESETS.len()
+}

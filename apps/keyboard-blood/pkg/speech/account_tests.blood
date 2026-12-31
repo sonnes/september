@@ -1,0 +1,192 @@
+/// The account cases of `SpeechTests.swift` in the Swift keyboard. The Keychain
+/// and ElevenLabs are in memory.
+namespace speech
+
+priv const CREDITS: str = """
+{"tier": "creator", "character_count": 38800, "character_limit": 100000,
+ "next_character_count_reset_unix": 1764547200}
+"""
+
+priv const VOICES: str = """
+{"voices": [
+    {"voice_id": "v-me", "name": "My Voice", "category": "cloned"},
+    {"voice_id": "v-sarah", "name": "Sarah", "category": "premade"}
+]}
+"""
+
+/// Answers the last request, and gives its event to the account.
+priv fn answer(mut account: Account, status: i32, body: str)
+    needs { mac.Keychain, mac.ElevenLabs, mac.ElevenLabsControl } {
+    let requests = mac.ElevenLabsControl.requests()
+    let id = requests[requests.len() - 1].id
+    mac.ElevenLabsControl.answer(id, mac.Reply { status, body: std.bytes.of_str(body) })
+    assert account.handle(.ReplyReady(id))
+}
+
+/// An account with the key "good".
+priv fn connected() -> Account needs { mac.Keychain, mac.ElevenLabs, mac.ElevenLabsControl } {
+    let account = Account {}
+    account.connect("good")
+    answer(mut account, 200, CREDITS)
+    answer(mut account, 200, VOICES)
+    account
+}
+
+priv fn saved_key() -> Option<str> needs { mac.Keychain } fails { mac.KeychainError } {
+    mac.Keychain.read(KEY_SERVICE, KEY_ACCOUNT)?
+}
+
+test "connect tests a key before the keyboard keeps it" {
+    provide { mac.Memory } {
+        let account = Account {}
+        account.connect("  bad  ")
+        assert account.status == .Connecting
+        answer(mut account, 401, "")
+        assert saved_key()?.is_none()
+        assert account.status == .Failed(mac.error_message(.Rejected))
+
+        account.connect(" good\n")
+        assert saved_key()?.is_none()
+        answer(mut account, 200, CREDITS)
+        assert saved_key()? == .Some("good")
+        assert account.is_connected()
+        answer(mut account, 200, VOICES)
+        assert account.voices.len() == 2
+        for request in mac.ElevenLabsControl.requests() { assert request.key == "bad" || request.key == "good" }
+    }
+}
+
+test "a new key works even when its voices do not load" {
+    provide { mac.Memory } {
+        let account = Account {}
+        account.connect("good")
+        answer(mut account, 200, CREDITS)
+        answer(mut account, 500, "")
+        assert account.is_connected()
+        assert account.voices.is_empty()
+    }
+}
+
+test "an empty key sends no request" {
+    provide { mac.Memory } {
+        let account = Account {}
+        account.connect(" \n")
+        assert account.status == .Disconnected
+        assert mac.ElevenLabsControl.requests().is_empty()
+    }
+}
+
+test "Use This Key copies the key of the September app one time" {
+    provide { mac.Memory } {
+        mac.Keychain.write(SEPTEMBER_KEY_SERVICE, KEY_ACCOUNT, "desk")?
+        let account = Account {}
+        account.load()
+        assert account.september_has_key
+        assert account.status == .Disconnected
+        assert mac.ElevenLabsControl.requests().is_empty()
+
+        account.use_september_key()
+        answer(mut account, 200, CREDITS)
+        assert saved_key()? == .Some("desk")
+
+        // The copy works after the September app forgets its key.
+        mac.Keychain.delete(SEPTEMBER_KEY_SERVICE, KEY_ACCOUNT)?
+        account.refresh()
+        answer(mut account, 200, CREDITS)
+        assert account.is_connected()
+    }
+}
+
+test "Use This Key with no key in the September app hides the button" {
+    provide { mac.Memory } {
+        let account = Account { september_has_key: true }
+        account.use_september_key()
+        assert !account.september_has_key
+        assert account.status == .Disconnected
+    }
+}
+
+test "a saved key connects at load, and Disconnect forgets it" {
+    provide { mac.Memory } {
+        mac.Keychain.write(KEY_SERVICE, KEY_ACCOUNT, "good")?
+        mac.Keychain.write(SEPTEMBER_KEY_SERVICE, KEY_ACCOUNT, "desk")?
+        let account = Account {}
+        account.load()
+        answer(mut account, 200, CREDITS)
+        answer(mut account, 200, VOICES)
+        let .Connected(subscription) = account.status else { assert false; return }
+        assert subscription.tier == .Some("creator")
+
+        account.disconnect()?
+        assert saved_key()?.is_none()
+        assert mac.Keychain.read(SEPTEMBER_KEY_SERVICE, KEY_ACCOUNT)? == .Some("desk")
+        assert account.status == .Disconnected
+        assert account.voices.is_empty()
+        assert !account.can_speak(VoiceSettings { elevenlabs_voice: .Some("v-me") })
+    }
+}
+
+test "a refresh that fails says why" {
+    provide { mac.Memory } {
+        let account = connected()
+        account.refresh()
+        answer(mut account, 429, "")
+        assert account.status == .Failed(mac.error_message(.QuotaEmpty))
+    }
+}
+
+test "the reply of an old request changes nothing" {
+    provide { mac.Memory } {
+        let account = Account {}
+        account.connect("first")
+        let old = mac.ElevenLabsControl.requests()[0].id
+        account.connect("second")
+        assert mac.ElevenLabsControl.cancelled() == [old]
+        mac.ElevenLabsControl.answer(old, mac.Reply { status: 200, body: std.bytes.of_str(CREDITS) })
+        assert !account.handle(.ReplyReady(old))
+        assert account.status == .Connecting
+        assert saved_key()?.is_none()
+    }
+}
+
+test "ElevenLabs is ready with a key and a voice" {
+    provide { mac.Memory } {
+        let settings = VoiceSettings { elevenlabs_voice: .Some("v-me") }
+        assert !Account {}.can_speak(settings)
+        let account = connected()
+        assert account.can_speak(settings)
+        assert !account.can_speak(VoiceSettings {})
+    }
+}
+
+/// A clock one hour west of UTC.
+layer WestClock: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { -3600 }
+    fn sleep(_d: std.time.Duration) {}
+}
+
+test "the credits text has the plan, the credits left, and the local reset date" {
+    let subscription = mac.Subscription {
+        tier: .Some("creator"), character_count: 38800, character_limit: 100000, resets_at: .Some(1764547200.0)
+    }
+    provide { std.sys.Clock.Fixed } {
+        assert credits_text(subscription) == "Creator plan. 61,200 credits left. Resets on December 1."
+    }
+    provide { WestClock } {
+        assert credits_text(subscription) == "Creator plan. 61,200 credits left. Resets on November 30."
+    }
+}
+
+test "the credits text leaves out what the account does not say" {
+    provide { std.sys.Clock.Fixed } {
+        let bare = mac.Subscription {
+            tier: .None, character_count: 0, character_limit: 1234567, resets_at: .None
+        }
+        assert credits_text(bare) == "1,234,567 credits left."
+        bare.character_count = 1234000
+        bare.resets_at = .Some(1.0e18)
+        assert credits_text(bare) == "567 credits left."
+    }
+}

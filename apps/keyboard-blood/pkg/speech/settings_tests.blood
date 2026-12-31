@@ -1,0 +1,121 @@
+/// The settings cases of `SpeechTests.swift` in the Swift keyboard.
+namespace speech
+
+test "a deprecated model reads as its replacement" {
+    assert model_id("eleven_turbo_v2_5") == "eleven_flash_v2_5"
+    assert model_id("eleven_v3") == "eleven_v3"
+}
+
+test "an Expression sets the stability, and Eleven v3 takes one of three modes" {
+    assert sound_of(.Steady, "eleven_flash_v2_5") == VoiceSound { stability: 0.75, similarity: 0.75 }
+    assert sound_of(.Natural, "eleven_multilingual_v2") == VoiceSound { stability: 0.5, similarity: 0.75 }
+    assert sound_of(.Expressive, "eleven_flash_v2_5").stability == 0.35
+    assert sound_of(.Steady, "eleven_v3").stability == 1.0
+    assert sound_of(.Natural, "eleven_v3").stability == 0.5
+    assert sound_of(.Expressive, "eleven_v3").stability == 0.0
+}
+
+test "the voice settings start with the macOS voice at normal speed and volume" {
+    let settings = VoiceSettings {}
+    assert settings.provider == .System
+    assert settings.system_voice.is_none() && settings.elevenlabs_voice.is_none() && settings.output.is_none()
+    assert settings.model == DEFAULT_MODEL
+    assert settings.expression == .Natural
+    assert settings.speed == 1.0 && settings.volume == 1.0
+}
+
+test "the voice settings keep the speed and the volume in range" {
+    let settings = VoiceSettings {}
+    settings.set_speed(3.0)
+    settings.set_volume(-1.0)
+    assert settings.speed == 1.2 && settings.volume == 0.0
+    settings.set_speed(0.1)
+    settings.set_volume(4.0)
+    assert settings.speed == 0.7 && settings.volume == 1.0
+}
+
+test "the voice settings come back from their JSON" {
+    let settings = VoiceSettings {
+        provider: .ElevenLabs
+        elevenlabs_voice: .Some("v-me")
+        system_voice: .Some("com.apple.voice.premium.en-US.Ava")
+        output: .Some("headphones")
+        model: "eleven_v3"
+        expression: .Expressive
+        speed: 1.1
+        volume: 0.6
+    }
+    assert VoiceSettings.from_json(settings.to_json()) == settings
+    assert VoiceSettings.from_json(VoiceSettings {}.to_json()) == VoiceSettings {}
+}
+
+test "the settings that the Swift keyboard saved load" {
+    let loaded = VoiceSettings.from_json("""
+        {"provider": "elevenLabs", "elevenLabsVoiceID": "v-me", "systemVoiceID": "ava",
+         "outputDeviceUID": "headphones", "modelID": "eleven_multilingual_v2",
+         "expression": "steady", "speed": 0.9, "volume": 0.5}
+    """)
+    assert loaded == VoiceSettings {
+        provider: .ElevenLabs
+        elevenlabs_voice: .Some("v-me")
+        system_voice: .Some("ava")
+        output: .Some("headphones")
+        model: "eleven_multilingual_v2"
+        expression: .Steady
+        speed: 0.9
+        volume: 0.5
+    }
+}
+
+test "saved voice settings from before sound output selection load with the system default" {
+    let loaded = VoiceSettings.from_json("""
+        {"provider": "system", "modelID": "eleven_flash_v2_5", "expression": "natural", "speed": 1.0, "volume": 0.8}
+    """)
+    assert loaded.output.is_none()
+    assert loaded.volume == 0.8
+}
+
+test "a saved Turbo model or an unknown model loads as a model the keyboard offers" {
+    for model in ["eleven_turbo_v2_5", "eleven_turbo_v2", "eleven_unknown"] {
+        let settings = VoiceSettings { model: model.clone() }
+        assert VoiceSettings.from_json(settings.to_json()).model == "eleven_flash_v2_5"
+    }
+}
+
+test "a text that is no settings loads as the standard settings" {
+    for text in ["", "[]", "{\"speed\": \"fast\"}"] {
+        assert VoiceSettings.from_json(text) == VoiceSettings {}
+    }
+}
+
+priv fn voice(id: str, name: str, quality: u8) -> mac.SystemVoice {
+    mac.SystemVoice {
+        id: id.clone(), name: name.clone(), language: "en-US", quality, is_personal: false, is_novelty: false
+    }
+}
+
+test "the voice list shows Personal Voice first, then the English voices, best first" {
+    let french = voice("amelie", "Am\u{e9}lie", 2)
+    french.language = "fr-CA"
+    let novelty = voice("bells", "Bells", 0)
+    novelty.is_novelty = true
+    let personal = voice("me", "My Voice", 0)
+    personal.is_personal = true
+    let listed = listed_voices([
+        voice("sam", "Samantha", 0), voice("ava", "Ava", 2), voice("zoe", "Zoe", 1)
+        voice("evan", "Evan", 1), french, novelty, personal
+    ])
+    assert [voice.id.clone() for voice in listed.personal] == ["me"]
+    assert [voice.id.clone() for voice in listed.system] == ["ava", "evan", "zoe", "sam"]
+}
+
+test "the sound outputs name the system default, and fall back when unplugged" {
+    let speakers = mac.Output { uid: "speakers", name: "Mac Speakers" }
+    let headphones = mac.Output { uid: "headphones", name: "Headphones" }
+    let both: Vec<mac.Output> = [speakers.clone(), headphones]
+    assert default_output_title(both, .Some("speakers")) == "System Default (Mac Speakers)"
+    assert default_output_title(both, .None) == "System Default"
+    assert connected_output(.None, both).is_none()
+    assert connected_output(.Some("headphones"), both) == .Some("headphones")
+    assert connected_output(.Some("headphones"), [speakers]).is_none()
+}

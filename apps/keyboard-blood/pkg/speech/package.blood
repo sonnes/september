@@ -1,0 +1,7 @@
+/// Which voice speaks a text, and what the voice settings hold. It calls macOS
+/// only through the services of `mac`.
+Package {
+    name: "speech"
+    caps: []
+    deps: [Dep { name: "mac", source: .Workspace, allow_ffi: true }]
+}

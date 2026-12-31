@@ -1,0 +1,246 @@
+/// Audio tags, the rules of `packages/core/rules/audio-tags.ts`.
+///
+/// Eleven v3 reads a tag such as `[laughs]` as a direction and does not say it.
+/// Every other voice says the words inside the brackets, so a tag reaches only
+/// Eleven v3. A pause tag never reaches a voice.
+namespace speech
+
+/// The seconds of a `[pause]` with no length.
+pub const DEFAULT_PAUSE: f64 = 0.6
+priv const SHORTEST_PAUSE: f64 = 0.1
+priv const LONGEST_PAUSE: f64 = 10.0
+
+/// A direction to the voice, at its place in a text.
+@derive(Eq)
+pub struct AudioTag {
+    /// The tag with its brackets, in UTF-16 units of the text.
+    pub range: mac.Range
+    /// The words inside the brackets.
+    pub label: str
+    /// The seconds of a pause tag, or none for a direction to the voice.
+    pub pause: Option<f64>
+}
+
+/// A part of a spoken text: words to speak, or a silent wait.
+@derive(Eq)
+pub enum Segment {
+    /// `raw` keeps its directions. `clean` has no tag.
+    Speech { raw: str, clean: str }
+    Pause(f64)
+}
+
+/// The text between two places in UTF-16 units.
+priv fn cut(text: str, start: u64, end: u64) -> str {
+    let part = ""
+    let at: u64 = 0
+    for char in text.chars() {
+        if at >= start && at < end { std.text.push_char(mut part, char) }
+        at += if char >= 0x10000 { 2 } else { 1 }
+    }
+    part
+}
+
+priv fn length(text: str) -> u64 {
+    let units: u64 = 0
+    for char in text.chars() { units += if char >= 0x10000 { 2 } else { 1 } }
+    units
+}
+
+/// The text without the whitespace at its two ends.
+priv fn trimmed(text: str) -> str {
+    let start: Option<u64> = .None
+    let end: u64 = 0
+    let at: u64 = 0
+    for char in text.chars() {
+        at += if char >= 0x10000 { 2 } else { 1 }
+        if std.text.is_whitespace(char) { continue }
+        if start.is_none() { start = .Some(at - if char >= 0x10000 { 2 } else { 1 }) }
+        end = at
+    }
+    if start is .Some(from) { cut(text, from, end) } else { "" }
+}
+
+/// The number of "1.5", "2", or ".5".
+priv fn decimal(text: str) -> Option<f64> {
+    let dots: u64 = 0
+    for i in 0..text.len() {
+        let byte = text.byte(i)
+        if byte == '.' { dots += 1 } else if byte < '0' || byte > '9' { return .None }
+    }
+    if text.is_empty() || dots > 1 || text.ends_with(".") { return .None }
+    .Some(std.num.parse_f64("0$text") catch { std.Malformed { .. } => { return .None } })
+}
+
+/// The seconds of `[pause]`, `[pause 1.5s]`, or `[pause 300ms]`.
+priv fn pause_seconds(label: str) -> Option<f64> {
+    let lower = std.text.lower(label)
+    if lower == "pause" { return .Some(DEFAULT_PAUSE) }
+    if !lower.starts_with("pause") { return .None }
+    let rest = lower["pause".len()..lower.len()]
+    let amount = trimmed(rest)
+    // The word and the number need a space between them.
+    if rest.starts_with(amount) { return .None }
+    let scale: f64 = 1.0
+    let digits = ""
+    if amount.ends_with("ms") {
+        scale = 1000.0
+        digits = amount[0..amount.len() - 2]
+    } else if amount.ends_with("s") {
+        digits = amount[0..amount.len() - 1]
+    } else {
+        return .None
+    }
+    let seconds = decimal(trimmed(digits))? / scale
+    .Some(std.num.clamp(seconds, SHORTEST_PAUSE, LONGEST_PAUSE))
+}
+
+/// The audio tags of a text, in order.
+pub fn audio_tags(text: str) -> Vec<AudioTag> {
+    let tags: Vec<AudioTag> = []
+    for range in mac.audio_tags(text) {
+        let label = trimmed(cut(text, range.start + 1, range.start + range.len - 1))
+        tags.push(AudioTag { range, label: label.clone(), pause: pause_seconds(label) })
+    }
+    tags
+}
+
+/// True when the text holds a direction for the voice, not only pauses.
+pub fn has_direction(text: str) -> bool {
+    for tag in audio_tags(text) {
+        if tag.pause.is_none() { return true }
+    }
+    false
+}
+
+priv fn is_space(char: std.text.Char) -> bool { char == ' ' || char == '\t' }
+
+priv fn is_punctuation(char: std.text.Char) -> bool {
+    match char {
+        ',' | '.' | '!' | '?' | ';' | ':' => true
+        _ => false
+    }
+}
+
+/// Takes the tags out of a text, then the spaces that they leave.
+priv fn without(tags: Vec<AudioTag>, text: str) -> str {
+    if tags.is_empty() { return trimmed(text) }
+    let kept = ""
+    let start: u64 = 0
+    for tag in tags {
+        kept.push(cut(text, start, tag.range.start))
+        kept.push(" ")
+        start = tag.range.start + tag.range.len
+    }
+    kept.push(cut(text, start, length(text)))
+
+    // One space stays between words, and none stays before a punctuation mark.
+    let result = ""
+    let spaces: Vec<std.text.Char> = []
+    for char in kept.chars() {
+        if is_space(char) {
+            spaces.push(char)
+            continue
+        }
+        if !is_punctuation(char) {
+            if spaces.len() == 1 { std.text.push_char(mut result, spaces[0]) }
+            if spaces.len() > 1 { result.push(" ") }
+        }
+        spaces.clear()
+        std.text.push_char(mut result, char)
+    }
+    trimmed(result)
+}
+
+/// The text without its tags, and without the spaces that the tags leave.
+pub fn strip_tags(text: str) -> str { without(audio_tags(text), text) }
+
+/// True when the voice reads tags: Eleven v3 on ElevenLabs.
+pub fn reads_tags(voice: VoiceSettings) -> bool {
+    voice.provider == .ElevenLabs && voice.model == TAG_MODEL
+}
+
+/// The voice for a text. A text with a direction for an ElevenLabs voice speaks
+/// with Eleven v3, so that the voice performs the direction and does not say
+/// the words in the brackets.
+pub fn effective_voice(text: str, settings: VoiceSettings) -> VoiceSettings {
+    let voice = settings.clone()
+    if voice.provider == .ElevenLabs && voice.elevenlabs_voice.is_some() && has_direction(text) {
+        voice.model = TAG_MODEL.clone()
+    }
+    voice
+}
+
+/// The text that this voice gets: never a pause tag, and the other tags only
+/// for a voice that reads them.
+pub fn speakable_text(text: str, voice: VoiceSettings) -> str {
+    if !reads_tags(voice) { return strip_tags(text) }
+    without([tag.clone() for tag in audio_tags(text) if tag.pause.is_some()], text)
+}
+
+priv fn push_speech(mut segments: Vec<Segment>, text: str) {
+    let raw = trimmed(text)
+    let clean = strip_tags(raw)
+    if !clean.is_empty() { segments.push(.Speech { raw, clean }) }
+}
+
+/// The text cut at its pause tags, in order. A part with no words is left out.
+pub fn segments(text: str) -> Vec<Segment> {
+    let parts: Vec<Segment> = []
+    let start: u64 = 0
+    for tag in audio_tags(text) {
+        if tag.pause is .Some(seconds) {
+            push_speech(mut parts, cut(text, start, tag.range.start))
+            parts.push(.Pause(seconds))
+            start = tag.range.start + tag.range.len
+        }
+    }
+    push_speech(mut parts, cut(text, start, length(text)))
+    parts
+}
+
+/// The tag that ends at the caret, across at most one space. Backspace there
+/// removes the whole tag, because a half tag is no word and no direction.
+pub fn tag_before_caret(text: str, caret: u64) -> Option<mac.Range> {
+    for tag in audio_tags(text) {
+        let end = tag.range.start + tag.range.len
+        if end == caret || (end + 1 == caret && cut(text, end, caret) == " ") {
+            return .Some(mac.Range { start: tag.range.start, len: caret - tag.range.start })
+        }
+    }
+    .None
+}
+
+/// A tag that the Write paper offers after `[`.
+@derive(Eq, Show)
+pub struct TagPreset {
+    /// The words inside the brackets.
+    pub tag: str
+    /// Two words that say what the tag does.
+    pub hint: str
+}
+
+/// The tags that the Write paper offers. The user can type any other direction.
+pub const TAG_PRESETS: [TagPreset; 12] = [
+    TagPreset { tag: "warmly", hint: "Kind tone" },
+    TagPreset { tag: "chuckles", hint: "Soft laugh" },
+    TagPreset { tag: "laughs", hint: "Full laugh" },
+    TagPreset { tag: "sighs", hint: "Tired breath" },
+    TagPreset { tag: "whispers", hint: "Hushed voice" },
+    TagPreset { tag: "excited", hint: "Bright energy" },
+    TagPreset { tag: "curious", hint: "Asking tone" },
+    TagPreset { tag: "firmly", hint: "Strong stress" },
+    TagPreset { tag: "softly", hint: "Gentle voice" },
+    TagPreset { tag: "clears throat", hint: "Small reset" },
+    TagPreset { tag: "pause 1s", hint: "Short silence" },
+    TagPreset { tag: "pause 2s", hint: "Long silence" },
+]
+
+/// The presets that start with `prefix`, in any case.
+pub fn presets_matching(prefix: str) -> Vec<TagPreset> {
+    let lower = std.text.lower(prefix)
+    let found: Vec<TagPreset> = []
+    for preset in TAG_PRESETS {
+        if preset.tag.starts_with(lower) { found.push(preset.clone()) }
+    }
+    found
+}

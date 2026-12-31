@@ -1,0 +1,269 @@
+/// The Speaker cases of `SpeechTests.swift` in the Swift keyboard. A test gives
+/// the speaker the events that macOS sends.
+namespace speech
+
+/// The audio "mp3", with a time for each character of "Hi".
+priv const SPEECH: str = """
+{"audio_base64": "bXAz",
+ "alignment": {"characters": ["H", "i"], "character_start_times_seconds": [0.0, 0.1]}}
+"""
+
+priv fn range(start: u64, len: u64) -> mac.Range { mac.Range { start, len } }
+
+priv fn speaking(text: str, word: Option<mac.Range>) -> SpeakerState { .Speaking { text: text.clone(), word } }
+
+priv fn cloud() -> VoiceSettings { VoiceSettings { provider: .ElevenLabs, elevenlabs_voice: .Some("v-me") } }
+
+priv fn ready_account() -> Account { Account { key: .Some("good") } }
+
+/// The texts that the macOS voice got.
+priv fn system_texts() -> Vec<str> needs { mac.VoiceControl } {
+    [speech.text.clone() for speech in mac.VoiceControl.spoken()]
+}
+
+/// The requests for speech.
+priv fn cloud_requests() -> Vec<mac.SpeechRequest> needs { mac.ElevenLabsControl } {
+    let found: Vec<mac.SpeechRequest> = []
+    for request in mac.ElevenLabsControl.requests() {
+        if request.kind is .Speech(speech) { found.push(speech.clone()) }
+    }
+    found
+}
+
+/// Answers the last request, and gives its event to the speaker.
+priv fn answer_speech(mut speaker: Speaker, status: i32, body: str)
+    needs { mac.Voice, mac.Player, mac.ElevenLabs, mac.ElevenLabsControl } {
+    let requests = mac.ElevenLabsControl.requests()
+    let id = requests[requests.len() - 1].id
+    mac.ElevenLabsControl.answer(id, mac.Reply { status, body: std.bytes.of_str(body) })
+    assert speaker.handle(.ReplyReady(id))
+}
+
+test "Speak gives the current word, then the speaker is idle" {
+    provide { mac.Memory } {
+        let speaker = Speaker {}
+        speaker.speak("Can we go", VoiceSettings {}, Account {})
+        assert speaker.state == speaking("Can we go", .None)
+        let id = mac.VoiceControl.spoken()[0].id
+        assert speaker.handle(.Word { speech: id, range: range(0, 3) })
+        assert speaker.handle(.Word { speech: id, range: range(4, 2) })
+        assert system_texts() == ["Can we go"]
+        assert speaker.state == speaking("Can we go", .Some(range(4, 2)))
+        assert speaker.is_speaking()
+
+        assert speaker.handle(.SpeechEnded(id))
+        assert speaker.state == .Idle
+        assert speaker.error.is_none()
+    }
+}
+
+test "the macOS voice gets the voice, the speed, the volume, and the output of the settings" {
+    provide { mac.Memory } {
+        let settings = VoiceSettings { system_voice: .Some("ava"), output: .Some("headphones"), speed: 0.9, volume: 0.4 }
+        let speaker = Speaker {}
+        speaker.speak("Hi", settings, Account {})
+        assert mac.VoiceControl.spoken()[0].options == mac.SpeechOptions {
+            voice: .Some("ava"), speed: 0.9, volume: 0.4, output: .Some("headphones")
+        }
+    }
+}
+
+test "Stop ends the speech at once" {
+    provide { mac.Memory } {
+        let speaker = Speaker {}
+        speaker.speak("Hello", VoiceSettings {}, Account {})
+        speaker.stop()
+        assert speaker.state == .Idle
+        assert mac.VoiceControl.stops() == 1
+        assert speaker.error.is_none()
+        speaker.stop()
+        assert mac.VoiceControl.stops() == 1
+    }
+}
+
+test "Stop ends a request and the audio of ElevenLabs" {
+    provide { mac.Memory } {
+        let speaker = Speaker {}
+        speaker.speak("Hi", cloud(), ready_account())
+        let id = mac.ElevenLabsControl.requests()[0].id
+        speaker.stop()
+        assert mac.ElevenLabsControl.cancelled() == [id]
+        assert !speaker.handle(.ReplyReady(id))
+        assert system_texts().is_empty()
+
+        speaker.speak("Hi", cloud(), ready_account())
+        answer_speech(mut speaker, 200, SPEECH)
+        speaker.stop()
+        assert mac.PlayerControl.stops() == 1
+        assert speaker.state == .Idle
+    }
+}
+
+test "an empty text speaks nothing" {
+    provide { mac.Memory } {
+        let speaker = Speaker {}
+        speaker.speak("  \n ", VoiceSettings {}, Account {})
+        assert system_texts().is_empty()
+        assert speaker.state == .Idle
+    }
+}
+
+test "a new Speak during speech replaces the old speech" {
+    provide { mac.Memory } {
+        let speaker = Speaker {}
+        speaker.speak("One", VoiceSettings {}, Account {})
+        speaker.speak("Two", VoiceSettings {}, Account {})
+        assert system_texts() == ["One", "Two"]
+        assert mac.VoiceControl.stops() == 1
+        let spoken = mac.VoiceControl.spoken()
+        // The late events of the old speech change nothing.
+        assert !speaker.handle(.Word { speech: spoken[0].id, range: range(0, 3) })
+        assert !speaker.handle(.SpeechEnded(spoken[0].id))
+        assert speaker.state == speaking("Two", .None)
+        assert speaker.handle(.SpeechEnded(spoken[1].id))
+        assert speaker.state == .Idle
+    }
+}
+
+test "the macOS voice speaks when ElevenLabs is not the service" {
+    provide { mac.Memory } {
+        let settings = VoiceSettings { elevenlabs_voice: .Some("v-me") }
+        let speaker = Speaker {}
+        speaker.speak("Hi", settings, ready_account())
+        assert system_texts() == ["Hi"]
+        assert cloud_requests().is_empty()
+    }
+}
+
+test "ElevenLabs speaks when it is the service and it is ready" {
+    provide { mac.Memory } {
+        let settings = cloud()
+        settings.expression = .Steady
+        settings.set_speed(1.1)
+        settings.set_volume(0.4)
+        settings.output = .Some("headphones")
+        let speaker = Speaker {}
+        speaker.speak("Hi", settings, ready_account())
+        assert cloud_requests() == [mac.SpeechRequest {
+            voice: "v-me", model: "eleven_flash_v2_5", text: "Hi", stability: 0.75, similarity: 0.75, speed: 1.1
+        }]
+        answer_speech(mut speaker, 200, SPEECH)
+        let played = mac.PlayerControl.played()
+        assert played.len() == 1
+        assert played[0].audio == std.bytes.of_str("mp3")
+        assert played[0].volume == 0.4 && played[0].output == .Some("headphones")
+        assert speaker.handle(.Word { speech: played[0].id, range: range(0, 2) })
+        assert speaker.state == speaking("Hi", .Some(range(0, 2)))
+        assert speaker.handle(.SpeechEnded(played[0].id))
+        assert speaker.state == .Idle
+        assert system_texts().is_empty()
+    }
+}
+
+test "if ElevenLabs fails, the macOS voice speaks the same text and the error shows" {
+    provide { mac.Memory } {
+        let speaker = Speaker {}
+        speaker.speak("Can we go", cloud(), ready_account())
+        answer_speech(mut speaker, 429, "")
+        assert system_texts() == ["Can we go"]
+        assert speaker.error == .Some(mac.error_message(.QuotaEmpty))
+        assert speaker.is_speaking()
+        assert speaker.handle(.SpeechEnded(mac.VoiceControl.spoken()[0].id))
+        assert speaker.state == .Idle
+        assert speaker.error.is_some()
+
+        speaker.speak("Again", cloud(), ready_account())
+        assert speaker.error.is_none()
+    }
+}
+
+test "if the audio of ElevenLabs does not play, the macOS voice speaks" {
+    provide { mac.Memory } {
+        let speaker = Speaker {}
+        speaker.speak("Hi", cloud(), ready_account())
+        answer_speech(mut speaker, 200, "{\"audio_base64\": \"\"}")
+        assert system_texts() == ["Hi"]
+        assert speaker.error == .Some(mac.error_message(.BadResponse))
+    }
+}
+
+test "an ElevenLabs voice that is not set up speaks with the macOS voice and no error" {
+    provide { mac.Memory } {
+        let speaker = Speaker {}
+        speaker.speak("Hi", cloud(), Account {})
+        speaker.speak("Hi", VoiceSettings { provider: .ElevenLabs }, ready_account())
+        assert cloud_requests().is_empty()
+        assert system_texts() == ["Hi", "Hi"]
+        assert speaker.error.is_none()
+    }
+}
+
+test "a tagged text speaks with Eleven v3, and the words map back onto the text" {
+    provide { mac.Memory } {
+        let text = "[warmly] Hi [pause 1s] you"
+        let speaker = Speaker {}
+        speaker.speak(text, cloud(), ready_account())
+        let request = cloud_requests()[0].clone()
+        assert request.text == "[warmly] Hi you"
+        assert request.model == "eleven_v3"
+        answer_speech(mut speaker, 200, SPEECH)
+        let id = mac.PlayerControl.played()[0].id
+        assert speaker.handle(.Word { speech: id, range: range(12, 3) })
+        assert speaker.state == speaking(text, .Some(range(23, 3)))
+    }
+}
+
+test "the macOS voice never says an audio tag, and its words map back onto the text" {
+    provide { mac.Memory } {
+        let speaker = Speaker {}
+        speaker.speak("Hi [laughs] you", VoiceSettings {}, Account {})
+        assert system_texts() == ["Hi you"]
+        let id = mac.VoiceControl.spoken()[0].id
+        assert speaker.handle(.Word { speech: id, range: range(3, 3) })
+        assert speaker.state == speaking("Hi [laughs] you", .Some(range(12, 3)))
+    }
+}
+
+test "if Eleven v3 fails on a tagged text, the macOS voice speaks it without tags" {
+    provide { mac.Memory } {
+        let speaker = Speaker {}
+        speaker.speak("[sighs] Fine.", cloud(), ready_account())
+        answer_speech(mut speaker, 500, "{\"detail\": {\"message\": \"boom\"}}")
+        assert system_texts() == ["Fine."]
+        assert speaker.error == .Some("boom")
+    }
+}
+
+test "a text of tags only is silent on the macOS voice" {
+    provide { mac.Memory } {
+        let speaker = Speaker {}
+        speaker.speak("[sighs]", VoiceSettings {}, Account {})
+        assert system_texts().is_empty()
+        assert speaker.state == .Idle
+    }
+}
+
+test "a macOS voice speaks the sample sentence, and is no speech of the user" {
+    provide { mac.Memory } {
+        let speaker = Speaker {}
+        speaker.preview_voice(.Some("ava"), VoiceSettings { system_voice: .Some("zoe"), volume: 0.5 })
+        let sample = mac.VoiceControl.spoken()[0].clone()
+        assert sample.text == SAMPLE_TEXT
+        assert sample.options.voice == .Some("ava") && sample.options.volume == 0.5
+        assert !speaker.is_speaking()
+        assert speaker.handle(.Word { speech: sample.id, range: range(0, 4) })
+        assert speaker.state == .Idle
+        speaker.speak("Hi", VoiceSettings {}, Account {})
+        assert mac.VoiceControl.stops() == 1
+    }
+}
+
+test "the sample file of a voice plays until Stop" {
+    provide { mac.Memory } {
+        let speaker = Speaker {}
+        speaker.preview_file("https://eleven.test/sarah.mp3", VoiceSettings {})
+        assert mac.PlayerControl.samples() == ["https://eleven.test/sarah.mp3"]
+        speaker.stop()
+        assert mac.PlayerControl.stops() == 1
+    }
+}

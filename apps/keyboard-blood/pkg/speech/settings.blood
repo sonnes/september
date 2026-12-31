@@ -1,0 +1,204 @@
+namespace speech
+
+@derive(Copy, Eq, Show)
+pub enum Provider {
+    /// The macOS voices, which include Personal Voice. Nothing leaves the Mac.
+    System
+    ElevenLabs
+}
+
+/// An ElevenLabs model. The list is `VOICE_MODELS` in
+/// `packages/core/rules/voice.ts`, so a voice sounds the same in the keyboard
+/// and in the September app.
+@derive(Eq, Show)
+pub struct VoiceModel {
+    pub id: str
+    pub name: str
+    /// The text under the name in Settings.
+    pub detail: str
+    /// The ElevenLabs credits that one character costs.
+    pub credits: f64
+}
+
+/// The models, fastest first.
+pub const VOICE_MODELS: [VoiceModel; 3] = [
+    VoiceModel {
+        id: "eleven_flash_v2_5", name: "Eleven Flash v2.5"
+        detail: "Fastest. 0.5 credits for each character.", credits: 0.5
+    },
+    VoiceModel {
+        id: "eleven_multilingual_v2", name: "Eleven Multilingual v2"
+        detail: "Best quality. 1 credit for each character.", credits: 1.0
+    },
+    VoiceModel {
+        id: "eleven_v3", name: "Eleven v3"
+        detail: "Most expressive. Reads audio tags. 1 credit for each character.", credits: 1.0
+    },
+]
+
+/// Flash starts to speak first.
+pub const DEFAULT_MODEL: str = "eleven_flash_v2_5"
+/// The model that reads audio tags. It has no similarity setting, and takes
+/// three stability modes.
+pub const TAG_MODEL: str = "eleven_v3"
+
+/// The model of a saved ID. A deprecated Turbo model reads as its replacement,
+/// and an unknown model reads as the default.
+pub fn model_id(saved: str) -> str {
+    let id = if saved == "eleven_turbo_v2_5" { "eleven_flash_v2_5" } else { saved.clone() }
+    for model in VOICE_MODELS {
+        if model.id == id { return id }
+    }
+    DEFAULT_MODEL.clone()
+}
+
+/// The Expression presets of `EXPRESSIONS` in `packages/core/rules/voice.ts`.
+/// Each one sets the stability and keeps the model.
+@derive(Copy, Eq, Show)
+pub enum Expression {
+    Steady
+    Natural
+    Expressive
+}
+
+/// The stability and the similarity that ElevenLabs reads.
+@derive(Copy, Eq, Show)
+pub struct VoiceSound {
+    pub stability: f64
+    pub similarity: f64
+}
+
+/// The sound of an Expression. Eleven v3 takes Robust, Natural, or Creative.
+pub fn sound_of(expression: Expression, model: str) -> VoiceSound {
+    let v3 = model == TAG_MODEL
+    let stability = match expression {
+        .Steady => if v3 { 1.0 } else { 0.75 }
+        .Natural => 0.5
+        .Expressive => if v3 { 0.0 } else { 0.35 }
+    }
+    VoiceSound { stability, similarity: 0.75 }
+}
+
+/// The speeds that an ElevenLabs voice takes, `SPEED_RANGE` in
+/// `packages/core/rules/voice.ts`. The macOS voice uses the same range.
+pub const SLOWEST: f64 = 0.7
+pub const FASTEST: f64 = 1.2
+
+/// How the keyboard speaks. It keeps a macOS voice even when ElevenLabs speaks,
+/// because the macOS voice speaks when ElevenLabs fails.
+@derive(Eq, Show)
+pub struct VoiceSettings {
+    pub provider: Provider = .System
+    /// A macOS voice ID, or none for the default voice of the Mac.
+    pub system_voice: Option<str> = .None
+    pub elevenlabs_voice: Option<str> = .None
+    /// The UID of a sound output, or none for the default output of the Mac.
+    pub output: Option<str> = .None
+    pub model: str = "eleven_flash_v2_5"
+    pub expression: Expression = .Natural
+    /// Set it with `set_speed`, which keeps it in range.
+    pub speed: f64 = 1.0
+    /// Set it with `set_volume`, which keeps it in range.
+    pub volume: f64 = 1.0
+}
+
+pub fn VoiceSettings.set_speed(mut settings: VoiceSettings, speed: f64) {
+    settings.speed = std.num.clamp(speed, SLOWEST, FASTEST)
+}
+
+pub fn VoiceSettings.set_volume(mut settings: VoiceSettings, volume: f64) {
+    settings.volume = std.num.clamp(volume, 0.0, 1.0)
+}
+
+/// The settings as the Swift keyboard saves them.
+@derive(std.Json)
+priv struct SavedSettings {
+    provider: str = "system"
+    @std.Json(rename: "systemVoiceID")
+    system_voice: Option<str>
+    @std.Json(rename: "elevenLabsVoiceID")
+    elevenlabs_voice: Option<str>
+    @std.Json(rename: "outputDeviceUID")
+    output: Option<str>
+    @std.Json(rename: "modelID")
+    model: str = "eleven_flash_v2_5"
+    expression: str = "natural"
+    speed: f64 = 1.0
+    volume: f64 = 1.0
+}
+
+/// The settings as JSON, for the settings store of the app.
+pub fn VoiceSettings.to_json(settings: VoiceSettings) -> str {
+    std.json.encode(SavedSettings {
+        provider: match settings.provider { .System => "system", .ElevenLabs => "elevenLabs" }
+        system_voice: settings.system_voice.clone()
+        elevenlabs_voice: settings.elevenlabs_voice.clone()
+        output: settings.output.clone()
+        model: settings.model.clone()
+        expression: match settings.expression {
+            .Steady => "steady"
+            .Natural => "natural"
+            .Expressive => "expressive"
+        }
+        speed: settings.speed
+        volume: settings.volume
+    })
+}
+
+/// The settings of a saved JSON text. A text that is no settings gives the
+/// standard settings.
+pub fn VoiceSettings.from_json(text: str) -> VoiceSettings {
+    let saved = std.json.decode<SavedSettings>(text) catch { std.json.Bad { .. } => { return VoiceSettings {} } }
+    let settings = VoiceSettings {
+        provider: if saved.provider == "elevenLabs" { .ElevenLabs } else { .System }
+        system_voice: saved.system_voice.clone()
+        elevenlabs_voice: saved.elevenlabs_voice.clone()
+        output: saved.output.clone()
+        model: model_id(saved.model)
+        expression: match saved.expression {
+            "steady" => .Steady
+            "expressive" => .Expressive
+            _ => .Natural
+        }
+    }
+    settings.set_speed(saved.speed)
+    settings.set_volume(saved.volume)
+    settings
+}
+
+/// The Personal Voices, and the English voices that are not novelty voices.
+@derive(Eq, Show)
+pub struct ListedVoices {
+    pub personal: Vec<mac.SystemVoice>
+    /// Best quality first, then by name.
+    pub system: Vec<mac.SystemVoice>
+}
+
+/// The macOS voices as the Voice page lists them.
+pub fn listed_voices(voices: Vec<mac.SystemVoice>) -> ListedVoices {
+    let personal = [voice.clone() for voice in voices if voice.is_personal]
+    let system = [
+        voice.clone() for voice in voices
+        if !voice.is_personal && !voice.is_novelty && voice.language.starts_with("en")
+    ]
+    system.sort_by { a, b =>
+        if a.quality != b.quality { b.quality.cmp(a.quality) } else { std.text.cmp(a.name, b.name) }
+    }
+    ListedVoices { personal, system }
+}
+
+/// The label of the option that follows the default sound output of macOS.
+pub fn default_output_title(outputs: Vec<mac.Output>, default_uid: Option<str>) -> str {
+    for output in outputs {
+        if default_uid == .Some(output.uid.clone()) { return "System Default (${output.name})" }
+    }
+    "System Default"
+}
+
+/// The saved output when it is connected, or none for the system default.
+pub fn connected_output(saved: Option<str>, outputs: Vec<mac.Output>) -> Option<str> {
+    for output in outputs {
+        if saved == .Some(output.uid.clone()) { return saved.clone() }
+    }
+    .None
+}

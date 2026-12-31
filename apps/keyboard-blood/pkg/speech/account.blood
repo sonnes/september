@@ -1,0 +1,215 @@
+namespace speech
+
+/// The Keychain item with the ElevenLabs key of the keyboard.
+pub const KEY_SERVICE: str = "app.september.keyboard.blood"
+/// The September desktop app keeps its key here. See
+/// `apps/desktop/src-tauri/src/providers.rs`.
+pub const SEPTEMBER_KEY_SERVICE: str = "com.september.desktop"
+pub const KEY_ACCOUNT: str = "elevenlabs"
+
+@derive(Eq, Show)
+pub enum AccountStatus {
+    Disconnected
+    Connecting
+    Connected(mac.Subscription)
+    /// The message says why. It never holds the key.
+    Failed(str)
+}
+
+/// The request in progress.
+priv enum AccountStep {
+    None
+    /// The credits for a key that the user pasted. The key is not saved yet.
+    TestKey { id: u64, key: str }
+    /// The voices after `TestKey`. The account works without them.
+    FirstVoices(u64)
+    Credits(u64)
+    Voices(u64)
+}
+
+/// The ElevenLabs connection of the keyboard: the key, the credits, and the
+/// voices of the account. A call sends a request, and `handle` reads the reply.
+pub struct Account {
+    pub status: AccountStatus = .Disconnected
+    pub voices: Vec<mac.ElevenLabsVoice> = []
+    /// True when the September app on this Mac has an ElevenLabs key.
+    pub september_has_key: bool = false
+    /// The key in memory. Nothing logs it, and only the Keychain saves it.
+    priv key: Option<str> = .None
+    priv step: AccountStep = .None
+}
+
+pub fn Account.new() -> Account { Account {} }
+
+pub fn Account.is_connected(account: Account) -> bool { account.status is .Connected(_) }
+
+/// Stops the request in progress, so that an old reply changes nothing.
+priv fn stop_step(mut account: Account) needs { mac.ElevenLabs } {
+    match account.step {
+        .None => {}
+        .TestKey { id, .. } | .FirstVoices(id) | .Credits(id) | .Voices(id) => mac.ElevenLabs.cancel(id)
+    }
+    account.step = .None
+}
+
+/// Reads the saved key and checks it with ElevenLabs.
+pub fn Account.load(mut account: Account) needs { mac.Keychain, mac.ElevenLabs } {
+    account.september_has_key = mac.Keychain.contains(SEPTEMBER_KEY_SERVICE, KEY_ACCOUNT)
+    let saved = mac.Keychain.read(KEY_SERVICE, KEY_ACCOUNT) catch {
+        mac.KeychainError { message, .. } => {
+            account.status = .Failed(message)
+            return
+        }
+    }
+    account.key = saved
+    account.refresh()
+}
+
+/// Reads the credits and the voices again with the saved key.
+pub fn Account.refresh(mut account: Account) needs { mac.ElevenLabs } {
+    stop_step(mut account)
+    match account.key {
+        .Some(key) => account.step = .Credits(mac.ElevenLabs.subscription(key))
+        .None => account.status = .Disconnected
+    }
+}
+
+/// Tests a pasted key with ElevenLabs. The Keychain gets it only if it works.
+pub fn Account.connect(mut account: Account, pasted: str) needs { mac.ElevenLabs } {
+    let key = trimmed(pasted)
+    if key.is_empty() { return }
+    stop_step(mut account)
+    account.status = .Connecting
+    account.step = .TestKey { id: mac.ElevenLabs.subscription(key), key }
+}
+
+/// Copies the key of the September app one time. macOS asks the user to let the
+/// keyboard read it.
+pub fn Account.use_september_key(mut account: Account) needs { mac.Keychain, mac.ElevenLabs } {
+    let copied = mac.Keychain.read(SEPTEMBER_KEY_SERVICE, KEY_ACCOUNT) catch {
+        mac.KeychainError { message, .. } => {
+            account.status = .Failed(message)
+            return
+        }
+    }
+    match copied {
+        .Some(key) => account.connect(key)
+        .None => account.september_has_key = false
+    }
+}
+
+/// Forgets the key of the keyboard. The key of the September app stays.
+pub fn Account.disconnect(mut account: Account) needs { mac.Keychain, mac.ElevenLabs } fails { mac.KeychainError } {
+    stop_step(mut account)
+    account.key = .None
+    account.voices = []
+    account.status = .Disconnected
+    account.september_has_key = mac.Keychain.contains(SEPTEMBER_KEY_SERVICE, KEY_ACCOUNT)
+    mac.Keychain.delete(KEY_SERVICE, KEY_ACCOUNT)?
+}
+
+priv fn read_tested_key(mut account: Account, reply: mac.Reply, key: str) needs { mac.Keychain, mac.ElevenLabs } {
+    try {
+        let subscription = mac.subscription_in(reply)?
+        mac.Keychain.write(KEY_SERVICE, KEY_ACCOUNT, key)?
+        account.key = .Some(key.clone())
+        account.status = .Connected(subscription)
+        account.step = .FirstVoices(mac.ElevenLabs.voices(key))
+    } catch {
+        mac.KeychainError { message, .. } => account.status = .Failed(message)
+        error => account.status = .Failed(mac.error_message(error))
+    }
+}
+
+/// Reads the reply of a request. False when the event is not for the account.
+pub fn Account.handle(mut account: Account, event: mac.Event) -> bool needs { mac.Keychain, mac.ElevenLabs } {
+    let .ReplyReady(ready) = event else { return false }
+    match std.mem.replace(mut account.step, .None) {
+        .TestKey { id, key } if id == ready => read_tested_key(mut account, mac.ElevenLabs.take(id), key)
+        .FirstVoices(id) if id == ready => {
+            account.voices = mac.voices_in(mac.ElevenLabs.take(id)) ?? []
+        }
+        .Credits(id) if id == ready => {
+            match try mac.subscription_in(mac.ElevenLabs.take(id)) {
+                .Ok(subscription) => {
+                    account.status = .Connected(subscription)
+                    if account.key is .Some(key) { account.step = .Voices(mac.ElevenLabs.voices(key)) }
+                }
+                .Err(error) => account.status = .Failed(mac.error_message(error))
+            }
+        }
+        .Voices(id) if id == ready => {
+            match try mac.voices_in(mac.ElevenLabs.take(id)) {
+                .Ok(voices) => account.voices = voices
+                .Err(error) => account.status = .Failed(mac.error_message(error))
+            }
+        }
+        step => {
+            account.step = step
+            return false
+        }
+    }
+    true
+}
+
+/// True when ElevenLabs has what it needs to speak: a key and a voice.
+pub fn Account.can_speak(account: Account, settings: VoiceSettings) -> bool {
+    account.key.is_some() && settings.elevenlabs_voice.is_some()
+}
+
+/// Asks for the speech of a text, and gives the ID of the request. None when
+/// the account has no key or the settings have no voice.
+priv fn request_speech(account: Account, text: str, settings: VoiceSettings) -> Option<u64> needs { mac.ElevenLabs } {
+    let key = account.key.clone()?
+    let voice = settings.elevenlabs_voice.clone()?
+    let sound = sound_of(settings.expression, settings.model)
+    let request = mac.SpeechRequest {
+        voice
+        model: settings.model.clone()
+        text: text.clone()
+        stability: sound.stability
+        similarity: sound.similarity
+        speed: settings.speed
+    }
+    .Some(mac.ElevenLabs.speech(request, key))
+}
+
+/// The end of the times that `std.time.Timestamp` holds, in the year 2255. A
+/// later date in a reply is an error of the service, and does not show.
+priv const LATEST_RESET: f64 = 9.0e9
+
+/// "61,200"
+priv fn grouped(number: u64) -> str {
+    let digits = "$number"
+    let result = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { result.push(",") }
+        result.push(digits[i..i + 1])
+    }
+    result
+}
+
+/// "Creator plan. 61,200 credits left. Resets on December 1." The date is in
+/// the time zone of the Mac.
+pub fn credits_text(subscription: mac.Subscription) -> str needs { std.sys.Clock } {
+    let parts: Vec<str> = []
+    if subscription.tier is .Some(tier) {
+        if !tier.is_empty() {
+            let name = ""
+            for char in tier.chars() {
+                std.text.push_char(mut name, if name.is_empty() { std.text.upper_char(char) } else { char })
+            }
+            parts.push("$name plan.")
+        }
+    }
+    parts.push("${grouped(mac.credits_left(subscription))} credits left.")
+    if subscription.resets_at is .Some(seconds) && seconds >= 0.0 && seconds < LATEST_RESET {
+        let reset = std.time.Timestamp { ns: seconds.to_i64() * 1_000_000_000 }
+        // With no time zone, the text leaves the date out.
+        if (try std.time.local(reset)) is .Ok(local) {
+            let day: u8 = local.date.day
+            parts.push("Resets on ${std.time.month_long(local.date.month)} $day.")
+        }
+    }
+    std.text.join(parts, " ")
+}

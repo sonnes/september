@@ -1,0 +1,171 @@
+namespace speech
+
+/// `VOICE_SAMPLE_TEXT` in `packages/core/rules/voice.ts`.
+pub const SAMPLE_TEXT: str = "This is how I sound today."
+
+@derive(Eq)
+pub enum SpeakerState {
+    Idle
+    /// `word` is the UTF-16 range of the current word in `text`, or none before
+    /// the first word.
+    Speaking { text: str, word: Option<mac.Range> }
+}
+
+/// What makes the sound now.
+@derive(Copy)
+priv enum Sound {
+    None
+    /// ElevenLabs makes the audio.
+    Request(u64)
+    /// The audio of ElevenLabs plays.
+    Audio(u64)
+    /// A macOS voice speaks.
+    System(u64)
+    /// A macOS voice speaks the sample sentence.
+    SystemSample(u64)
+    /// The sample file of an ElevenLabs voice plays.
+    FileSample
+}
+
+/// Speaks a text with the voice of the settings.
+///
+/// If ElevenLabs fails, the macOS voice speaks the same text, and `error` says
+/// why ElevenLabs failed. The speaker also plays the samples of the Voice page,
+/// so that two voices never speak at the same time.
+pub struct Speaker {
+    pub state: SpeakerState = .Idle
+    /// Why ElevenLabs failed during the last speech. A new speech clears it.
+    pub error: Option<str> = .None
+    priv sound: Sound = .None
+    /// The settings of the speech in progress.
+    priv voice: VoiceSettings = VoiceSettings {}
+    /// The text that the voice got. It can lack tags that `state` still has.
+    priv spoken: str = ""
+}
+
+pub fn Speaker.new() -> Speaker { Speaker {} }
+
+pub fn Speaker.is_speaking(speaker: Speaker) -> bool { speaker.state is .Speaking { .. } }
+
+/// Speaks a text. A speech in progress stops first.
+pub fn Speaker.speak(mut speaker: Speaker, text: str, settings: VoiceSettings, account: Account)
+    needs { mac.Voice, mac.Player, mac.ElevenLabs } {
+    speaker.stop()
+    if trimmed(text).is_empty() { return }
+    speaker.error = .None
+    speaker.state = .Speaking { text: text.clone(), word: .None }
+    speaker.voice = settings.clone()
+    if settings.provider == .ElevenLabs {
+        let voice = effective_voice(text, settings)
+        let spoken = if audio_tags(text).is_empty() { text.clone() } else { speakable_text(text, voice) }
+        if request_speech(account, spoken, voice) is .Some(id) {
+            speaker.sound = .Request(id)
+            speaker.spoken = spoken
+            return
+        }
+    }
+    speak_with_system(mut speaker)
+}
+
+/// Ends the speech or the sample at once.
+pub fn Speaker.stop(mut speaker: Speaker) needs { mac.Voice, mac.Player, mac.ElevenLabs } {
+    match speaker.sound {
+        .None => {}
+        .Request(id) => mac.ElevenLabs.cancel(id)
+        .Audio(_) | .FileSample => mac.Player.stop()
+        .System(_) | .SystemSample(_) => mac.Voice.stop()
+    }
+    finish(mut speaker)
+}
+
+/// Speaks the sample sentence with a macOS voice.
+pub fn Speaker.preview_voice(mut speaker: Speaker, voice: Option<str>, settings: VoiceSettings)
+    needs { mac.Voice, mac.Player, mac.ElevenLabs } {
+    speaker.stop()
+    let sample = settings.clone()
+    sample.system_voice = voice.clone()
+    speaker.sound = .SystemSample(mac.Voice.speak(SAMPLE_TEXT, options_of(sample)))
+}
+
+/// Plays the sample file of an ElevenLabs voice. It costs no credits.
+pub fn Speaker.preview_file(mut speaker: Speaker, address: str, settings: VoiceSettings)
+    needs { mac.Voice, mac.Player, mac.ElevenLabs } {
+    speaker.stop()
+    if mac.Player.play_url(address, settings.volume, settings.output) { speaker.sound = .FileSample }
+}
+
+/// Follows a speech. False when the event is not for the speaker.
+pub fn Speaker.handle(mut speaker: Speaker, event: mac.Event) -> bool needs { mac.Voice, mac.Player, mac.ElevenLabs } {
+    match event {
+        .ReplyReady(ready) => {
+            if !(speaker.sound is .Request(id) && id == ready) { return false }
+            play_reply(mut speaker, mac.ElevenLabs.take(ready))
+        }
+        .Word { speech, range } => {
+            if playing(speaker) != .Some(speech) { return false }
+            if speaker.state is .Speaking { text, .. } {
+                let word: Option<mac.Range> = if speaker.spoken == text { .Some(range) } else { mac.map_word(range, speaker.spoken, text) }
+                speaker.state = .Speaking { text: text.clone(), word }
+            }
+        }
+        .SpeechEnded(speech) => {
+            if playing(speaker) != .Some(speech) { return false }
+            finish(mut speaker)
+        }
+        _ => { return false }
+    }
+    true
+}
+
+/// The ID of the speech that sends words now.
+priv fn playing(speaker: Speaker) -> Option<u64> {
+    match speaker.sound {
+        .Audio(id) | .System(id) | .SystemSample(id) => .Some(id)
+        .None | .Request(_) | .FileSample => .None
+    }
+}
+
+priv fn finish(mut speaker: Speaker) {
+    speaker.sound = .None
+    speaker.state = .Idle
+    speaker.spoken = ""
+}
+
+priv fn options_of(voice: VoiceSettings) -> mac.SpeechOptions {
+    mac.SpeechOptions {
+        voice: voice.system_voice.clone()
+        speed: voice.speed
+        volume: voice.volume
+        output: voice.output.clone()
+    }
+}
+
+/// Speaks the text of the state with the macOS voice, which never gets a tag.
+priv fn speak_with_system(mut speaker: Speaker) needs { mac.Voice } {
+    let .Speaking { text, .. } = speaker.state else { return }
+    let plain = if audio_tags(text).is_empty() { text.clone() } else { strip_tags(text) }
+    if plain.is_empty() {
+        finish(mut speaker)
+        return
+    }
+    speaker.sound = .System(mac.Voice.speak(plain, options_of(speaker.voice)))
+    speaker.spoken = plain
+    speaker.state = .Speaking { text: text.clone(), word: .None }
+}
+
+/// Plays the audio of a reply, or speaks with the macOS voice when it fails.
+priv fn play_reply(mut speaker: Speaker, reply: mac.Reply) needs { mac.Voice, mac.Player } {
+    try {
+        let speech = mac.speech_in(reply, speaker.spoken)?
+        let id = mac.Player.play(speech.audio, speech.words, speaker.voice.volume, speaker.voice.output)
+        match id {
+            .Some(playing) => speaker.sound = .Audio(playing)
+            .None => fail mac.ElevenLabsError.BadResponse
+        }
+    } catch {
+        error => {
+            speaker.error = .Some(mac.error_message(error))
+            speak_with_system(mut speaker)
+        }
+    }
+}
