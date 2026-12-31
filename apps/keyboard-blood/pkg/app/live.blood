@@ -1,0 +1,487 @@
+/// The running app: the session, the windows, the menu bar item, and the
+/// files. `App.receive` does each message, and `App.declare` says which
+/// windows and timers there are.
+namespace app
+
+@derive(Copy, Eq, Hash, Show)
+pub enum WindowId {
+    Keyboard
+    Panel { panel: keys.DetachedPanel }
+    Settings
+}
+
+/// The items of the menu bar item.
+@derive(Copy, Eq)
+priv enum MenuChoice { Toggle, Write, Arrange, Settings, Rainbow, Mono, Permission, Quit }
+
+priv const MENU_CHOICES: [MenuChoice; 8] = [.Toggle, .Write, .Arrange, .Settings, .Rainbow, .Mono, .Permission, .Quit]
+
+priv const CLIPBOARD_INTERVAL: std.time.Duration = std.time.millis(500)
+priv const TRUST_INTERVAL: std.time.Duration = std.time.millis(2000)
+priv const CARET_BLINK: std.time.Duration = std.time.millis(600)
+priv const MINUTE: std.time.Duration = std.time.millis(60_000)
+
+/// `NSFloatingWindowLevel`. The panels are one level higher, because the clear
+/// corners of the keyboard window reach over them.
+priv const PANEL_LEVEL: i32 = 4
+
+/// The windows that a change draws again.
+@derive(Copy, Eq, Show)
+pub enum Redraw { Nothing, Keyboard, Everything }
+
+/// When each poll comes next. A poll that is off starts again from its full
+/// interval.
+priv struct Polls {
+    clipboard: Poll = Poll { interval: CLIPBOARD_INTERVAL }
+    trust: Poll = Poll { interval: TRUST_INTERVAL }
+    caret: Poll = Poll { interval: CARET_BLINK }
+    minute: Poll = Poll { interval: MINUTE }
+}
+
+@derive(Copy)
+priv struct Poll {
+    interval: std.time.Duration
+    next: Option<std.time.Instant> = .None
+}
+
+/// True when the poll is due. Then the next one is an interval away.
+priv fn Poll.take(mut p: Poll, is_on: bool, now: std.time.Instant) -> bool {
+    if !is_on { p.next = .None }
+    let is_due = if p.next is .Some(next) { next <= now } else { false }
+    if is_on && (is_due || p.next.is_none()) { p.next = .Some(later(now, p.interval)) }
+    is_due
+}
+
+/// What the app set on a window through `mac.App`.
+@derive(Eq)
+priv struct Dress {
+    grip: mac.Rect
+    /// A new shape needs a new shadow.
+    shape: str
+}
+
+pub struct App {
+    pub session: Session
+    pub places: Places
+    pub settings: SettingsWindow = SettingsWindow {}
+    pub is_shown: bool = true
+    pub is_ending: bool = false
+    pub is_dark: bool = true
+    pub now: Now
+    priv saved: SavedPlaces
+    priv store: Store
+    priv screens: Vec<mac.Screen>
+    priv reduces_motion: bool = false
+    priv is_caret_on: bool = true
+    priv own_pid: i32
+    /// The folder with the panels of the Accessibility Keyboard.
+    priv import_folder: str
+    /// The app that gets the focus back when the Settings window closes.
+    priv previous: Option<i32> = .None
+    priv wants_front: bool = false
+    priv dresses: Map<str, Dress> = Map.new()
+    priv polls: Polls = Polls {}
+    priv redraw: Redraw = .Everything
+}
+
+/// Opens the session from the files of `store`, and starts to follow macOS.
+pub fn App.start(mut db: data.Database, move resources: Resources, move store: Store, own_pid: i32, import_folder: str, now: Now) -> App
+    needs { Parts, mac.Hardware, std.sys.Fs } {
+    let state = store.state()
+    let screens = mac.Windows.screens()
+    let session = Session.open(mut db, move resources, store.settings(), store.voice(), state.private_text, now)
+    session.is_trusted = mac.App.is_trusted()
+    let a = App {
+        places: Places.open(session, state.places, screens)
+        session: move session
+        now
+        saved: state.places
+        store: move store
+        screens
+        own_pid
+        import_folder: import_folder.clone()
+    }
+    a.read_look()
+    a.session.own_frames = a.places.own_frames(a.session)
+    mac.App.start()
+    mac.Layout.start()
+    let _ = mac.InputMethod.start()
+    mac.Focus.start()
+    mac.Hardware.start()
+    a.session.account.load()
+    a.show_menu()
+    a
+}
+
+priv fn App.read_look(mut a: App) needs { mac.App } {
+    a.is_dark = mac.App.is_dark()
+    a.reduces_motion = mac.App.reduces_motion()
+}
+
+// The work with no press
+
+/// Takes the events of macOS and does what is due. `ui` draws every window
+/// again after each message, so this work does not go through it.
+pub fn App.work(mut a: App, mut db: data.Database, now: Now)
+    needs { Parts, mac.Events, std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio } {
+    a.receive(mut db, .Events, now)
+    if a.session.deadline(now) is .Some(at) && at <= now.at { a.receive(mut db, .Tick, now) }
+    if a.polls.clipboard.take(a.session.settings.clipboard_history, now.at) { a.receive(mut db, .PollClipboard, now) }
+    if a.polls.trust.take(true, now.at) { a.receive(mut db, .PollTrust, now) }
+    if a.polls.caret.take(a.blinks(), now.at) { a.receive(mut db, .Blink, now) }
+    if a.polls.minute.take(a.shows_ages(), now.at) { a.receive(mut db, .Minute, now) }
+}
+
+/// The time until `work` has something to do again, if no event comes before.
+pub fn App.sleep_time(a: App, now: Now) -> std.time.Duration {
+    let next = a.session.deadline(now)
+    for poll in [a.polls.clipboard, a.polls.trust, a.polls.caret, a.polls.minute] { next = sooner(next, poll.next) }
+    let .Some(at) = next else { return TRUST_INTERVAL }
+    std.time.Duration { ns: if at > now.at { (at.ns - now.at.ns).to_i64() } else { 0 } }
+}
+
+/// The windows that the work since the last call changed.
+pub fn App.take_redraw(mut a: App) -> Redraw { std.mem.replace(mut a.redraw, .Nothing) }
+
+/// Tells `ui` which windows to draw again. A hidden window waits until it
+/// shows.
+pub fn App.redraw_windows(mut a: App, mut runner: ui.app.Runner<WindowId, Msg>) -> bool {
+    let change = a.take_redraw()
+    if change is .Nothing { return false }
+    if a.is_shown { runner.invalidate(.Keyboard) }
+    if change is .Everything {
+        if a.shows_panels() { for panel in keys.DETACHED_PANELS { runner.invalidate(.Panel(panel)) } }
+        if a.settings.is_open { runner.invalidate(.Settings) }
+    }
+    true
+}
+
+priv fn App.draws(mut a: App, change: Redraw) {
+    if change is .Everything || a.redraw is .Nothing { a.redraw = change }
+}
+
+priv fn App.shows_ages(a: App) -> bool { a.session.board.mode is .Talk || a.session.is_history_open }
+
+// Messages
+
+pub fn App.receive(mut a: App, mut db: data.Database, move msg: Msg, now: Now)
+    needs { Parts, mac.Events, std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio } {
+    a.now = now
+    let mode = a.session.board.mode
+    let size = a.session.settings.key_size
+    let style = a.session.settings.style
+    let trusted = a.session.is_trusted
+    let change: Redraw = .Everything
+    match move msg {
+        .Down(control) => {
+            a.is_caret_on = true
+            a.session.down(mut db, control, now)
+        }
+        .Up(control) => a.session.up(control)
+        .Press(control) => a.press(mut db, control, now)
+        .Settings(action) => {
+            a.settings.act(mut a.session, mut db, action, a.import_folder, now)
+            if a.settings.page is .Accessibility { a.session.is_trusted = mac.App.is_trusted() }
+        }
+        .CloseSettings => a.close_settings()
+        .Events => {
+            change = .Nothing
+            for event in mac.Events.take() {
+                if !(event is .PointerMoved(_) | .PointerClicked(_)) { change = .Everything }
+                a.happened(mut db, event, now)
+            }
+            for event in write.Write.take() {
+                change = .Everything
+                a.write_happened(mut db, event, now)
+            }
+        }
+        .Tick => a.session.tick(mut db, now)
+        .PollClipboard => { if !a.session.poll_clipboard(mut db, now) { change = .Nothing } }
+        .PollTrust => {
+            a.session.is_trusted = mac.App.is_trusted()
+            if a.session.is_trusted == trusted { change = .Nothing }
+        }
+        .Blink => {
+            a.is_caret_on = !a.is_caret_on
+            change = .Keyboard
+        }
+        .Minute => {}
+        .Quit => a.quit(mut db, now)
+    }
+    a.draws(change)
+    if a.session.is_trusted && !trusted { mac.Focus.refollow() }
+    if a.session.settings.key_size != size {
+        a.places.key_size_changed(a.session, a.screens)
+        if a.shows_panels() { a.arrange(false) }
+        a.keep_keyboard_place()
+    } else if a.session.board.mode != mode || a.session.is_trusted != trusted {
+        a.places.fit(a.session, a.screens)
+    }
+    if a.session.settings.style != style { a.show_menu() }
+    a.session.own_frames = if a.is_shown { a.places.own_frames(a.session) } else { [] }
+    if a.session.account.status is .Connected(subscription) { a.settings.credits = speech.credits_text(subscription) }
+    a.save()
+}
+
+priv fn App.press(mut a: App, mut db: data.Database, control: Control, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    match control {
+        .Write => a.show_write()
+        .Arrange => a.arrange(true)
+        .Settings => a.open_settings(mut db, now)
+        .AskTrust => mac.App.ask_trust()
+        .IntelligenceSettings => { let _ = mac.App.open_url(data.INTELLIGENCE_SETTINGS_URL) }
+        _ => a.session.press(mut db, control, now)
+    }
+}
+
+priv fn App.happened(mut a: App, mut db: data.Database, event: mac.Event, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    if a.session.sound_event(mut db, event, now) { return }
+    match event {
+        .AppChanged(app) => a.session.app_activated(mut db, app, a.own_pid, now)
+        .FocusChanged => {
+            a.session.focus_moved(mut db, now)
+            a.session.field_changed(mut db, mac.Focus.field(), now)
+        }
+        .FieldChanged => {
+            a.is_caret_on = true
+            a.session.field_changed(mut db, mac.Focus.field(), now)
+        }
+        .ContextReady(id) => a.session.screen_ready(mut db, id, now)
+        .LayoutChanged => a.session.layout_changed(mut db, now)
+        .OtherInput => a.session.other_input(mut db, now)
+        .HardwareModifiers(bits) => a.session.hardware_modifiers(mut db, bits, now)
+        .PointerMoved(point) => a.session.board.pointer.moved(keys.Point { x: point.x, y: point.y }, now.at)
+        .PointerClicked(point) => a.session.board.pointer.clicked(keys.Point { x: point.x, y: point.y })
+        .CandidatesReady(id) => a.session.words_ready(id)
+        .PredictionsReady(id) => a.session.sentences_ready(id, now)
+        .PersonalVoiceAnswered | .OutputsChanged => a.settings.refresh()
+        .MenuChosen(id) => { if id < MENU_CHOICES.len() { a.choose(mut db, MENU_CHOICES[id], now) } }
+        .WindowMoved(title) => { if mac.App.frame(title) is .Some(frame) { a.window_moved(title, frame) } }
+        .Woke | .BecameActive => a.session.refresh_availability(mut db, now)
+        .AppearanceChanged => a.read_look()
+        .ScreensChanged => {
+            a.screens = mac.Windows.screens()
+            a.places.key_size_changed(a.session, a.screens)
+        }
+        .Quit => a.quit(mut db, now)
+        .ReplyReady(_) | .Word { .. } | .SpeechEnded(_) => {}
+    }
+}
+
+/// A change in Write. The windows of Write are no windows of `ui`.
+priv fn App.write_happened(mut a: App, mut db: data.Database, event: write.Event, now: Now) needs { Parts, std.sys.Fs } {
+    let state = write.Write.state()
+    match event {
+        // The app in front may have come forward while Write had the focus.
+        .KeyChanged => { if a.session.write_key_changed(mut db, state, mac.Focus.front_app(), a.own_pid, now) { mac.Focus.refollow() } }
+        .ScreenChanged | .CaretMoved => {
+            a.is_caret_on = true
+            a.session.write_changed(mut db, state, now)
+        }
+        .WindowClosed => {}
+    }
+}
+
+/// Releases the modifiers that the keyboard holds down in macOS. If they stay
+/// down, each key of the hardware keyboard becomes a shortcut.
+priv fn App.quit(mut a: App, mut db: data.Database, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    a.session.release_modifiers(mut db, now)
+    a.session.speaker.stop()
+    write.Write.save()
+    a.is_ending = true
+}
+
+// The windows
+
+pub fn App.shows_panels(a: App) -> bool { a.is_shown && keys.shows_panels(a.session.board.mode, a.session.board.key_size) }
+
+priv fn App.window_moved(mut a: App, title: str, frame: mac.Rect) {
+    if !a.places.moved(a.session, title, frame) { return }
+    if title == KEYBOARD_TITLE { a.keep_keyboard_place() } else { a.keep_panel_places() }
+}
+
+priv fn App.keep_keyboard_place(mut a: App) { a.saved.keyboard = .Some(mac.Point { x: a.places.corner.x, y: a.places.corner.y }) }
+
+priv fn App.keep_panel_places(mut a: App) {
+    for panel in keys.DETACHED_PANELS {
+        if a.places.panels.lookup(panel) is .Some(corner) { a.saved.panels.insert(panel.name(), mac.Point { x: corner.x, y: corner.y }) }
+    }
+}
+
+/// Moves the panels around the keys, where the keyboard is now.
+priv fn App.arrange(mut a: App, is_animated: bool) needs { mac.App } {
+    a.places.arrange(a.session, a.screens)
+    a.keep_panel_places()
+    if !is_animated || a.reduces_motion || !a.shows_panels() { return }
+    for panel in keys.DETACHED_PANELS {
+        let frame = a.places.panel_frame(a.session, panel)
+        let _ = mac.App.set_frame(panel.frame_name(), mac.Rect { x: frame.x, y: frame.y, w: std.f64.ceil(frame.width), h: std.f64.ceil(frame.height) }, true)
+    }
+}
+
+/// Opens Write out of the input bar. If the keyboard is hidden, Write opens
+/// from the bottom of the screen.
+priv fn App.show_write(mut a: App) needs { write.Write } {
+    let screen = a.places.screen(a.session, a.screens)
+    let bar: Option<write.Rect> = .None
+    let floor = screen.y
+    if a.is_shown {
+        bar = .Some(to_write(a.places.bar_frame(a.session)))
+        floor = a.places.keyboard_frame(a.session).max_y()
+    }
+    write.Write.show(write.Place { bar, floor, screen: to_write(screen), margin: WINDOW_MARGIN })
+}
+
+/// Opens the Settings window, or brings it to the front. It takes the
+/// focus.
+priv fn App.open_settings(mut a: App, mut db: data.Database, now: Now) needs { Parts, std.sys.Fs } {
+    a.session.refresh_availability(mut db, now)
+    a.wants_front = true
+    if a.settings.is_open { return }
+    if a.session.front is .Some(app) { a.previous = .Some(app.pid) }
+    a.settings.is_open = true
+    a.settings.sentence_count = a.session.engine.history.len()
+    a.settings.refresh()
+}
+
+priv fn App.close_settings(mut a: App) needs { Parts } {
+    if mac.App.frame(SETTINGS_TITLE) is .Some(frame) { a.saved.settings = .Some(frame) }
+    a.session.speaker.stop()
+    a.settings.is_open = false
+    a.settings.sheet = .None
+    a.settings.api_key.clear()
+    a.settings.text.clear()
+    a.wants_front = false
+    if std.mem.take(mut a.previous) is .Some(pid) { let _ = mac.App.activate(pid) }
+}
+
+/// Says which windows are open.
+pub fn App.declare(a: App, mut sh: ui.app.Shell<WindowId, Msg>) {
+    let theme: ui.tokens.Theme = if a.is_dark { .Dark } else { .Light }
+    let motion: ui.MotionPref = if a.reduces_motion { .Reduced } else { .Full }
+    sh.window_with(.Keyboard, KEYBOARD_TITLE, floating(a.places.keyboard_frame(a.session), a.is_shown, theme, motion))
+    for panel in keys.DETACHED_PANELS {
+        sh.window_with(.Panel(panel), panel.frame_name(), floating(a.places.panel_frame(a.session, panel), a.shows_panels(), theme, motion))
+    }
+    if a.settings.is_open {
+        let size = keys.metrics.settings.WINDOW_SIZE
+        let initial_size = ui.Size { w: size.width.to_f32(), h: size.height.to_f32() }
+        let min: Option<ui.Size> = .Some(initial_size)
+        let initial_origin: Option<ui.app.Point> = .None
+        if a.saved.settings is .Some(frame) {
+            initial_size = ui.Size { w: frame.w.to_f32(), h: frame.h.to_f32() }
+            initial_origin = .Some(ui.app.Point.new(frame.x.to_f32(), frame.y.to_f32()))
+        }
+        sh.window_with(.Settings, SETTINGS_TITLE, ui.app.WindowSpec {
+            kind: .Standard { initial_size, initial_origin, min, close: .Ask }
+            theme
+            motion
+            capacity: CAPACITY
+        })
+        sh.on_close(.CloseSettings)
+    }
+    sh.on_quit(.Quit)
+}
+
+/// The views have many nodes, so each window gets room for them.
+priv const CAPACITY: u64 = 4096
+
+priv fn floating(frame: keys.Rect, visible: bool, theme: ui.tokens.Theme, motion: ui.MotionPref) -> ui.app.WindowSpec {
+    let size = ui.Size { w: frame.width.to_f32(), h: frame.height.to_f32() }
+    let origin = ui.app.Point.new(frame.x.to_f32(), frame.y.to_f32())
+    ui.app.WindowSpec { kind: .OverlayHud { size, origin: .Some(origin), level: .Floating, visible }, theme, motion, capacity: CAPACITY }
+}
+
+/// The caret holds still when the user asked macOS for less motion.
+priv fn App.blinks(a: App) -> bool {
+    a.is_shown && !a.reduces_motion && a.session.bar.is_visible && a.session.shortcuts.is_empty()
+}
+
+pub fn App.draw(a: App, window: WindowId, mut v: ui.View<Msg>) {
+    let k = Ink { is_dark: a.is_dark, date: a.now.date, is_caret_on: a.is_caret_on || !a.blinks() }
+    match window {
+        .Keyboard => draw_screen(Ink { scale: a.places.scale, ..k }, a.session, mut v)
+        .Panel(panel) => draw_panel(k, a.session, panel, mut v)
+        .Settings => draw_settings(k, a.session, a.settings, mut v)
+    }
+}
+
+/// Does what `ui` does not do for a window: the grip, the shadow, the level,
+/// and the focus of the Settings window. Call it after each turn of the loop.
+pub fn App.dress_windows(mut a: App) needs { mac.App } {
+    let s = a.session
+    let shape = "${s.board.mode} ${s.bar.is_visible} ${s.is_history_open} ${s.shortcuts.len()} ${s.is_trusted} ${a.is_shown}"
+    let grip = a.places.keyboard_grip(a.session)
+    a.dress(KEYBOARD_TITLE, Dress { grip, shape }, .None)
+    for panel in keys.DETACHED_PANELS {
+        a.dress(panel.frame_name(), Dress { grip: panel_grip(panel_size(panel, a.session)), shape: "${a.shows_panels()}" }, .Some(PANEL_LEVEL))
+    }
+    if a.wants_front && mac.App.bring_to_front(SETTINGS_TITLE) { a.wants_front = false }
+}
+
+priv fn App.dress(mut a: App, title: str, dress: Dress, level: Option<i32>) needs { mac.App } {
+    if a.dresses.lookup(title) is .Some(old) && old == dress { return }
+    if !mac.App.set_grip(title, dress.grip) { return }
+    let _ = mac.App.set_shadow(title, true)
+    if level is .Some(height) { let _ = mac.App.set_level(title, height) }
+    a.dresses.insert(title.clone(), dress.clone())
+}
+
+// The menu bar item
+
+priv fn App.show_menu(a: App) needs { mac.App } { mac.App.set_menu("keyboard", "September Keyboard", a.menu()) }
+
+fn App.menu(a: App) -> Vec<mac.MenuItem> {
+    let is_mono = a.session.settings.style is .Mono
+    let line = mac.MenuItem {}
+    [
+        choice_item(.Toggle, if a.is_shown { "Hide Keyboard" } else { "Show Keyboard" })
+        line.clone()
+        choice_item(.Write, "Write")
+        choice_item(.Arrange, "Arrange Panels")
+        mac.MenuItem { key: ",", ..choice_item(.Settings, "Settings…") }
+        mac.MenuItem { id: MENU_CHOICES.len(), title: "Style" }
+        mac.MenuItem { depth: 1, checked: !is_mono, ..choice_item(.Rainbow, "Rainbow") }
+        mac.MenuItem { depth: 1, checked: is_mono, ..choice_item(.Mono, "Mono") }
+        line
+        choice_item(.Permission, "Accessibility Permission…")
+        mac.MenuItem { key: "q", ..choice_item(.Quit, "Quit September Keyboard") }
+    ]
+}
+
+priv fn choice_item(choice: MenuChoice, title: str) -> mac.MenuItem {
+    let id: u64 = 0
+    while MENU_CHOICES[id] != choice { id += 1 }
+    mac.MenuItem { id, title: title.clone() }
+}
+
+priv fn App.choose(mut a: App, mut db: data.Database, choice: MenuChoice, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    match choice {
+        .Toggle => {
+            a.is_shown = !a.is_shown
+            // The keyboard can show on another screen now.
+            if a.is_shown {
+                a.screens = mac.Windows.screens()
+                a.places.fit(a.session, a.screens)
+            }
+            a.show_menu()
+        }
+        .Write => a.press(mut db, .Write, now)
+        .Arrange => a.press(mut db, .Arrange, now)
+        .Settings => a.press(mut db, .Settings, now)
+        .Rainbow => a.settings.act(mut a.session, mut db, .Style(.Rainbow), a.import_folder, now)
+        .Mono => a.settings.act(mut a.session, mut db, .Style(.Mono), a.import_folder, now)
+        .Permission => mac.App.ask_trust()
+        .Quit => a.quit(mut db, now)
+    }
+}
+
+// The files
+
+/// An error names no text of the user.
+priv fn App.save(mut a: App) needs { std.sys.Fs, std.sys.Stdio } {
+    let state = SavedState { private_text: a.session.panel.make_new_text_private, places: a.saved.clone() }
+    a.store.save(a.session.settings, a.session.voice, state) catch {
+        std.sys.IoError { .. } => std.sys.Stdio.eprintln("The keyboard could not save its settings.")
+    }
+}

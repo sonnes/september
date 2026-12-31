@@ -1,0 +1,78 @@
+/// The panels, the accents, and the rules for the text on screen. They are the
+/// JSON files of the Swift app.
+namespace app
+
+pub struct Resources {
+    pub text: keys.PanelDefinition
+    pub system: keys.PanelDefinition
+    pub phrases: keys.PanelDefinition
+    /// The keys of the paper, the desk, and Present of Write.
+    pub paper: keys.PanelDefinition
+    pub desk: keys.PanelDefinition
+    pub present: keys.PanelDefinition
+    pub accents: keys.AccentTable
+    pub rules: Map<str, keys.ContextRule>
+}
+
+/// The name of a file that the app cannot read, and why.
+@derive(Eq, Show)
+pub struct BrokenResource {
+    pub file: str
+    pub reason: str
+}
+
+/// Reads the files from `folder`, which has the folders `Panels`, `Accents`,
+/// and `Context`. A broken file is an error, so a panel is never silently
+/// empty.
+pub fn Resources.load(folder: str) -> Resources needs { std.sys.Fs } fails { BrokenResource } {
+    let accents = parsed_accents(read_file(folder, "Accents/en.json")?)?
+    let rules: Map<str, keys.ContextRule> = Map.new()
+    for bundle in ["net.whatsapp.WhatsApp"] {
+        let file = "Context/$bundle.json"
+        rules.insert(bundle.clone(), parsed_rule(file, read_file(folder, file)?)?)
+    }
+    Resources {
+        text: read_panel(folder, "text")?
+        system: read_panel(folder, "system")?
+        phrases: read_panel(folder, "phrases")?
+        paper: read_panel(folder, "write")?
+        desk: read_panel(folder, "write-documents")?
+        present: read_panel(folder, "write-present")?
+        accents
+        rules
+    }
+}
+
+/// The chords that the keypads already have.
+pub fn Resources.keypad_shortcuts(r: Resources) -> Set<keys.Shortcut> {
+    let shortcuts: Set<keys.Shortcut> = Set.new()
+    for shortcut in r.text.shortcuts() { let _ = shortcuts.insert(shortcut.clone()) }
+    for shortcut in r.system.shortcuts() { let _ = shortcuts.insert(shortcut.clone()) }
+    for shortcut in keys.clipboard_shortcuts() { let _ = shortcuts.insert(shortcut.clone()) }
+    shortcuts
+}
+
+priv fn read_panel(folder: str, name: str) -> keys.PanelDefinition needs { std.sys.Fs } fails { BrokenResource } {
+    let file = "Panels/$name.json"
+    keys.PanelDefinition.from_json(read_file(folder, file)?) catch {
+        e => fail BrokenResource { file, reason: "it has no valid panel" }
+    }
+}
+
+priv fn parsed_accents(text: str) -> keys.AccentTable fails { BrokenResource } {
+    keys.AccentTable.from_json(text) catch {
+        std.json.Bad { .. } => fail BrokenResource { file: "Accents/en.json", reason: "it has no valid JSON" }
+    }
+}
+
+priv fn parsed_rule(file: str, text: str) -> keys.ContextRule fails { BrokenResource } {
+    keys.ContextRule.from_json(text) catch {
+        e => fail BrokenResource { file: file.clone(), reason: "it has no valid rule" }
+    }
+}
+
+priv fn read_file(folder: str, file: str) -> str needs { std.sys.Fs } fails { BrokenResource } {
+    std.sys.Fs.read_text(std.path.join(folder, file)) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => fail BrokenResource { file: file.clone(), reason: "the app cannot read it" }
+    }
+}

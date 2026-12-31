@@ -1,0 +1,192 @@
+/// The keys, with the word row or the accents of a held letter above them.
+namespace app
+
+/// The height of the keys, from their rows. With the words off there is no
+/// word row.
+fn keys_height(s: Session) -> f64 {
+    let height = keys.metrics.keyboard.PADDING * 2.0 - keys.metrics.ROW_SPACING
+    if s.settings.word_predictions { height += WORD_ROW_HEIGHT + keys.metrics.ROW_SPACING }
+    for row in keys.layout_rows(s.board.key_size) { height += row_height(row) + keys.metrics.ROW_SPACING }
+    height
+}
+
+fn keys_width() -> f64 { keys.metrics.KEYBOARD_WIDTH + keys.metrics.keyboard.PADDING * 2.0 }
+
+priv fn row_height(row: keys.KeyRow) -> f64 {
+    let height: f64 = 0.0
+    for key in row.keys { height = std.f64.max(height, key.kind.size().height) }
+    height
+}
+
+priv const WORD_ROW_HEIGHT: f64 =
+    keys.metrics.predictions.WORD_HEIGHT
+        + keys.metrics.predictions.WORD_ROW_LINE_PADDING
+        + keys.metrics.predictions.WORD_ROW_BOTTOM_SPACING
+
+fn draw_keyboard(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    let style = v.style(k.surface(Surface {
+        fill: keys.tokens.PANEL_BACKGROUND
+        stroke: .Some(keys.tokens.PANEL_STROKE)
+        radius: keys.metrics.KEYBOARD_CORNER_RADIUS
+    }))
+    let padding = keys.metrics.keyboard.PADDING
+    let pad = ui.Insets { left: 0.0, top: k.pt(padding), right: k.pt(padding), bottom: k.pt(padding) }
+    v.col("keys", ui.Box { style, w: k.fixed(keys_width()), h: k.fixed(keys_height(s)), gap: k.pt(keys.metrics.ROW_SPACING), pad }) { mut v =>
+        if s.settings.word_predictions || !s.board.accent_choices.is_empty() {
+            v.row("header", ui.Box { h: k.fixed(WORD_ROW_HEIGHT), pad: ui.Insets { left: k.pt(padding) } }) { mut v =>
+                if s.board.accent_choices.is_empty() { draw_words(k, s, mut v) } else { draw_accents(k, s, mut v) }
+            }
+        }
+        for row in keys.layout_rows(s.board.key_size) { draw_row(k, s, row, mut v) }
+    }
+    v.describe_label("Keyboard")
+}
+
+priv fn draw_row(k: Ink, s: Session, row: keys.KeyRow, mut v: ui.View<Msg>) {
+    let widths = row.widths(keys.metrics.KEYBOARD_WIDTH, keys.metrics.ROW_SPACING)
+    let tint = s.board.style.tint(row.id)
+    let height = row_height(row)
+    v.row_at("row", row_number(row.id), ui.Box { h: k.fixed(height) }) { mut v =>
+        // The accent line is in the padding of the keyboard, left of the row.
+        let left = keys.metrics.keyboard.PADDING + keys.metrics.keyboard.ROW_ACCENT_OFFSET
+        v.spacer("before", k.fixed(left), .Fill)
+        let line = keys.metrics.keyboard.ROW_ACCENT_WIDTH
+        if s.board.style.draws_row_accent() {
+            let style = v.style(ui.Style { bg: .Some(k.color(over(tint.opacity(keys.metrics.keyboard.ROW_ACCENT_OPACITY), keys.tokens.PANEL_BACKGROUND))), corners: .Sharp })
+            v.rect("accent", ui.Box { style, w: k.fixed(line), h: .Fill })
+            v.decorative()
+        } else {
+            v.spacer("accent", k.fixed(line), .Fill)
+        }
+        v.spacer("after", k.fixed(-keys.metrics.keyboard.ROW_ACCENT_OFFSET - line), .Fill)
+        v.row("keys", ui.Box { h: .Fill, gap: k.pt(keys.metrics.ROW_SPACING) }) { mut v =>
+            for i in 0..row.keys.len() { draw_key(k, s, row.keys[i], tint, widths[i], mut v) }
+        }
+        v.describe_label("${std.text.ascii_lower_str("${row.id}")} row")
+    }
+}
+
+fn row_number(row: keys.RowId) -> u64 {
+    match row { .Function => 0, .Number => 1, .Qwerty => 2, .Home => 3, .Shift => 4, .Bottom => 5 }
+}
+
+priv fn draw_key(k: Ink, s: Session, key: keys.KeyDefinition, tint: keys.ThemeColor, width: f64, mut v: ui.View<Msg>) {
+    let face = key.face(s.board.modifiers, s.board.key_map)
+    let control: Control = .Key(key.id.clone())
+    let is_active = !(face.look is .Off)
+    let is_plain = key.kind is .Standard || key.kind is .Dual
+    let rest = if is_plain { keys.tokens.KEY } else { keys.tokens.KEY_SPECIAL }
+    let style = v.style(k.surface(Surface {
+        fill: match face.look {
+            .Locked => keys.tokens.KEY_LOCKED
+            .Latched => keys.tokens.KEY_ACTIVE
+            .Off => if s.is_pressed(control) { keys.tokens.KEY.pressed() } else { rest }
+        }
+        stroke: .Some(if is_active { keys.tokens.ACCENT } else if is_plain { keys.tokens.STROKE_STANDARD } else { keys.tokens.STROKE_SPECIAL })
+        under: .Some(keys.tokens.PANEL_BACKGROUND)
+        radius: keys.metrics.KEY_CORNER_RADIUS
+        casts_shadow: true
+    }))
+    let box = k.centred(width, key.kind.size().height, style)
+    v.col(key.id, ui.Box { gap: k.pt(keys.metrics.DUAL_LABEL_GAP), ..box }) { mut v =>
+        draw_glyphs(k, key, face, if is_active && key.kind is .Special { keys.tokens.ACCENT } else { tint }, mut v)
+        if face.look is .Locked {
+            let bar = keys.metrics.LOCK_BAR_SIZE
+            let fill = v.style(ui.Style { bg: .Some(k.color(keys.tokens.ACCENT)), corners: .Capsule })
+            v.rect("lock", ui.Box { style: fill, w: k.fixed(bar.width), h: k.fixed(bar.height) })
+            v.decorative()
+        }
+    }
+    if key.acts_on_release() { on_up(mut v, face.accessibility_label, control) } else { on_down(mut v, face.accessibility_label, control) }
+}
+
+priv fn draw_glyphs(k: Ink, key: keys.KeyDefinition, face: keys.KeyFace, color: keys.ThemeColor, mut v: ui.View<Msg>) {
+    let font = match key.kind {
+        .Standard => keys.KeyKind.Standard.font()
+        .Dual => if face.secondary.is_some() { keys.KeyKind.Dual.font() } else { keys.KeyKind.Standard.font() }
+        // A label of one character is a symbol, such as ⌘ or ⇧.
+        .Special => if is_one_character(key.label) { keys.fonts.KEY_SYMBOL } else { keys.KeyKind.Special.font() }
+        .Function => keys.KeyKind.Function.font()
+    }
+    if face.secondary is .Some(symbol) {
+        k.text(mut v, "secondary", symbol, keys.fonts.KEY_SECONDARY_LABEL, keys.tokens.DUAL_SECONDARY)
+        v.decorative()
+    }
+    match face.glyph {
+        .Text(text) => {
+            k.text(mut v, "glyph", text, font, color)
+            v.decorative()
+        }
+        .Symbol(name) => k.symbol(mut v, "glyph", name, font, color)
+    }
+}
+
+priv fn is_one_character(text: str) -> bool { !text.is_empty() && std.text.next_grapheme(text, 0) == text.len() }
+
+// The word row
+
+priv fn draw_words(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    let width = k.fixed(keys.metrics.KEYBOARD_WIDTH)
+    shown(mut v, s.bar.is_visible, width, k.fixed(WORD_ROW_HEIGHT), "words") { mut v =>
+        let words = [each.word.clone() for each in s.engine.words]
+        let fit = data.WordRowFit.new(words, keys.metrics.KEYBOARD_WIDTH) { word, is_best => k.width(mut v, word, word_font(is_best)) }
+        let height = keys.metrics.predictions.WORD_HEIGHT
+        v.row("words", ui.Box { h: k.fixed(height), gap: k.pt(keys.metrics.predictions.WORD_SPACING) }) { mut v =>
+            for i in 0..fit.indices.len() { draw_word(k, s, fit.indices[i], fit.widths[i], mut v) }
+            if fit.empty_width is .Some(empty) && empty > 0.0 {
+                let dash = keys.metrics.EMPTY_SLOT_DASH
+                k.empty_slot(mut v, "empty", empty, height, keys.metrics.predictions.WORD_CORNER_RADIUS, dash[0], dash[1], keys.tokens.PANEL_BACKGROUND)
+            }
+        }
+        v.spacer("above", .Fill, k.fixed(keys.metrics.predictions.WORD_ROW_LINE_PADDING - keys.metrics.predictions.STROKE_WIDTH))
+        let line = v.style(ui.Style { bg: .Some(k.color(over(keys.tokens.PANEL_STROKE, keys.tokens.PANEL_BACKGROUND))), corners: .Sharp })
+        v.rect("line", ui.Box { style: line, h: k.fixed(keys.metrics.predictions.STROKE_WIDTH) })
+        v.decorative()
+    }
+}
+
+priv fn word_font(is_best: bool) -> keys.Font {
+    if is_best { keys.fonts.WORD_COMPLETION_BEST } else { keys.fonts.WORD_COMPLETION }
+}
+
+priv fn draw_word(k: Ink, s: Session, index: u64, width: f64, mut v: ui.View<Msg>) {
+    let word = s.engine.words[index].clone()
+    let control: Control = .Word(word.clone())
+    let is_best = index == 0
+    let style = v.style(k.surface(Surface {
+        fill: if s.is_pressed(control) { keys.tokens.KEY_ACTIVE } else { keys.tokens.KEY }
+        stroke: .Some(if word.kind is .Correction { keys.tokens.ACCENT } else { keys.tokens.STROKE_STANDARD })
+        stroke_width: keys.metrics.predictions.STROKE_WIDTH
+        under: .Some(keys.tokens.PANEL_BACKGROUND)
+        radius: keys.metrics.predictions.WORD_CORNER_RADIUS
+    }))
+    v.col_ix(index, k.centred(width, keys.metrics.predictions.WORD_HEIGHT, style)) { mut v =>
+        k.text(mut v, "word", word.word, word_font(is_best), if is_best { keys.tokens.ACCENT } else { keys.tokens.KEY_TEXT })
+        v.decorative()
+    }
+    on_down(mut v, word.spoken_label(), control)
+}
+
+// The accents of a held letter
+
+priv fn draw_accents(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    let side = keys.metrics.predictions.ACCENT_TILE
+    v.row("accents", ui.Box { h: k.fixed(side), gap: k.pt(keys.metrics.predictions.WORD_SPACING) }) { mut v =>
+        for choice in s.board.accent_choices {
+            let control: Control = .Accent(choice.clone())
+            let style = v.style(k.surface(Surface {
+                fill: if s.is_pressed(control) { keys.tokens.KEY_ACTIVE } else { keys.tokens.KEY }
+                stroke: .Some(keys.tokens.ACCENT)
+                stroke_width: keys.metrics.predictions.STROKE_WIDTH
+                under: .Some(keys.tokens.PANEL_BACKGROUND)
+                radius: keys.metrics.predictions.WORD_CORNER_RADIUS
+            }))
+            v.col(choice, k.centred(side, side, style)) { mut v =>
+                k.text(mut v, "accent", choice, keys.fonts.WORD_COMPLETION, keys.tokens.KEY_TEXT)
+                v.decorative()
+            }
+            on_down(mut v, choice, control)
+        }
+    }
+    v.describe_label("Accents")
+}

@@ -1,0 +1,207 @@
+/// The services of `data` and `keys` over the services of `mac`.
+namespace app
+
+/// What a request to `mac` was for. An answer of macOS carries the ID that
+/// macOS gave, and the engine knows only its own ID.
+pub service Requests {
+    /// The words of a request, with their places in the text of the field.
+    fn words(id: u64) -> Option<FoundWords>
+    /// The ID that the engine gave to a request for sentences.
+    fn sentences(id: u64) -> Option<u64>
+}
+
+pub struct FoundWords {
+    pub id: u64
+    pub words: Vec<data.WordCandidate>
+}
+
+priv struct WordsRequest {
+    mac_id: u64
+    id: u64
+    request: data.CandidateRequest
+}
+
+pub layer SentenceSplitter.Mac: data.SentenceSplitter needs { mac.Language } {
+    fn split(text: str) -> Vec<str> { mac.Language.sentences(text) }
+}
+
+pub layer SpellChecker.Mac: data.SpellChecker, data.SentenceModel, Requests needs { mac.Language, mac.Layout, mac.Intelligence } {
+    let asked: Shared<Mutex<Option<WordsRequest>>> = Shared.new_mutex(.None)
+    // The ID of macOS and the ID of the engine of the last request.
+    let thinking: Shared<Mutex<Option<(u64, u64)>>> = Shared.new_mutex(.None)
+
+    fn find_words(request: data.CandidateRequest, id: u64) {
+        let language: Option<str> = .None
+        if mac.Layout.read() is .Some(layout) { language = layout.language.clone() }
+        let mac_id = mac.Language.candidates(request.text, request.caret, language)
+        asked.with_mutex { mut last => last = .Some(WordsRequest { mac_id, id, request: request.clone() }) }
+    }
+
+    fn record(response: data.WordResponse, word: data.WordCompletion) {
+        mac.Language.record(word.word, word.partial, response is .Accepted)
+    }
+
+    fn words(id: u64) -> Option<FoundWords> {
+        let found = [candidate.clone() for candidate in mac.Language.take_candidates(id)]
+        asked.with_mutex { mut last =>
+            if last is .Some(sent) && sent.mac_id == id {
+                .Some(FoundWords { id: sent.id, words: [word_candidate(each, sent.request) for each in found] })
+            } else {
+                .None
+            }
+        }
+    }
+
+    fn availability() -> data.Availability {
+        match mac.Intelligence.state() {
+            .Ready => .Ready
+            .Off => .Off
+            .NotReady => .ModelNotReady
+            .NotSupported => .NotSupported
+        }
+    }
+
+    fn ask(prompt: data.SuggestionPrompt, id: u64) {
+        let old = thinking.with_mutex { mut last => last }
+        if old is .Some(pair) { mac.Intelligence.cancel(pair.0) }
+        let mac_id = mac.Intelligence.predict(prompt.instructions, prompt.prompt, data.PREDICTION_COUNT)
+        thinking.with_mutex { mut last => last = .Some((mac_id, id)) }
+    }
+
+    fn sentences(id: u64) -> Option<u64> {
+        thinking.with_mutex { mut last => if last is .Some(pair) && pair.0 == id { .Some(pair.1) } else { .None } }
+    }
+}
+
+/// `NSTextCheckingType` bits.
+priv const CORRECTION_KINDS: u64 = 0x2 | 0x100 | 0x200
+priv const EMOJI_KIND: u64 = 0x4000
+
+priv fn word_candidate(found: mac.Candidate, request: data.CandidateRequest) -> data.WordCandidate {
+    let range: Option<data.TextRange> = .None
+    if found.range is .Some(r) { range = .Some(request.context_range(data.TextRange { at: r.start, len: r.len })) }
+    data.WordCandidate {
+        text: found.text.clone()
+        emoji: found.kind & EMOJI_KIND != 0
+        range
+        correction: found.kind & CORRECTION_KINDS != 0
+    }
+}
+
+/// The text near the field, from the nodes that `mac` read. An element is a
+/// position in the list.
+pub layer ScreenReader.Nodes(nodes: Vec<mac.Node>): keys.ScreenReader {
+    fn role(element: u64) -> str { nodes[element].role.clone() }
+    fn subrole(element: u64) -> str { nodes[element].subrole.clone() ?? "" }
+    fn identifier(element: u64) -> str { nodes[element].identifier.clone() ?? "" }
+    fn children(element: u64) -> Vec<u64> { child_nodes(nodes, element) }
+    fn text(element: u64, attribute: keys.ContextAttribute) -> Option<str> {
+        match attribute {
+            .Value => nodes[element].value.clone()
+            .Description => nodes[element].description.clone()
+            .Title => nodes[element].title.clone()
+            .Placeholder => nodes[element].placeholder.clone()
+        }
+    }
+    // `mac` stops its own read after a time limit.
+    fn is_expired() -> bool { false }
+}
+
+/// The nodes come in the order of the tree, with their depth.
+fn child_nodes(nodes: Vec<mac.Node>, element: u64) -> Vec<u64> {
+    let found: Vec<u64> = []
+    let depth = nodes[element].depth
+    for i in element + 1..nodes.len() {
+        if nodes[i].depth <= depth { break }
+        if nodes[i].depth == depth + 1 { found.push(i) }
+    }
+    found
+}
+
+/// The path from the focused element up to the window. A read for a rule gives
+/// the field alone, and then the window as a second root.
+fn path_nodes(nodes: Vec<mac.Node>) -> Vec<u64> {
+    let count = nodes.len()
+    let path: Vec<u64> = [count - 1 - i for i in 0..count if nodes[count - 1 - i].on_path]
+    for i in 1..count { if nodes[i].depth == 0 { path.push(i) } }
+    path
+}
+
+// A `needs` list can name one group of layers, but then it needs each service
+// that these layers give. The layers of `mac` for the tests also give their
+// controls, so the group below has layers that give one service each.
+
+/// Every service that the session calls.
+pub layer Parts = {
+    mac.App.Null,
+    mac.InputMethod.Null,
+    mac.Intelligence.Null,
+    mac.Keychain.Memory,
+    mac.Language.Null,
+    mac.Layout.Null,
+    mac.Outputs.Null,
+    mac.Windows.Null,
+    Clipboard.Silent,
+    ElevenLabs.Silent,
+    Focus.Silent,
+    Keys.Silent,
+    Player.Silent,
+    Voice.Silent,
+    write.Write.Null,
+    SentenceSplitter.Mac,
+    SpellChecker.Mac,
+}
+
+/// The layers over `mac`. The app provides them with the layers of `mac`.
+pub layer Joined = { SentenceSplitter.Mac, SpellChecker.Mac }
+
+priv layer Clipboard.Silent: mac.Clipboard {
+    fn change_count() -> i64 { 0 }
+    fn types() -> Vec<str> { [] }
+    fn text() -> Option<str> { .None }
+    fn write(text: str) {}
+}
+
+layer ElevenLabs.Silent: mac.ElevenLabs {
+    fn voices(key: str) -> u64 { 0 }
+    fn subscription(key: str) -> u64 { 0 }
+    fn speech(request: mac.SpeechRequest, key: str) -> u64 { 0 }
+    fn take(id: u64) -> mac.Reply { mac.Reply { status: 0, body: [] } }
+    fn cancel(id: u64) {}
+}
+
+priv layer Focus.Silent: mac.Focus {
+    fn start() {}
+    fn stop() {}
+    fn refresh_soon() {}
+    fn refollow() {}
+    fn field() -> Option<mac.Field> { .None }
+    fn front_app() -> Option<mac.FrontApp> { .None }
+    fn tree() -> Vec<mac.Node> { [] }
+    fn context(pid: i32, matches: Vec<mac.Match>) -> u64 { 0 }
+    fn take_context(id: u64) -> Vec<mac.Node> { [] }
+}
+
+priv layer Keys.Silent: mac.Keys {
+    fn post(events: Vec<mac.KeyEvent>) {}
+    fn type_text(text: str) {}
+    fn press_media(action: mac.MediaAction) {}
+    fn scroll(vertical: i32, horizontal: i32, at: mac.Point) {}
+    fn beep() {}
+    fn timing() -> Option<mac.KeyTiming> { .None }
+}
+
+layer Player.Silent: mac.Player {
+    fn play(audio: Vec<u8>, words: Vec<mac.TimedWord>, volume: f64, output: Option<str>) -> Option<u64> { .None }
+    fn play_url(address: str, volume: f64, output: Option<str>) -> bool { false }
+    fn stop() {}
+}
+
+layer Voice.Silent: mac.Voice {
+    fn speak(text: str, options: mac.SpeechOptions) -> u64 { 0 }
+    fn stop() {}
+    fn voices() -> Vec<mac.SystemVoice> { [] }
+    fn default_voice() -> Option<str> { .None }
+    fn personal_voice_access() -> mac.PersonalVoiceAccess { .NotSupported }
+    fn ask_personal_voice() {}
+}

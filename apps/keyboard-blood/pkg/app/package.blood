@@ -1,0 +1,18 @@
+/// September Keyboard. It joins `keys`, `data`, and `speech` to `mac`, and
+/// draws the windows. See README.md.
+Package {
+    name: "app"
+    entry: "app.main"
+    deps: [
+        Dep { name: "keys", source: .Workspace },
+        Dep { name: "data", source: .Workspace, caps: [.Clock, .Fs, .Random, .Stdio] },
+        Dep { name: "speech", source: .Workspace, allow_ffi: true },
+        Dep { name: "mac", source: .Workspace, allow_ffi: true },
+        Dep { name: "write", source: .Workspace, allow_ffi: true },
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.tokens", source: .Blood },
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true },
+    ]
+    test_deps: [Dep { name: "ui.doc", source: .Blood }]
+    caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio]
+}

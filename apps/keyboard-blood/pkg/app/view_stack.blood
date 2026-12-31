@@ -1,0 +1,123 @@
+/// The predicted sentences above the bar.
+namespace app
+
+priv struct SourceLook { icon: str, color: keys.ThemeColor, fill: keys.ThemeColor, stroke: keys.ThemeColor }
+
+priv fn source_look(source: data.Source) -> SourceLook {
+    match source {
+        .History => SourceLook {
+            icon: "\u{21BA}"
+            color: keys.tokens.HISTORY_ROW_ICON
+            fill: keys.tokens.HISTORY_ROW_FILL
+            stroke: keys.tokens.HISTORY_ROW_STROKE
+        }
+        .Model => SourceLook {
+            icon: "\u{2726}"
+            color: keys.tokens.MODEL_ROW_ICON
+            fill: keys.tokens.MODEL_ROW_FILL
+            stroke: keys.tokens.MODEL_ROW_STROKE
+        }
+    }
+}
+
+/// The history in the left column and the model in the right one, best row at
+/// the bottom, or a notice.
+fn draw_stack(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    let height = keys.metrics.predictions.STACK_HEIGHT
+    let box = ui.Box { w: k.fixed(keys.metrics.KEYBOARD_WIDTH), h: k.fixed(height), align: .End }
+    if s.engine.notice is .Some(notice) {
+        v.row("stack", box) { mut v => draw_notice(k, notice, mut v) }
+        return
+    }
+    v.row("stack", ui.Box { gap: k.pt(keys.metrics.predictions.COLUMN_SPACING), ..box }) { mut v =>
+        draw_column(k, s, "history", s.engine.history_rows, mut v)
+        draw_column(k, s, "model", s.engine.model_rows, mut v)
+    }
+}
+
+priv fn draw_column(k: Ink, s: Session, key: str, rows: Vec<Option<data.PredictionStripe>>, mut v: ui.View<Msg>) {
+    let width = keys.metrics.predictions.COLUMN_WIDTH
+    v.col(key, ui.Box { w: k.fixed(width), h: .Fill, gap: k.pt(keys.metrics.predictions.ROW_SPACING), justify: .End }) { mut v =>
+        for i in 0..rows.len() {
+            let index = rows.len() - 1 - i
+            if rows[index] is .Some(stripe) {
+                draw_stripe(k, s, index, stripe, width, mut v)
+            } else {
+                v.spacer("empty $index", .Fill, k.fixed(keys.metrics.predictions.TILE_HEIGHT))
+            }
+        }
+    }
+}
+
+priv fn draw_stripe(k: Ink, s: Session, index: u64, stripe: data.PredictionStripe, width: f64, mut v: ui.View<Msg>) {
+    let look = source_look(stripe.source)
+    let mode: data.Mode = if s.board.mode is .Talk { .Talk } else { .Type }
+    let icon_font = keys.fonts.PREDICTION_SOURCE_ICON
+    let room = width - k.width(mut v, look.icon, icon_font) - keys.metrics.predictions.ICON_SPACING
+    v.row_at("stripe", index, ui.Box { h: k.fixed(keys.metrics.predictions.TILE_HEIGHT), align: .Center, gap: k.pt(keys.metrics.predictions.ICON_SPACING) }) { mut v =>
+        k.text(mut v, "source", look.icon, icon_font, look.color)
+        v.decorative()
+        v.row("tiles", ui.Box { h: .Fill, align: .Center, gap: k.pt(keys.metrics.predictions.TILE_SPACING) }) { mut v =>
+            if stripe.shows_lead_in(mode) {
+                let pad = ui.Insets.xy(k.pt(keys.metrics.predictions.LEAD_IN_PADDING), 0.0)
+                v.row("lead in", ui.Box { w: .Hug, pad }) { mut v =>
+                    k.text(mut v, "mark", LEAD_IN, keys.fonts.PREDICTION_LEAD_IN, keys.tokens.KEY_TEXT.opacity(keys.metrics.predictions.LEAD_IN_OPACITY))
+                    v.decorative()
+                }
+                room -= k.width(mut v, LEAD_IN, keys.fonts.PREDICTION_LEAD_IN) + keys.metrics.predictions.LEAD_IN_PADDING * 2.0 + keys.metrics.predictions.TILE_SPACING
+            }
+            for i in 0..stripe.tiles.len() {
+                let tile = k.width(mut v, stripe.tiles[i], keys.fonts.PREDICTION_TILE) + keys.metrics.predictions.TILE_HORIZONTAL_PADDING * 2.0
+                // Only the tiles that fit show. The first one always shows.
+                if i > 0 && tile > room { break }
+                room -= tile + keys.metrics.predictions.TILE_SPACING
+                draw_tile(k, look, stripe, i, tile, mut v)
+            }
+        }
+    }
+}
+
+priv const LEAD_IN: str = "…"
+
+priv fn draw_tile(k: Ink, look: SourceLook, stripe: data.PredictionStripe, index: u64, width: f64, mut v: ui.View<Msg>) {
+    let text = stripe.text_through(index)
+    let lit: Option<keys.ThemeColor> = if text.is_some() { .Some(over(look.fill, keys.tokens.KEY_ACTIVE)) } else { .None }
+    let style = v.style(k.surface(Surface {
+        fill: over(look.fill, keys.tokens.KEY)
+        hover_fill: lit
+        pressed_fill: lit
+        stroke: .Some(look.stroke)
+        hover_stroke: if text.is_some() { .Some(keys.tokens.ACCENT) } else { .None }
+        stroke_width: keys.metrics.predictions.STROKE_WIDTH
+        radius: keys.metrics.predictions.TILE_CORNER_RADIUS
+        casts_shadow: true
+    }))
+    v.col_at("tile", index, k.centred(width, keys.metrics.predictions.TILE_HEIGHT, style)) { mut v =>
+        k.text(mut v, "word", stripe.tiles[index], keys.fonts.PREDICTION_TILE, keys.tokens.KEY_TEXT)
+        v.decorative()
+    }
+    if text is .Some(t) { on_up(mut v, stripe.spoken_label(index), .Tile { text: t, id: index }) }
+}
+
+priv fn draw_notice(k: Ink, notice: data.Notice, mut v: ui.View<Msg>) {
+    let is_warning = notice.is_warning()
+    let style = v.style(k.surface(Surface {
+        fill: if is_warning { keys.tokens.WARNING_SURFACE } else { keys.tokens.NOTICE_CALM_SURFACE }
+        stroke: .Some(if is_warning { keys.tokens.WARNING_SURFACE } else { keys.tokens.PANEL_STROKE })
+        stroke_width: keys.metrics.predictions.STROKE_WIDTH
+        radius: keys.metrics.predictions.NOTICE_CORNER_RADIUS
+    }))
+    let pad = ui.Insets.xy(k.pt(keys.metrics.predictions.NOTICE_HORIZONTAL_PADDING), 0.0)
+    v.row("notice", ui.Box { style, h: k.fixed(keys.metrics.predictions.NOTICE_HEIGHT), gap: k.pt(keys.metrics.predictions.NOTICE_SPACING), align: .Center, pad }) { mut v =>
+        if is_warning { k.symbol(mut v, "icon", "sparkle", keys.fonts.PREDICTION_NOTICE_ICON, keys.tokens.WARNING) }
+        k.text(mut v, "message", notice.message(), keys.fonts.PREDICTION_NOTICE, if is_warning { keys.tokens.KEY_TEXT } else { keys.tokens.LABEL_SECONDARY })
+        v.space()
+        if notice.opens_system_settings() {
+            v.col("open", ui.Box { w: .Hug, h: .Fill, justify: .Center }) { mut v =>
+                k.text(mut v, "label", "Open System Settings", keys.fonts.PREDICTION_NOTICE_ACTION, keys.tokens.ACCENT)
+                v.decorative()
+            }
+            on_up(mut v, "Open System Settings", .IntelligenceSettings)
+        }
+    }
+}

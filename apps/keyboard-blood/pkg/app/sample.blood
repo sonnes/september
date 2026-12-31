@@ -1,0 +1,190 @@
+/// A Mac with sample content, for the snapshots and the tests. It reads
+/// nothing from the real Mac.
+namespace app
+
+/// What the sample Mac holds, and what the app asked of it.
+pub service SampleControl {
+    fn set_menu(menu: Vec<mac.MenuNode>)
+    /// The sentences that Apple Intelligence answers.
+    fn set_answers(answers: Vec<str>)
+    /// The words that the spell checker finds for each typed part.
+    fn set_words(words: Map<str, Vec<str>>)
+    fn set_nodes(nodes: Vec<mac.Node>)
+    /// The apps whose menu the keyboard read.
+    fn menu_reads() -> Vec<i32>
+    /// The apps whose text on screen the keyboard read.
+    fn screen_reads() -> Vec<i32>
+    /// The prompts that the model got.
+    fn prompts() -> Vec<str>
+    /// What the spell checker learned, such as "accepted cup".
+    fn learned() -> Vec<str>
+    /// The last request of each kind. Its answer is here at once.
+    fn last_request() -> u64
+}
+
+priv struct SampleState {
+    menu: Vec<mac.MenuNode> = []
+    answers: Vec<str> = []
+    words: Map<str, Vec<str>> = Map.new()
+    nodes: Vec<mac.Node> = []
+    menu_reads: Vec<i32> = []
+    screen_reads: Vec<i32> = []
+    prompts: Vec<str> = []
+    learned: Vec<str> = []
+    asked: str = ""
+    requests: u64 = 0
+}
+
+pub layer Sample.Mac: mac.Focus, mac.Windows, mac.Language, mac.Intelligence, SampleControl {
+    let state: Shared<Mutex<SampleState>> = Shared.new_mutex(SampleState {})
+
+    fn start() {}
+    fn stop() {}
+    fn refresh_soon() {}
+    fn refollow() {}
+    fn field() -> Option<mac.Field> { .None }
+    fn front_app() -> Option<mac.FrontApp> { .None }
+    fn tree() -> Vec<mac.Node> { [] }
+    fn context(pid: i32, matches: Vec<mac.Match>) -> u64 {
+        state.with_mutex { mut now =>
+            now.screen_reads.push(pid)
+            now.requests += 1
+            now.requests
+        }
+    }
+    fn take_context(id: u64) -> Vec<mac.Node> { state.with_mutex { mut now => now.nodes.clone() } }
+
+    fn menu(pid: i32) -> Vec<mac.MenuNode> {
+        state.with_mutex { mut now =>
+            now.menu_reads.push(pid)
+            now.menu.clone()
+        }
+    }
+    fn focused_frame() -> Option<mac.Rect> { .None }
+    fn set_focused_frame(frame: mac.Rect) -> Option<mac.Rect> { .None }
+    fn screens() -> Vec<mac.Screen> {
+        let frame = mac.Rect { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 }
+        [mac.Screen { frame, visible: frame, has_pointer: true }]
+    }
+
+    fn candidates(text: str, caret: u64, language: Option<str>) -> u64 {
+        state.with_mutex { mut now =>
+            now.asked = text.clone()
+            now.requests += 1
+            now.requests
+        }
+    }
+    fn take_candidates(id: u64) -> Vec<mac.Candidate> { state.with_mutex { mut now => sample_words(now.asked, now.words) } }
+    fn record(word: str, typed: str, accepted: bool) {
+        state.with_mutex { mut now => now.learned.push("${if accepted { "accepted" } else { "edited" }} $word") }
+    }
+    fn sentences(text: str) -> Vec<str> { sample_sentences(text) }
+
+    fn state() -> mac.ModelState { .Ready }
+    fn predict(instructions: str, prompt: str, count: u64) -> u64 {
+        state.with_mutex { mut now =>
+            now.prompts.push(prompt.clone())
+            now.requests += 1
+            now.requests
+        }
+    }
+    fn take(id: u64) -> Option<Vec<str>> { state.with_mutex { mut now => .Some(now.answers.clone()) } }
+    fn cancel(id: u64) {}
+
+    fn set_menu(menu: Vec<mac.MenuNode>) { state.with_mutex { mut now => now.menu = menu.clone() } }
+    fn set_answers(answers: Vec<str>) { state.with_mutex { mut now => now.answers = answers.clone() } }
+    fn set_words(words: Map<str, Vec<str>>) { state.with_mutex { mut now => now.words = words.clone() } }
+    fn set_nodes(nodes: Vec<mac.Node>) { state.with_mutex { mut now => now.nodes = nodes.clone() } }
+    fn menu_reads() -> Vec<i32> { state.with_mutex { mut now => now.menu_reads.clone() } }
+    fn screen_reads() -> Vec<i32> { state.with_mutex { mut now => now.screen_reads.clone() } }
+    fn prompts() -> Vec<str> { state.with_mutex { mut now => now.prompts.clone() } }
+    fn learned() -> Vec<str> { state.with_mutex { mut now => now.learned.clone() } }
+    fn last_request() -> u64 { state.with_mutex { mut now => now.requests } }
+}
+
+/// The US layout.
+pub layer Layout.Us: mac.Layout {
+    fn read() -> Option<mac.KeyboardLayout> { .Some(us_layout()) }
+    fn start() {}
+}
+
+/// Every service of a sample Mac. Nothing here makes a sound, a request, or a
+/// key press.
+pub layer SampleMac = {
+    Sample.Mac,
+    Layout.Us,
+    mac.App.Null,
+    mac.Clipboard.Memory,
+    mac.ElevenLabs.Memory,
+    mac.Events.Memory,
+    mac.Hardware.Null,
+    mac.InputMethod.Null,
+    mac.Keychain.Memory,
+    mac.Keys.Memory,
+    mac.Outputs.Null,
+    mac.Player.Memory,
+    mac.Voice.Memory,
+    write.Write.Memory,
+    Joined,
+}
+
+/// The mark that a request puts before a text whose first word gets no capital.
+priv const NO_CAPITAL: str = "\u{200B}"
+
+/// The words for the part of a word at the end of the text. The first word of
+/// a text has a capital, as from the spell checker of macOS.
+priv fn sample_words(text: str, words: Map<str, Vec<str>>) -> Vec<mac.Candidate> {
+    let start = text.len()
+    while start > 0 && text.byte(start - 1) != 32 && !text[..start].ends_with(NO_CAPITAL) { start -= 1 }
+    let partial = text[start..].clone()
+    let range = mac.Range { start: keys.utf16_len(text[..start]), len: keys.utf16_len(partial) }
+    let is_word = !partial.is_empty()
+    [
+        mac.Candidate {
+            text: if start == 0 { capital(word) } else { word.clone() }
+            kind: if is_word && !std.text.lower(word).starts_with(std.text.lower(partial)) { 0x200 } else { 0 }
+            range: .Some(range)
+        } for word in words.lookup(partial) ?? []
+    ]
+}
+
+priv fn capital(word: str) -> str {
+    let end = std.text.next_grapheme(word, 0)
+    "${std.text.upper(word[..end])}${word[end..]}"
+}
+
+/// The sentences of a text of the samples: each ends with a mark and a space.
+priv fn sample_sentences(text: str) -> Vec<str> {
+    let found: Vec<str> = []
+    let start: u64 = 0
+    for i in 1..text.len() {
+        let mark = text.byte(i - 1)
+        if text.byte(i) == 32 && (mark == 46 || mark == 33 || mark == 63) {
+            found.push(text[start..i + 1].clone())
+            start = i + 1
+        }
+    }
+    if start < text.len() { found.push(text[start..].clone()) }
+    found
+}
+
+/// The key code, the text, and the text with Shift of each key.
+priv const US_KEYS: [(u16, str, str); 48] = [
+    (0, "a", "A"), (1, "s", "S"), (2, "d", "D"), (3, "f", "F"), (4, "h", "H"), (5, "g", "G"),
+    (6, "z", "Z"), (7, "x", "X"), (8, "c", "C"), (9, "v", "V"), (11, "b", "B"), (12, "q", "Q"),
+    (13, "w", "W"), (14, "e", "E"), (15, "r", "R"), (16, "y", "Y"), (17, "t", "T"), (18, "1", "!"),
+    (19, "2", "@"), (20, "3", "#"), (21, "4", "$"), (22, "6", "^"), (23, "5", "%"), (24, "=", "+"),
+    (25, "9", "("), (26, "7", "&"), (27, "-", "_"), (28, "8", "*"), (29, "0", ")"), (30, "]", "}"),
+    (31, "o", "O"), (32, "u", "U"), (33, "[", "{"), (34, "i", "I"), (35, "p", "P"), (37, "l", "L"),
+    (38, "j", "J"), (39, "'", "\""), (40, "k", "K"), (41, ";", ":"), (42, "\\", "|"), (43, ",", "<"),
+    (44, "/", "?"), (45, "n", "N"), (46, "m", "M"), (47, ".", ">"), (50, "`", "~"), (49, " ", " "),
+]
+
+fn us_layout() -> mac.KeyboardLayout {
+    let typed: Vec<str> = Vec.filled(512, "")
+    for key in US_KEYS {
+        typed[mac.layout_index(key.0, 0)] = key.1.clone()
+        typed[mac.layout_index(key.0, mac.SHIFT)] = key.2.clone()
+    }
+    mac.KeyboardLayout { language: .Some("en"), typed: typed.clone(), shortcuts: typed.clone(), shown: typed }
+}

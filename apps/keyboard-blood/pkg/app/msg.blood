@@ -1,0 +1,28 @@
+namespace app
+
+/// What a window sends to the app.
+pub enum Msg {
+    /// The pointer went down on a control that acts at once.
+    Down { control: Control }
+    /// The pointer came up again, or left with the button down.
+    Up { control: Control }
+    /// A whole press: `AXPress`, or a click on a control that acts on the
+    /// pointer up.
+    Press { control: Control }
+    /// A control of the Settings window.
+    Settings { action: SettingsAction }
+    CloseSettings
+    /// macOS put events in the queue of `mac.Events`.
+    Events
+    /// The time of `Session.deadline` came.
+    Tick
+    /// Looks for a new copy, because macOS sends no event for it.
+    PollClipboard
+    /// Looks at the Accessibility permission, because macOS sends no event
+    /// for it.
+    PollTrust
+    Blink
+    /// Draws the ages again.
+    Minute
+    Quit
+}

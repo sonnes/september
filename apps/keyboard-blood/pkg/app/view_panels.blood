@@ -1,0 +1,400 @@
+/// The shortcut panels: Phrases, Mine, System, and Text.
+namespace app
+
+/// How a button shows its action, and when it acts.
+struct ButtonLook {
+    key: u64
+    label: str
+    spoken: str
+    action: keys.PanelAction
+    symbol: Option<str> = .None
+    area: Option<keys.Rect> = .None
+    control: Control
+    /// False for a button that speaks. It acts on the pointer up.
+    acts_down: bool = true
+    /// The page button of Mine.
+    is_page: bool = false
+}
+
+/// A button of a panel, or of the shortcuts in the place of the bar. It is
+/// true while the pointer is over a button whose face does not show its name.
+fn draw_button(k: Ink, s: Session, look: ButtonLook, width: f64, mut v: ui.View<Msg>) -> bool {
+    let is_text = look.action.is_text() && !look.is_page
+    let rest = if is_text { keys.tokens.KEY } else { keys.tokens.KEY_SPECIAL }
+    let is_pressed = s.is_pressed(look.control)
+    let style = v.style(k.surface(Surface {
+        fill: if is_pressed { rest.pressed() } else { rest }
+        hover_fill: .Some(if is_pressed { rest.pressed() } else if look.is_page { rest } else { keys.tokens.KEY_ACTIVE })
+        pressed_fill: .Some(rest.pressed())
+        stroke: .Some(if is_text { keys.tokens.STROKE_STANDARD } else { keys.tokens.STROKE_SPECIAL })
+        hover_stroke: .Some(if look.is_page { keys.tokens.STROKE_SPECIAL } else { keys.tokens.ACCENT })
+        under: .Some(keys.tokens.BACKGROUND)
+        radius: keys.metrics.keypad.CORNER_RADIUS
+    }))
+    let hint = look.action.hint()
+    v.row_at("button", look.key, ui.Box { gap: k.pt(keys.metrics.user_panel.LOCK_SPACING), ..k.centred(width, keys.metrics.keypad.BUTTON_HEIGHT, style) }) { mut v =>
+        if look.area is .Some(area) {
+            draw_region(k, area, mut v)
+        } else if look.symbol is .Some(symbol) {
+            k.symbol(mut v, "symbol", symbol, keys.fonts.SHORTCUT_SYMBOL, keys.tokens.SHORTCUT_LABEL)
+        } else if hint is .Some(chord) {
+            let font = shrunk(k, mut v, chord, keys.fonts.SHORTCUT_KEYS, width)
+            k.text(mut v, "keys", chord, font, keys.tokens.SHORTCUT_LABEL)
+            v.decorative()
+        } else if look.is_page {
+            k.text(mut v, "page", look.label, keys.fonts.SHORTCUT_KEYS, keys.tokens.ACCENT)
+            v.decorative()
+        } else {
+            let room = width - keys.metrics.keypad.TEXT_PADDING * 2.0
+            if look.action is .PrivateText(_) {
+                k.symbol(mut v, "lock", "lock.fill", keys.fonts.USER_PANEL_LOCK, keys.tokens.ACCENT)
+                room -= keys.fonts.USER_PANEL_LOCK.size + keys.metrics.user_panel.LOCK_SPACING
+            }
+            let text = k.fit_start(mut v, look.label, keys.fonts.SHORTCUT_TEXT, room)
+            v.row("name", ui.Box { w: .Hug, pad: ui.Insets.xy(k.pt(keys.metrics.keypad.TEXT_PADDING), 0.0) }) { mut v =>
+                k.text(mut v, "label", text, keys.fonts.SHORTCUT_TEXT, keys.tokens.KEY_TEXT)
+                v.decorative()
+            }
+        }
+    }
+    if look.acts_down { on_down(mut v, look.spoken, look.control) } else { on_up(mut v, look.spoken, look.control) }
+    hint.is_some() && v.hover_within(v.last_id())
+}
+
+/// A long text gets a smaller font, down to a limit.
+priv fn shrunk(k: Ink, mut v: ui.View<Msg>, text: str, font: keys.Font, width: f64) -> keys.Font {
+    let needs = k.width(mut v, text, font)
+    if needs <= width { return font }
+    keys.Font { size: font.size * std.f64.max(width / needs, keys.metrics.keypad.KEYS_MINIMUM_SCALE), ..font }
+}
+
+/// A small screen with the part of the window filled.
+priv fn draw_region(k: Ink, area: keys.Rect, mut v: ui.View<Msg>) {
+    let size = keys.metrics.keypad.REGION_ICON
+    let inset = keys.metrics.keypad.REGION_ICON_INSET
+    let inner_w = size.width - inset * 2.0
+    let inner_h = size.height - inset * 2.0
+    let ink = k.color(keys.tokens.SHORTCUT_LABEL)
+    let border = v.style(ui.Style {
+        border: .Some(ink)
+        border_w: k.pt(keys.metrics.keypad.REGION_ICON_STROKE)
+        radius: k.pt(keys.metrics.keypad.REGION_ICON_CORNER_RADIUS)
+    })
+    let pad = ui.Insets { left: k.pt(inset + inner_w * area.x), top: k.pt(inset + inner_h * area.y) }
+    v.col("region", ui.Box { style: border, w: k.fixed(size.width), h: k.fixed(size.height), pad }) { mut v =>
+        let fill = v.style(ui.Style { bg: .Some(ink), radius: k.pt(keys.metrics.keypad.REGION_CORNER_RADIUS) })
+        v.rect("part", ui.Box { style: fill, w: k.fixed(inner_w * area.width), h: k.fixed(inner_h * area.height) })
+        v.decorative()
+    }
+}
+
+/// The name of a button, for the tip above it.
+struct Tip { text: str, middle: f64, top: f64 }
+
+/// Draws the name above a button, inside the width of its window.
+fn draw_tip(k: Ink, tip: Tip, window: f64, mut v: ui.View<Msg>) {
+    let text_width = std.f64.ceil(k.width(mut v, tip.text, keys.fonts.SHORTCUT_TIP))
+    let width = text_width + keys.metrics.keypad.TIP_HORIZONTAL_PADDING * 2.0
+    let height = TIP_LINE + keys.metrics.keypad.TIP_VERTICAL_PADDING * 2.0
+    let arrow = keys.metrics.keypad.TIP_ARROW
+    let left = std.f64.max(0.0, std.f64.min(tip.middle - width / 2.0, window - width))
+    let top = std.f64.max(0.0, tip.top - keys.metrics.keypad.TIP_GAP - arrow.height - height)
+    v.col("tip", ui.Box { pad: ui.Insets { left: k.pt(left), top: k.pt(top) } }) { mut v =>
+        let style = v.style(ui.Style {
+            shadow_blur: k.pt(keys.metrics.keypad.TIP_SHADOW_RADIUS * 2.0)
+            shadow_dy: k.pt(keys.metrics.keypad.TIP_SHADOW_Y)
+            shadow_alpha: k.shadow(keys.tokens.TIP_SHADOW)
+            ..k.surface(Surface { fill: keys.tokens.KEY_TEXT, radius: keys.metrics.keypad.TIP_CORNER_RADIUS })
+        })
+        v.col("name", k.centred(width, height, style)) { mut v =>
+            k.text(mut v, "text", tip.text, keys.fonts.SHORTCUT_TIP, keys.tokens.BACKGROUND)
+            v.decorative()
+        }
+        let ink = k.color(keys.tokens.KEY_TEXT)
+        let at = tip.middle - left - arrow.width / 2.0
+        v.row("under", ui.Box { pad: ui.Insets { left: k.pt(at) } }) { mut v =>
+            v.canvas_static("arrow", ui.Size { w: k.pt(arrow.width), h: k.pt(arrow.height) }) { mut c =>
+                let w = k.pt(arrow.width)
+                c.tri_solid(ui.canvas.Pt.new(0.0, 0.0), ui.canvas.Pt.new(w, 0.0), ui.canvas.Pt.new(w / 2.0, k.pt(arrow.height)), ink, 0)
+            }
+            v.decorative()
+        }
+    }
+}
+
+/// The height of a line of `SHORTCUT_TIP`.
+priv const TIP_LINE: f64 = 16.0
+
+// The grids
+
+/// Where a grid starts in its window.
+@derive(Copy)
+priv struct Corner { x: f64, y: f64 }
+
+priv fn panel_look(button: keys.PanelButton, key: u64, shows_icon: bool, speaks: bool) -> ButtonLook {
+    let action = button.action.clone()
+    let id = button.id.clone()
+    ButtonLook {
+        key
+        label: button.label.clone()
+        spoken: button.accessibility_label()
+        symbol: if shows_icon { button.symbol.clone() } else { .None }
+        area: if shows_icon { button.window_region } else { .None }
+        control: if speaks { .Phrase { action: action.clone(), id } } else { .Button { action: action.clone(), id } }
+        action
+        acts_down: !speaks
+    }
+}
+
+/// Draws rows of buttons and gives the tip of the button under the pointer.
+priv fn draw_grid(k: Ink, s: Session, rows: Vec<keys.KeypadRow<ButtonLook>>, columns: u64, width: f64, corner: Corner, mut v: ui.View<Msg>) -> Option<Tip> {
+    let gap = keys.metrics.keypad.GAP
+    let step = keys.metrics.keypad.BUTTON_HEIGHT + gap
+    let cell = (width - gap * (columns - 1).to_f64()) / columns.to_f64()
+    let tip: Option<Tip> = .None
+    v.col("grid", ui.Box { w: k.fixed(width), gap: k.pt(gap) }) { mut v =>
+        for i in 0..rows.len() {
+            let top = corner.y + step * i.to_f64()
+            match rows[i] {
+                .Wide(look) => { if draw_button(k, s, look, width, mut v) { tip = .Some(Tip { text: look.label.clone(), middle: corner.x + width / 2.0, top }) } }
+                .Cells(cells) => {
+                    v.row_at("row", i, ui.Box { h: .Hug, gap: k.pt(gap) }) { mut v =>
+                        for j in 0..cells.len() {
+                            let middle = corner.x + (cell + gap) * j.to_f64() + cell / 2.0
+                            if cells[j] is .Some(look) {
+                                if draw_button(k, s, look, cell, mut v) { tip = .Some(Tip { text: look.label.clone(), middle, top }) }
+                            } else {
+                                let dash = keys.metrics.keypad.EMPTY_SLOT_DASH
+                                k.empty_slot(mut v, "empty $j", cell, keys.metrics.keypad.BUTTON_HEIGHT, keys.metrics.keypad.CORNER_RADIUS, dash, dash, keys.tokens.BACKGROUND)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    tip
+}
+
+priv fn button_rows(buttons: [keys.PanelButton], columns: u64, first: u64, shows_icon: bool, speaks: bool) -> Vec<keys.KeypadRow<ButtonLook>> {
+    let looks = [panel_look(buttons[i], first + i, shows_icon, speaks) for i in 0..buttons.len]
+    keys.KeypadRow.of_cells(looks, columns)
+}
+
+fn rows_height(count: u64) -> f64 {
+    keys.metrics.keypad.BUTTON_HEIGHT * count.to_f64() + keys.metrics.keypad.GAP * (count.to_f64() - 1.0)
+}
+
+/// A title in small capitals, with the tracking of the design.
+fn draw_title(k: Ink, text: str, height: f64, mut v: ui.View<Msg>) {
+    v.row("title", ui.Box { h: k.fixed(height), gap: k.pt(keys.fonts.SECTION_TRACKING), align: .Center }) { mut v =>
+        let title = std.text.upper(text)
+        let at: u64 = 0
+        while at < title.len() {
+            let next = std.text.next_grapheme(title, at)
+            k.text(mut v, "letter $at", title[at..next], keys.fonts.SECTION_LABEL, keys.tokens.SECTION_LABEL)
+            v.decorative()
+            at = next
+        }
+    }
+    v.describe_label(text)
+    v.describe_heading()
+}
+
+/// The height of a line of `SECTION_LABEL`.
+const SECTION_LINE: f64 = 11.0
+
+/// The phrases, in a panel of their own or in the Talk card.
+fn draw_phrases(k: Ink, s: Session, speaks: bool, mut v: ui.View<Msg>) {
+    let panel = s.resources.phrases
+    draw_title(k, panel.title, SECTION_LINE, mut v)
+    v.spacer("under title", .Fill, k.fixed(keys.metrics.panel.TITLE_SPACING))
+    let _ = draw_grid(k, s, button_rows(panel.buttons, panel.columns, 0, false, speaks), panel.columns, keys.metrics.keypad.WIDTH, Corner { x: 0.0, y: 0.0 }, mut v)
+}
+
+// The panels in windows of their own
+
+/// The size of a panel card at the scale 1.
+fn panel_size(panel: keys.DetachedPanel, s: Session) -> keys.Size {
+    let inner = keys.Size { width: keys.metrics.keypad.WIDTH, height: 0.0 }
+    match panel {
+        .Text => inner = keypad_size(s.resources.text)
+        .System => inner = keypad_size(s.resources.system)
+        .Phrases => {
+            let rows = keys.KeypadRow.of_cells(s.resources.phrases.buttons, s.resources.phrases.columns).len()
+            inner.height = SECTION_LINE + keys.metrics.panel.TITLE_SPACING + rows_height(rows)
+        }
+        .Mine => inner.height = keys.metrics.detached.TAB_HEIGHT + keys.metrics.detached.TABS_BOTTOM + keys.metrics.keypad.GRID_HEIGHT
+    }
+    keys.Size {
+        width: inner.width + keys.metrics.detached.SIDE_PADDING * 2.0
+        height: inner.height + keys.metrics.detached.TOP_PADDING + keys.metrics.detached.SIDE_PADDING
+    }
+}
+
+priv fn keypad_size(panel: keys.PanelDefinition) -> keys.Size {
+    let rows = keys.KeypadRow.of_cells(panel.buttons, panel.columns).len()
+    if panel.footer is .Some(footer) { rows += keys.KeypadRow.of_cells(footer.buttons, footer.columns).len() }
+    keys.Size {
+        width: keypad_width(panel)
+        height: keys.metrics.panel.TITLE_HEIGHT + keys.metrics.panel.TITLE_SPACING + rows_height(rows)
+    }
+}
+
+priv fn keypad_width(panel: keys.PanelDefinition) -> f64 {
+    if panel.columns > keys.PANEL_COLUMNS { keys.metrics.keypad.WIDE_WIDTH } else { keys.metrics.keypad.WIDTH }
+}
+
+/// A panel in its window.
+fn draw_panel(k: Ink, s: Session, panel: keys.DetachedPanel, mut v: ui.View<Msg>) {
+    let size = panel_size(panel, s)
+    let top = keys.metrics.detached.TOP_PADDING
+    let side = keys.metrics.detached.SIDE_PADDING
+    let tip: Option<Tip> = .None
+    v.stack("panel", ui.Box { w: k.fixed(size.width), h: k.fixed(size.height) }) { mut v =>
+        k.card(mut v, "card", keys.metrics.detached.CORNER_RADIUS, top, side, size.width, size.height) { mut v =>
+            match panel {
+                .Text => tip = draw_keypad(k, s, s.resources.text, mut v)
+                .System => tip = draw_keypad(k, s, s.resources.system, mut v)
+                .Phrases => draw_phrases(k, s, true, mut v)
+                .Mine => tip = draw_mine(k, s, mut v)
+            }
+        }
+        if tip is .Some(t) { draw_tip(k, t, size.width, mut v) }
+    }
+    v.describe_label(match panel {
+        .Text => "${s.resources.text.title} shortcuts"
+        .System => "${s.resources.system.title} shortcuts"
+        .Phrases => "Phrases"
+        .Mine => "My Panel"
+    })
+}
+
+priv fn draw_keypad(k: Ink, s: Session, panel: keys.PanelDefinition, mut v: ui.View<Msg>) -> Option<Tip> {
+    let width = keypad_width(panel)
+    draw_title(k, panel.title, keys.metrics.panel.TITLE_HEIGHT, mut v)
+    v.spacer("under title", .Fill, k.fixed(keys.metrics.panel.TITLE_SPACING))
+    let corner = Corner {
+        x: keys.metrics.detached.SIDE_PADDING
+        y: keys.metrics.detached.TOP_PADDING + keys.metrics.panel.TITLE_HEIGHT + keys.metrics.panel.TITLE_SPACING
+    }
+    let rows = button_rows(panel.buttons, panel.columns, 0, true, false)
+    let tip = draw_grid(k, s, rows, panel.columns, width, corner, mut v)
+    if panel.footer is .Some(footer) {
+        v.spacer("above footer", .Fill, k.fixed(keys.metrics.keypad.GAP))
+        let below = Corner { y: corner.y + rows_height(rows.len()) + keys.metrics.keypad.GAP, ..corner }
+        v.col("footer", ui.Box {}) { mut v =>
+            let first = panel.buttons.len()
+            if draw_grid(k, s, button_rows(footer.buttons, footer.columns, first, true, false), footer.columns, width, below, mut v) is .Some(t) { tip = .Some(t) }
+        }
+    }
+    tip
+}
+
+// My Panel
+
+priv fn draw_mine(k: Ink, s: Session, mut v: ui.View<Msg>) -> Option<Tip> {
+    draw_tabs(k, s, mut v)
+    v.spacer("under tabs", .Fill, k.fixed(keys.metrics.detached.TABS_BOTTOM))
+    let corner = Corner {
+        x: keys.metrics.detached.SIDE_PADDING
+        y: keys.metrics.detached.TOP_PADDING + keys.metrics.detached.TAB_HEIGHT + keys.metrics.detached.TABS_BOTTOM
+    }
+    if s.panel_tab is .Write && s.write_keys() is .Some(panel) {
+        return draw_grid(k, s, write_rows(panel), keys.PANEL_COLUMNS, keys.metrics.keypad.WIDTH, corner, mut v)
+    }
+    if s.panel_error is .Some(error) {
+        draw_message(k, error, mut v)
+        return .None
+    }
+    if s.mine.is_empty() {
+        draw_message(k, "Mine is empty. Add buttons in Settings, My Panel.", mut v)
+        return .None
+    }
+    let page = s.shown_mine_page()
+    let pages = keys.mine_pages(s.mine)
+    let rows: Vec<keys.KeypadRow<ButtonLook>> = []
+    let key: u64 = 0
+    for row in keys.mine_rows(pages[page], page, pages.len()) {
+        match row {
+            .Wide(cell) => {
+                rows.push(.Wide(mine_look(cell, key)))
+                key += 1
+            }
+            .Cells(cells) => {
+                let looks: Vec<Option<ButtonLook>> = []
+                for cell in cells {
+                    if cell is .Some(c) { looks.push(.Some(mine_look(c, key))) } else { looks.push(.None) }
+                    key += 1
+                }
+                rows.push(.Cells(looks))
+            }
+        }
+    }
+    draw_grid(k, s, rows, keys.PANEL_COLUMNS, keys.metrics.keypad.WIDTH, corner, mut v)
+}
+
+/// The buttons of a Write panel that fit, in the grid that Mine has. Each one
+/// shows its keys, not its icon.
+priv fn write_rows(panel: keys.PanelDefinition) -> Vec<keys.KeypadRow<ButtonLook>> {
+    let buttons = keys.fitting_buttons(panel.buttons)
+    let looks = [panel_look(buttons[i], i, false, false) for i in 0..buttons.len()]
+    keys.panel_grid(looks, { look => look.action.is_text() })
+}
+
+priv fn mine_look(cell: keys.MineCell, key: u64) -> ButtonLook {
+    match cell {
+        .Button(button) => ButtonLook {
+            key
+            label: button.name.clone()
+            spoken: button.accessibility_label()
+            action: button.action.clone()
+            control: .Mine(button.clone())
+        }
+        .Page { page, count } => ButtonLook {
+            key
+            label: keys.mine_page_label(page, count)
+            spoken: keys.mine_page_accessibility_label(page, count)
+            action: .Text("")
+            control: .MinePage
+            acts_down: false
+            is_page: true
+        }
+    }
+}
+
+priv fn draw_message(k: Ink, text: str, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { font: k.font(keys.fonts.PANEL_MESSAGE), color: .Some(k.color(keys.tokens.LABEL_SECONDARY)) })
+    v.text_box("message", text, k.fixed(keys.metrics.keypad.WIDTH), .Hug, style)
+}
+
+/// The tabs of My Panel. The tab of Write shows only while Write is in front.
+priv fn draw_tabs(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    let gap = keys.metrics.detached.TAB_SPACING
+    v.row("tabs", ui.Box { h: .Hug, gap: k.pt(gap) }) { mut v =>
+        if s.write_keys() is .Some(panel) {
+            let width = (keys.metrics.keypad.WIDTH - gap) / 2.0
+            draw_tab(k, panel.title, width, s.panel_tab is .Write, .Write, mut v)
+            draw_tab(k, "Mine", width, s.panel_tab is .Mine, .Mine, mut v)
+        } else {
+            draw_tab(k, "Mine", keys.metrics.keypad.WIDTH, true, .Mine, mut v)
+        }
+    }
+}
+
+priv fn draw_tab(k: Ink, title: str, width: f64, is_selected: bool, tab: PanelTab, mut v: ui.View<Msg>) {
+    let stroke: Option<keys.ThemeColor> = .None
+    if is_selected { stroke = .Some(keys.tokens.ACCENT) }
+    let style = v.style(k.surface(Surface {
+        fill: if is_selected { keys.tokens.KEY } else { keys.tokens.KEY_SPECIAL }
+        stroke
+        under: .Some(keys.tokens.BACKGROUND)
+        radius: keys.metrics.detached.TAB_CORNER_RADIUS
+    }))
+    v.col(title, k.centred(width, keys.metrics.detached.TAB_HEIGHT, style)) { mut v =>
+        let font = shrunk(k, mut v, title, keys.fonts.TAB_LABEL, width)
+        k.text(mut v, "title", title, font, if is_selected { keys.tokens.KEY_TEXT } else { keys.tokens.LABEL_SECONDARY })
+        v.decorative()
+    }
+    on_up(mut v, "$title tab", .Tab(tab))
+}

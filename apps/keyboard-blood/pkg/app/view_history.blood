@@ -1,0 +1,125 @@
+/// The clipboard history, in the place of the predictions and with their size.
+namespace app
+
+/// The newest text is at the bottom left, next to the bar. A column at the
+/// right holds Newer, the page number, and Older.
+fn draw_history(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    let box = ui.Box { w: k.fixed(keys.metrics.KEYBOARD_WIDTH), h: k.fixed(keys.metrics.predictions.STACK_HEIGHT) }
+    v.col("history", ui.Box { gap: k.pt(keys.metrics.clipboard.SPACING), justify: .End, ..box }) { mut v =>
+        if !s.clips.is_enabled() {
+            draw_calm_notice(k, "Clipboard history is off.", .Some("Turn On"), .HistoryOn, mut v)
+        } else if s.clips.items.is_empty() {
+            draw_calm_notice(k, "Nothing copied yet. Text that you copy in any app shows here.", .None, .HistoryOn, mut v)
+        } else {
+            for i in 0..data.CLIP_ROWS { draw_clip_row(k, s, data.CLIP_ROWS - 1 - i, mut v) }
+        }
+    }
+    v.describe_label("Clipboard history")
+}
+
+priv fn draw_clip_row(k: Ink, s: Session, row: u64, mut v: ui.View<Msg>) {
+    let items = s.clips.page(s.history_page)
+    let gap = keys.metrics.clipboard.SPACING
+    let columns = data.CLIP_COLUMNS
+    let width = (keys.metrics.KEYBOARD_WIDTH - keys.metrics.clipboard.PAGER_WIDTH - gap * columns.to_f64()) / columns.to_f64()
+    let height = keys.metrics.clipboard.CLIP_HEIGHT
+    v.row_at("row", row, ui.Box { h: k.fixed(height), gap: k.pt(gap) }) { mut v =>
+        for column in 0..columns {
+            let index = row * columns + column
+            if index < items.len { draw_clip(k, items[index], index, width, mut v) } else { v.spacer("empty $index", k.fixed(width), .Fill) }
+        }
+        draw_pager(k, s, row, mut v)
+    }
+}
+
+priv fn draw_clip(k: Ink, item: data.TextLogEntry, index: u64, width: f64, mut v: ui.View<Msg>) {
+    let style = v.style(k.surface(Surface {
+        fill: keys.tokens.KEY
+        hover_fill: .Some(keys.tokens.KEY_ACTIVE)
+        pressed_fill: .Some(keys.tokens.KEY_ACTIVE)
+        under: .Some(keys.tokens.BACKGROUND)
+        stroke: .Some(keys.tokens.STROKE_STANDARD)
+        hover_stroke: .Some(keys.tokens.ACCENT)
+        stroke_width: keys.metrics.predictions.STROKE_WIDTH
+        radius: keys.metrics.clipboard.CLIP_CORNER_RADIUS
+        casts_shadow: true
+    }))
+    let side = keys.metrics.clipboard.CLIP_HORIZONTAL_PADDING
+    let age = item.age(k.date)
+    let preview = item.preview()
+    let room = width - side * 2.0 - keys.metrics.clipboard.CLIP_AGE_SPACING - k.width(mut v, age, keys.fonts.CLIP_AGE)
+    let shown = k.fit_start(mut v, preview, keys.fonts.CLIP_TEXT, room)
+    v.row_at("clip", index, ui.Box { style, w: k.fixed(width), h: .Fill, align: .Center, pad: ui.Insets.xy(k.pt(side), 0.0) }) { mut v =>
+        k.text(mut v, "text", shown, keys.fonts.CLIP_TEXT, keys.tokens.KEY_TEXT)
+        v.decorative()
+        v.space()
+        k.text(mut v, "age", age, keys.fonts.CLIP_AGE, keys.tokens.LABEL_SECONDARY)
+        v.decorative()
+    }
+    on_up(mut v, "Paste $preview, copied $age", .Clip { text: item.text.clone(), id: item.id.clone() })
+}
+
+priv fn draw_pager(k: Ink, s: Session, row: u64, mut v: ui.View<Msg>) {
+    let count = s.clips.page_count()
+    let page = s.history_page
+    let width = keys.metrics.clipboard.PAGER_WIDTH
+    if count == 1 {
+        v.spacer("no pager", k.fixed(width), .Fill)
+    } else if row == data.CLIP_ROWS - 1 {
+        draw_pager_button(k, "Newer", "chevron.up", page > 0, .Newer, mut v)
+    } else if row == 0 {
+        draw_pager_button(k, "Older", "chevron.down", page + 1 < count, .Older, mut v)
+    } else {
+        v.col("page", k.centred(width, keys.metrics.clipboard.CLIP_HEIGHT, ui.StyleId.none())) { mut v =>
+            k.text(mut v, "number", "${page + 1} of $count", keys.fonts.CLIP_PAGER, keys.tokens.LABEL_SECONDARY)
+            v.decorative()
+        }
+        v.describe_label("Page ${page + 1} of $count")
+    }
+}
+
+priv fn draw_pager_button(k: Ink, title: str, symbol: str, is_enabled: bool, control: Control, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style {
+        opacity: if is_enabled { 1.0 } else { keys.metrics.clipboard.DISABLED_OPACITY.to_f32() }
+        ..k.surface(Surface {
+            fill: keys.tokens.KEY_SPECIAL
+            pressed_fill: .Some(over(keys.tokens.KEY_ACTIVE, keys.tokens.BACKGROUND))
+            stroke: .Some(keys.tokens.STROKE_SPECIAL)
+            stroke_width: keys.metrics.predictions.STROKE_WIDTH
+            radius: keys.metrics.clipboard.CLIP_CORNER_RADIUS
+        })
+    })
+    let box = k.centred(keys.metrics.clipboard.PAGER_WIDTH, keys.metrics.clipboard.CLIP_HEIGHT, style)
+    v.row(title, ui.Box { gap: k.pt(keys.metrics.clipboard.PAGER_SPACING), ..box }) { mut v =>
+        v.col("mark", k.centred(CHEVRON_WIDTH, CHEVRON_WIDTH, ui.StyleId.none())) { mut v =>
+            k.symbol(mut v, "icon", symbol, keys.fonts.CLIP_PAGER_ICON, keys.tokens.LABEL_SECONDARY)
+        }
+        k.text(mut v, "title", title, keys.fonts.CLIP_PAGER, keys.tokens.LABEL_SECONDARY)
+        v.decorative()
+    }
+    if is_enabled { on_up(mut v, "$title copied texts", control) } else { v.describe_label("$title copied texts, dimmed") }
+}
+
+priv const CHEVRON_WIDTH: f64 = 12.0
+
+/// A message in the calm look of the prediction notices.
+priv fn draw_calm_notice(k: Ink, message: str, action: Option<str>, control: Control, mut v: ui.View<Msg>) {
+    let style = v.style(k.surface(Surface {
+        fill: keys.tokens.NOTICE_CALM_SURFACE
+        stroke: .Some(keys.tokens.PANEL_STROKE)
+        stroke_width: keys.metrics.predictions.STROKE_WIDTH
+        radius: keys.metrics.predictions.NOTICE_CORNER_RADIUS
+    }))
+    let pad = ui.Insets.xy(k.pt(keys.metrics.predictions.NOTICE_HORIZONTAL_PADDING), 0.0)
+    v.row("notice", ui.Box { style, h: k.fixed(keys.metrics.predictions.NOTICE_HEIGHT), align: .Center, pad }) { mut v =>
+        k.text(mut v, "message", message, keys.fonts.PREDICTION_NOTICE, keys.tokens.LABEL_SECONDARY)
+        v.space()
+        if action is .Some(title) {
+            v.col("action", ui.Box { w: .Hug, h: .Fill, justify: .Center }) { mut v =>
+                k.text(mut v, "label", title, keys.fonts.PREDICTION_NOTICE_ACTION, keys.tokens.ACCENT)
+                v.decorative()
+            }
+            on_up(mut v, title, control)
+        }
+    }
+}

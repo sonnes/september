@@ -1,0 +1,480 @@
+/// The Settings window: the pages in a sidebar, and the chosen page at the
+/// right.
+namespace app
+
+fn draw_settings(k: Ink, s: Session, w: SettingsWindow, mut v: ui.View<Msg>) {
+    let ground = v.style(ui.Style { bg: .Some(k.color(keys.tokens.BACKGROUND)), corners: .Sharp })
+    v.stack("settings", ui.Box { style: ground, ..ui.Box.fill() }) { mut v =>
+        v.row("parts", ui.Box.fill()) { mut v =>
+            draw_sidebar(k, w.page, mut v)
+            v.col("page", ui.Box.fill()) { mut v =>
+                v.row("title", ui.Box { h: k.fixed(TITLE_BAR), align: .Center, pad: ui.Insets.xy(k.pt(PAGE_PADDING), 0.0) }) { mut v =>
+                    k.text(mut v, "text", w.page.title(), keys.Font { size: 15.0, weight: .Semibold }, keys.tokens.KEY_TEXT)
+                    v.describe_heading()
+                }
+                // Each page has a scroll place of its own.
+                v.scroll("body ${w.page.title()}", ui.Box.fill()) { mut v =>
+                    v.col("groups", ui.Box { gap: k.pt(PAGE_PADDING), pad: ui.Insets { left: k.pt(PAGE_PADDING), right: k.pt(PAGE_PADDING), bottom: k.pt(PAGE_PADDING) } }) { mut v =>
+                        match w.page {
+                            .Voice => draw_voice_page(k, s, w, mut v)
+                            .Speech => draw_speech_page(k, s, w, mut v)
+                            .Predictions => draw_predictions_page(k, s, w, mut v)
+                            .Clipboard => draw_clipboard_page(k, s, mut v)
+                            .MyPanel => draw_my_panel_page(k, s, mut v)
+                            .Typing => draw_typing_page(k, s, mut v)
+                            .Look => draw_look_page(k, s, mut v)
+                            .Accessibility => draw_accessibility_page(k, s, mut v)
+                        }
+                    }
+                }
+            }
+        }
+        draw_sheet(k, w, mut v)
+    }
+}
+
+/// The height of the title bar, which the content goes under.
+priv const TITLE_BAR: f64 = 52.0
+priv const SIDEBAR_ROW: f64 = 32.0
+
+priv fn icon_fill(page: data.SettingsPage) -> keys.ThemeColor {
+    match page {
+        .Voice | .Accessibility => keys.tokens.SETTINGS_BLUE_ICON
+        .Speech => keys.tokens.SETTINGS_PURPLE_ICON
+        .Predictions => keys.tokens.SETTINGS_ORANGE_ICON
+        .Clipboard | .Typing => keys.tokens.SETTINGS_TEAL_ICON
+        .MyPanel => keys.tokens.SETTINGS_INDIGO_ICON
+        .Look => keys.tokens.SETTINGS_PINK_ICON
+    }
+}
+
+priv fn draw_sidebar(k: Ink, chosen: data.SettingsPage, mut v: ui.View<Msg>) {
+    let ground = v.style(ui.Style { bg: .Some(k.color(keys.tokens.PANEL_BACKGROUND)), corners: .Sharp })
+    let pad = ui.Insets { left: k.pt(ROW_PADDING), right: k.pt(ROW_PADDING), top: k.pt(TITLE_BAR) }
+    v.col("sidebar", ui.Box { style: ground, w: k.fixed(keys.metrics.settings.SIDEBAR_WIDTH), h: .Fill, gap: k.pt(2.0), pad }) { mut v =>
+        for group in data.SETTINGS_GROUPS {
+            v.row("group ${group.title()}", ui.Box { h: k.fixed(24.0), align: .End, pad: ui.Insets.xy(k.pt(6.0), k.pt(4.0)) }) { mut v =>
+                k.text(mut v, "title", group.title(), keys.Font { size: 11.0, weight: .Semibold }, keys.tokens.LABEL_SECONDARY)
+                v.describe_heading()
+            }
+            for page in group.pages() {
+                let is_on = page == chosen
+                let look = v.style(k.surface(Surface { fill: if is_on { keys.tokens.ACCENT } else { keys.tokens.PANEL_BACKGROUND }, radius: 8.0 }))
+                v.row(page.title(), ui.Box { style: look, h: k.fixed(SIDEBAR_ROW), gap: k.pt(8.0), align: .Center, pad: ui.Insets.xy(k.pt(6.0), 0.0) }) { mut v =>
+                    let side = keys.metrics.settings.ICON_SIZE
+                    let tile = v.style(k.surface(Surface { fill: icon_fill(page), radius: keys.metrics.settings.ICON_CORNER_RADIUS }))
+                    v.col("icon", k.centred(side, side, tile)) { mut v => k.symbol(mut v, "symbol", page.symbol(), keys.fonts.SETTINGS_ICON, keys.tokens.ON_ACCENT) }
+                    k.text(mut v, "title", page.title(), BODY, if is_on { keys.tokens.ON_ACCENT } else { keys.tokens.KEY_TEXT })
+                    v.decorative()
+                }
+                acts(mut v, page.title(), .Show(page))
+                v.describe_radio(is_on)
+            }
+        }
+    }
+    v.describe_label("Pages")
+}
+
+// Voice
+
+priv fn draw_voice_page(k: Ink, s: Session, w: SettingsWindow, mut v: ui.View<Msg>) {
+    let is_eleven = s.voice.provider is .ElevenLabs
+    form_group(k, mut v, "service", "", "") { mut v =>
+        form_row(k, mut v, "service", true) { mut v =>
+            form_name(k, mut v, "Service", "")
+            form_segments(k, mut v, "picker", ["macOS", "ElevenLabs"], if is_eleven { 1 } else { 0 }) { i => .Provider(if i == 1 { .ElevenLabs } else { .System }) }
+        }
+        if is_eleven && s.account.status is .Connected(subscription) {
+            form_row(k, mut v, "account", false) { mut v =>
+                k.symbol(mut v, "icon", "checkmark.circle.fill", BODY, keys.tokens.POSITIVE)
+                form_name(k, mut v, "Connected", w.credits)
+                push_button(k, mut v, "Disconnect", .Plain, .Disconnect)
+            }
+        }
+    }
+    if !is_eleven {
+        draw_system_voices(k, s, w, mut v)
+    } else if s.account.is_connected() {
+        draw_elevenlabs(k, s, mut v)
+    } else {
+        draw_connect(k, s, w, mut v)
+    }
+}
+
+priv fn quality_name(voice: mac.SystemVoice) -> str {
+    match voice.quality { 2 => "Premium", 1 => "Enhanced", _ => "Default" }
+}
+
+priv fn draw_system_voice(k: Ink, w: SettingsWindow, s: Session, voice: mac.SystemVoice, detail: str, is_first: bool, mut v: ui.View<Msg>) {
+    let is_on = if w.chosen_voice(s.voice) is .Some(chosen) { chosen.id == voice.id } else { false }
+    form_choice(k, mut v, voice.id, is_first, voice.name, detail, is_on, .SystemVoice(voice.id.clone()), .Some(.PlayVoice(voice.id.clone())))
+}
+
+priv fn draw_system_voices(k: Ink, s: Session, w: SettingsWindow, mut v: ui.View<Msg>) {
+    form_group(k, mut v, "personal", "Personal Voice", "To make a Personal Voice, open System Settings, Accessibility, Personal Voice.") { mut v =>
+        if w.personal_access is .Allowed && !w.voices.personal.is_empty() {
+            for i in 0..w.voices.personal.len() { draw_system_voice(k, w, s, w.voices.personal[i], "Made on this Mac", i == 0, mut v) }
+        } else if w.personal_access is .NotAsked {
+            form_row(k, mut v, "ask", true) { mut v =>
+                form_name(k, mut v, "Use my Personal Voice", "")
+                push_button(k, mut v, "Allow", .Plain, .AllowPersonalVoice)
+            }
+        } else {
+            form_row(k, mut v, "none", true) { mut v => form_text(k, mut v, "text", "No Personal Voice is available to the keyboard.", BODY, keys.tokens.LABEL_SECONDARY) }
+        }
+    }
+    form_group(k, mut v, "system", "System Voices", "The list shows the English voices on this Mac. To add a voice, open System Settings, Accessibility, Spoken Content.") { mut v =>
+        for i in 0..w.voices.system.len() { draw_system_voice(k, w, s, w.voices.system[i], quality_name(w.voices.system[i]), i == 0, mut v) }
+    }
+}
+
+priv fn draw_connect(k: Ink, s: Session, w: SettingsWindow, mut v: ui.View<Msg>) {
+    let is_busy = s.account.status is .Connecting
+    form_group(k, mut v, "connect", "Connect ElevenLabs", "The key stays in the macOS Keychain. Get a key at elevenlabs.io, in Developers, API Keys.") { mut v =>
+        if s.account.september_has_key {
+            form_row(k, mut v, "september", true) { mut v =>
+                k.symbol(mut v, "icon", "key.fill", BODY, keys.tokens.LABEL_SECONDARY)
+                form_name(k, mut v, "Use the key from September", "The September app on this Mac has an ElevenLabs key.")
+                push_button(k, mut v, "Use This Key", if is_busy { .Off } else { .Main }, .UseSeptemberKey)
+            }
+        }
+        form_row(k, mut v, "key", !s.account.september_has_key) { mut v =>
+            form_field(k, mut v, "api key", "API key", "Paste an API key", w.api_key, .ApiKey)
+            push_button(k, mut v, "Connect", if is_busy || w.api_key.text().is_empty() { .Off } else { .Plain }, .Connect)
+        }
+        if s.account.status is .Failed(message) {
+            form_row(k, mut v, "failed", false) { mut v => form_text(k, mut v, "text", message, BODY, keys.tokens.WARNING) }
+        }
+    }
+    if w.chosen_voice(s.voice) is .Some(voice) {
+        form_group(k, mut v, "until", "Until ElevenLabs Is Connected", "The keyboard speaks with the macOS voice.") { mut v =>
+            draw_system_voice(k, w, s, voice, "macOS, ${if voice.is_personal { "Personal Voice" } else { quality_name(voice) }}", true, mut v)
+        }
+    }
+}
+
+priv fn draw_elevenlabs(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    form_group(k, mut v, "model", "Model", "") { mut v =>
+        for i in 0..speech.VOICE_MODELS.len() {
+            let model = speech.VOICE_MODELS[i]
+            form_choice(k, mut v, model.id, i == 0, model.name, model.detail, model.id == s.voice.model, .Model(model.id.clone()), .None)
+        }
+    }
+    form_group(k, mut v, "expression", "Expression", "") { mut v =>
+        form_row(k, mut v, "style", true) { mut v =>
+            form_name(k, mut v, "Style", "")
+            let all: [speech.Expression; 3] = [.Steady, .Natural, .Expressive]
+            let chosen: u64 = match s.voice.expression { .Steady => 0, .Natural => 1, .Expressive => 2 }
+            form_segments(k, mut v, "picker", ["Steady", "Natural", "Expressive"], chosen) { i => .Expression(all[i]) }
+        }
+    }
+    let groups: [(mac.VoiceGroup, str); 3] = [(.Mine, "My Voices"), (.Library, "From the Library"), (.ElevenLabs, "ElevenLabs Voices")]
+    let last: u64 = 0
+    for i in 0..groups.len() { for voice in s.account.voices { if voice.group == groups[i].0 { last = i } } }
+    for i in 0..groups.len() {
+        let voices = [voice.clone() for voice in s.account.voices if voice.group == groups[i].0]
+        if voices.is_empty() { continue }
+        let note = if i == last { "Play uses the sample of the voice and costs no credits. If ElevenLabs fails, the keyboard speaks the same words with the macOS voice." } else { "" }
+        form_group(k, mut v, "voices $i", groups[i].1, note) { mut v =>
+            for j in 0..voices.len() {
+                let voice = voices[j]
+                let play: Option<SettingsAction> = if voice.preview_url is .Some(address) { .Some(.PlayFile(address.clone())) } else { .None }
+                let is_on = s.voice.elevenlabs_voice == Option.Some(voice.id.clone())
+                form_choice(k, mut v, voice.id, j == 0, voice.name, voice.detail ?? "", is_on, .ElevenLabsVoice(voice.id.clone()), play)
+            }
+        }
+    }
+}
+
+// Speech
+
+priv fn draw_speech_page(k: Ink, s: Session, w: SettingsWindow, mut v: ui.View<Msg>) {
+    let output = speech.connected_output(s.voice.output, w.outputs)
+    form_group(k, mut v, "output", "Sound Output", "") { mut v =>
+        let title = speech.default_output_title(w.outputs, w.default_output)
+        form_choice(k, mut v, "default", true, title, "", output.is_none(), .Output(.None), .None)
+        for each in w.outputs {
+            let is_on = output == Option.Some(each.uid.clone())
+            form_choice(k, mut v, each.uid, false, each.name, "", is_on, .Output(.Some(each.uid.clone())), .None)
+        }
+    }
+    form_group(k, mut v, "sound", "", "Changes only the keyboard, not the sound output of this Mac.") { mut v =>
+        form_row(k, mut v, "speed", true) { mut v =>
+            form_name(k, mut v, "Speed", "")
+            let spec = ui.kit.SliderSpec { min: speech.SLOWEST.to_f32(), max: speech.FASTEST.to_f32(), step: 0.05 }
+            form_slider(k, mut v, "Speed", s.voice.speed.to_f32(), spec) { value => .Speed(value.to_f64()) }
+            form_value(k, mut v, "${tenths(s.voice.speed)}×")
+        }
+        form_row(k, mut v, "volume", false) { mut v =>
+            form_name(k, mut v, "Volume", "")
+            form_slider(k, mut v, "Volume", s.voice.volume.to_f32(), ui.kit.SliderSpec { step: 0.05 }) { value => .Volume(value.to_f64()) }
+            form_value(k, mut v, "${std.f64.round(s.voice.volume * 100.0).to_u64()}%")
+        }
+        form_row(k, mut v, "sample", false) { mut v =>
+            v.space()
+            push_button(k, mut v, "Play a Sample", .Plain, .PlaySample)
+        }
+    }
+    form_group(k, mut v, "talk", "Talk Mode", "Talk mode keeps what you said for 30 days on this Mac. The predictions of Talk mode use the last hour. Type mode does not use it.") { mut v =>
+        draw_flip(k, s, "Return speaks the text in the bar", .ReturnSpeaks, true, mut v)
+        form_row(k, mut v, "clear", false) { mut v =>
+            v.space()
+            push_button(k, mut v, "Clear Talk History…", .Plain, .AskClear(.Talk))
+        }
+    }
+}
+
+/// A number with one decimal.
+priv fn tenths(value: f64) -> str {
+    let all = std.f64.round(value * 10.0).to_u64()
+    "${all / 10}.${all % 10}"
+}
+
+priv fn form_value(k: Ink, mut v: ui.View<Msg>, text: str) {
+    v.row("value", ui.Box { w: k.fixed(keys.metrics.speech_settings.VALUE_WIDTH), justify: .End, h: .Hug }) { mut v => k.text(mut v, "text", text, BODY, keys.tokens.KEY_TEXT) }
+}
+
+priv fn draw_flip(k: Ink, s: Session, label: str, switch: Switch, is_first: bool, mut v: ui.View<Msg>) {
+    form_switch(k, mut v, label, is_first, label, switch.is_on(s), .Flip(switch))
+}
+
+// Predictions and Clipboard
+
+priv fn draw_predictions_page(k: Ink, s: Session, w: SettingsWindow, mut v: ui.View<Msg>) {
+    form_group(k, mut v, "sentences", "", "Three predictions show above the input bar. Apple Intelligence makes them on this Mac.") { mut v =>
+        draw_flip(k, s, "Sentence predictions", .Sentences, true, mut v)
+        form_row(k, mut v, "status", false) { mut v =>
+            form_name(k, mut v, "Apple Intelligence", s.engine.availability.status())
+            if s.engine.availability is .Off {
+                push_button(k, mut v, "Open System Settings", .Plain, .Dismiss)
+                v.on_click(.Press(.IntelligenceSettings))
+            }
+        }
+    }
+    form_group(k, mut v, "history", "", "When you press Return on the keys, or Speak in Talk mode, the keyboard keeps each sentence. While you type, the sentences that continue your words show first. The history stays on this Mac. It keeps nothing from a password field, from private text, or from Write. When you turn the history off, it removes every sentence.") { mut v =>
+        draw_flip(k, s, "Learn from the sentences that I send", .SentenceHistory, true, mut v)
+        draw_count(k, counted(w.sentence_count, "sentence", "No sentences"), "Clear Sentence History…", w.sentence_count == 0, .Sentences, mut v)
+    }
+    form_group(k, mut v, "screen", "", "In Type mode, the sentence predictions read the text near the field, such as the messages of a chat. The text stays on this Mac. The keyboard never reads a password field or private text.") { mut v =>
+        draw_flip(k, s, "Use the text on screen", .ScreenText, true, mut v)
+    }
+    form_group(k, mut v, "words", "", "Completions for the word at the caret show above the keys. They come from the word suggestions of macOS.") { mut v =>
+        draw_flip(k, s, "Word completions", .Words, true, mut v)
+    }
+}
+
+priv fn counted(count: u64, name: str, none: str) -> str {
+    match count { 0 => none.clone(), 1 => "1 $name", _ => "$count ${name}s" }
+}
+
+priv fn draw_count(k: Ink, count: str, title: str, is_empty: bool, history: History, mut v: ui.View<Msg>) {
+    form_row(k, mut v, "count", false) { mut v =>
+        form_text(k, mut v, "text", count, BODY, keys.tokens.LABEL_SECONDARY)
+        push_button(k, mut v, title, if is_empty { .Off } else { .Plain }, .AskClear(history))
+    }
+}
+
+priv fn draw_clipboard_page(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    form_group(k, mut v, "history", "", "History, at the left of the input bar, shows the text that you copied in the last 7 days, up to 200 texts. The history stays on this Mac. It does not keep a copy from a password manager or a password field. When you turn the history off, it removes every copied text.") { mut v =>
+        draw_flip(k, s, "Keep a history of copied text", .ClipboardHistory, true, mut v)
+        let count = s.clips.items.len()
+        draw_count(k, counted(count, "copied text", "No copied text"), "Clear Clipboard History…", count == 0, .Clipboard, mut v)
+    }
+}
+
+// My Panel
+
+priv fn draw_my_panel_page(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    let count = s.panel.buttons.len()
+    let note = "The panel shows 11 buttons and a page button on each page, most used first. ${counted(count, "button", "0 buttons")} in all."
+    form_group(k, mut v, "buttons", "", note) { mut v =>
+        if s.panel_error is .Some(error) {
+            form_row(k, mut v, "error", true) { mut v => form_text(k, mut v, "text", error, BODY, keys.tokens.WARNING) }
+        } else if count == 0 {
+            form_row(k, mut v, "empty", true) { mut v =>
+                form_text(k, mut v, "text", "No buttons yet. Add a button, or import your panels from the Accessibility Keyboard.", BODY, keys.tokens.LABEL_SECONDARY)
+            }
+        }
+        for i in 0..s.mine.len() { draw_panel_button(k, s, s.mine[i], i == 0, mut v) }
+    }
+    form_group(k, mut v, "add", "", "") { mut v =>
+        form_row(k, mut v, "new", true) { mut v =>
+            form_name(k, mut v, "Add Button", "")
+            push_button(k, mut v, "Keys…", .Plain, .NewButton(.Keys))
+            push_button(k, mut v, "Sequence…", .Plain, .NewButton(.Sequence))
+            push_button(k, mut v, "Text…", .Plain, .NewButton(.Text))
+        }
+        form_row(k, mut v, "import", false) { mut v =>
+            v.space()
+            push_button(k, mut v, "Import from Accessibility Keyboard…", .Plain, .OpenImport)
+        }
+    }
+    form_group(k, mut v, "private", "Private Text", "The keyboard types private text, but it never shows the text, keeps a copy, predicts from it, or learns from it.") { mut v =>
+        draw_flip(k, s, "Make new text private", .PrivateText, true, mut v)
+    }
+}
+
+priv fn draw_panel_button(k: Ink, s: Session, button: keys.UserButton, is_first: bool, mut v: ui.View<Msg>) {
+    let kind = match button.action {
+        .Shortcut(_) => "Keys"
+        .Sequence(_) => "Sequence"
+        .Text(_) => "Text"
+        .PrivateText(_) => "Text, in the Keychain"
+        .Scroll(_) => "Scroll"
+        .Window(_) => "Window"
+    }
+    form_row(k, mut v, button.id, is_first) { mut v =>
+        draw_chip(k, button.action.keys_label() ?? "Text", mut v)
+        form_name(k, mut v, button.name, "$kind. ${counted(s.uses_of(button, k.date), "use", "0 uses")}")
+        if button.action.is_text() {
+            k.text(mut v, "private", "Private", BODY, keys.tokens.KEY_TEXT)
+            v.decorative()
+            draw_switch(k, mut v, "Private", button.action is .PrivateText(_), .FlipPrivate(button.id.clone()))
+        }
+        v.col("remove", k.centred(CONTROL_HEIGHT, CONTROL_HEIGHT, ui.StyleId.none())) { mut v => k.symbol(mut v, "icon", "minus.circle", HEADING, keys.tokens.LABEL_SECONDARY) }
+        acts(mut v, "Remove ${button.name}", .RemoveButton(button.id.clone()))
+    }
+}
+
+/// The keys of a button, in a small box.
+priv fn draw_chip(k: Ink, text: str, mut v: ui.View<Msg>) {
+    let style = v.style(k.surface(Surface { fill: keys.tokens.USER_PANEL_CHIP, radius: keys.metrics.user_panel.CHIP_CORNER_RADIUS }))
+    let pad = ui.Insets.xy(k.pt(keys.metrics.user_panel.CHIP_HORIZONTAL_PADDING), k.pt(keys.metrics.user_panel.CHIP_VERTICAL_PADDING))
+    v.row("chip", ui.Box { style, w: .Hug, min_w: k.pt(keys.metrics.user_panel.CHIP_MIN_WIDTH), h: .Hug, justify: .Center, pad }) { mut v =>
+        k.text(mut v, "keys", text, keys.fonts.USER_PANEL_CHIP, keys.tokens.KEY_TEXT)
+    }
+    v.decorative()
+}
+
+// Typing, Look, and Accessibility
+
+priv fn draw_typing_page(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    form_group(k, mut v, "aids", "", "Shift turns on for the next key in an empty field or after the end of a sentence. Tap Shift to turn it off. A space follows a period, a comma, and other marks, and goes away if the next key is a mark. Quotes curl to open and close. A password field gets none of these.") { mut v =>
+        draw_flip(k, s, "Capital at the start of a sentence", .AutoCapital, true, mut v)
+        draw_flip(k, s, "Space after punctuation", .AutoSpace, false, mut v)
+        draw_flip(k, s, "Smart quotes", .SmartQuotes, false, mut v)
+    }
+    form_group(k, mut v, "repeat", "", "A tap on Delete, an arrow, or another key that repeats keeps it repeating. The next tap stops it. You do not have to hold the key.") { mut v =>
+        draw_flip(k, s, "Sticky repeat", .StickyRepeat, true, mut v)
+    }
+}
+
+priv fn draw_look_page(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    form_group(k, mut v, "keys", "", "Rainbow gives each row of keys its own color. Mono shows all keys in one color.") { mut v =>
+        form_row(k, mut v, "style", true) { mut v =>
+            form_name(k, mut v, "Keys", "")
+            form_segments(k, mut v, "picker", ["Rainbow", "Mono"], if s.settings.style is .Mono { 1 } else { 0 }) { i => .Style(if i == 1 { .Mono } else { .Rainbow }) }
+        }
+    }
+    form_group(k, mut v, "size", "", "At 88 points the number row, the function row, and the panels fold away. If the keys do not fit the screen, they take the largest size that fits.") { mut v =>
+        form_row(k, mut v, "size", true) { mut v =>
+            form_name(k, mut v, "Key size", "")
+            let all: [data.KeySize; 3] = [.Regular, .Large, .ExtraLarge]
+            let chosen: u64 = match s.settings.key_size { .Regular => 0, .Large => 1, .ExtraLarge => 2 }
+            form_segments(k, mut v, "picker", ["48 pt", "64 pt", "88 pt"], chosen) { i => .Size(all[i]) }
+        }
+    }
+}
+
+priv fn draw_accessibility_page(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    form_group(k, mut v, "access", "", "September Keyboard needs Accessibility access to type into other apps and to read the text field that you type into.") { mut v =>
+        form_row(k, mut v, "state", true) { mut v =>
+            form_name(k, mut v, "Accessibility access", "")
+            k.symbol(mut v, "icon", if s.is_trusted { "checkmark.circle.fill" } else { "exclamationmark.triangle.fill" }, BODY, if s.is_trusted { keys.tokens.POSITIVE } else { keys.tokens.WARNING })
+            k.text(mut v, "value", if s.is_trusted { "On" } else { "Off" }, BODY, keys.tokens.KEY_TEXT)
+        }
+        if !s.is_trusted {
+            form_row(k, mut v, "open", false) { mut v =>
+                form_name(k, mut v, "Turn on access in System Settings", "")
+                push_button(k, mut v, "Open System Settings", .Plain, .Dismiss)
+                v.on_click(.Press(.AskTrust))
+            }
+        }
+    }
+}
+
+// The sheets
+
+priv fn draw_sheet(k: Ink, w: SettingsWindow, mut v: ui.View<Msg>) {
+    match w.sheet {
+        .None => {}
+        .Failed(message) => draw_dialog(k, "My Panel", mut v) { mut v =>
+            form_text(k, mut v, "message", message, BODY, keys.tokens.KEY_TEXT)
+            v.row("buttons", ui.Box { h: .Hug }) { mut v =>
+                v.space()
+                push_button(k, mut v, "OK", .Main, .Dismiss)
+            }
+        }
+        .Clear(history) => {
+            let parts: (str, str, str) = match history {
+                .Sentences => ("Clear the sentence history?", "The predictions lose every sentence that you sent. You cannot undo this.", "Clear Sentence History")
+                .Clipboard => ("Clear the clipboard history?", "The history loses every copied text. You cannot undo this.", "Clear Clipboard History")
+                .Talk => ("Clear the Talk history?", "The Said list loses every line. You cannot undo this.", "Clear Talk History")
+            }
+            draw_dialog(k, parts.0, mut v) { mut v =>
+                form_text(k, mut v, "message", parts.1, BODY, keys.tokens.KEY_TEXT)
+                draw_answers(k, parts.2, true, .Clear, mut v)
+            }
+        }
+        .NewButton(kind) => draw_new_button(k, w, kind, mut v)
+        .Import(choice) => draw_import(k, choice, mut v)
+    }
+}
+
+priv fn draw_dialog(k: Ink, title: str, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    let theme: ui.tokens.Theme = if k.is_dark { .Dark } else { .Light }
+    ui.kit.dialog(mut v, "sheet", true, title, theme, .Settings(.Dismiss)) { mut v => body(mut v) }
+}
+
+priv fn draw_answers(k: Ink, title: str, is_ready: bool, action: SettingsAction, mut v: ui.View<Msg>) {
+    v.row("buttons", ui.Box { h: .Hug, gap: k.pt(keys.metrics.user_panel.ACTION_SPACING) }) { mut v =>
+        v.space()
+        push_button(k, mut v, "Cancel", .Plain, .Dismiss)
+        push_button(k, mut v, title, if is_ready { .Main } else { .Off }, action)
+    }
+}
+
+priv fn draw_new_button(k: Ink, w: SettingsWindow, kind: ButtonKind, mut v: ui.View<Msg>) {
+    let hint = match kind {
+        .Keys => "Type the keys with + between them, for example cmd+shift+v or ⇧⌘V."
+        .Sequence => "Put a space between the steps, for example ctrl+c ctrl+c or esc esc."
+        .Text => if w.text.is_secret { "The text goes to the Keychain. The keyboard shows only the name." } else { "The text goes to the database of the keyboard." }
+    }
+    draw_dialog(k, "Add Button", mut v) { mut v =>
+        form_field(k, mut v, "name", "Name", "Name", w.name, .ButtonName)
+        if kind is .Text {
+            form_field(k, mut v, "text", "Text", "Text", w.text, .ButtonText)
+        } else {
+            form_field(k, mut v, "keys", "Keys", if kind is .Keys { "cmd+shift+v" } else { "ctrl+c ctrl+c" }, w.keys, .ButtonKeys)
+            if keys.shortcut_spec.parse(w.keys.text()) is .Some(steps) { draw_chip(k, keys.PanelAction.Sequence(steps).keys_label() ?? "", mut v) }
+        }
+        form_text(k, mut v, "hint", hint, keys.fonts.USER_PANEL_FOOT, keys.tokens.LABEL_SECONDARY)
+        draw_answers(k, "Add", w.new_button().is_some(), .AddButton, mut v)
+    }
+}
+
+priv fn draw_import(k: Ink, choice: keys.ImportChoice, mut v: ui.View<Msg>) {
+    draw_dialog(k, "Import from Accessibility Keyboard", mut v) { mut v =>
+        if choice.panels.is_empty() {
+            form_text(k, mut v, "none", "No panels of the Accessibility Keyboard are on this Mac.", BODY, keys.tokens.LABEL_SECONDARY)
+        } else {
+            form_group(k, mut v, "panels", "Panels on This Mac", "The standard keys of these panels are not imported. The keyboard already has them.") { mut v =>
+                for i in 0..choice.panels.len() {
+                    let panel = choice.panels[i]
+                    form_row(k, mut v, panel.id, i == 0) { mut v =>
+                        form_name(k, mut v, panel.name, panel.summary())
+                        draw_switch(k, mut v, panel.name, choice.chosen.contains(panel.id), .FlipPanel(panel.id.clone()))
+                    }
+                }
+            }
+            let texts = choice.text_count()
+            if texts > 0 {
+                form_group(k, mut v, "text", "Text", "The Accessibility Keyboard keeps this text in a plain file in your Library folder. After the import, remove the text buttons there.") { mut v =>
+                    form_switch(k, mut v, "private", true, "Import all ${counted(texts, "text button", "")} as private", choice.text_as_private, .FlipImportPrivate)
+                }
+            }
+        }
+        let count = choice.buttons().len()
+        draw_answers(k, "Import ${if count == 1 { "1 Button" } else { "$count Buttons" }}", count > 0, .Import, mut v)
+    }
+}

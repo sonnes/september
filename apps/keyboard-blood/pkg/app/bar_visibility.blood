@@ -1,0 +1,45 @@
+/// When the input bar shows.
+namespace app
+
+/// The bar hides after this time, so that it does not blink while the focus
+/// moves from one field to the next.
+pub const BAR_HIDE_DELAY: std.time.Duration = std.time.millis(300)
+
+/// The bar shows at once and hides after a delay.
+@derive(Copy)
+pub struct InputBarVisibility {
+    pub is_visible: bool = false
+    priv hides_at: Option<std.time.Instant> = .None
+}
+
+/// True when the bar has something to show: Talk mode, Write in front, a
+/// password field, a text field, or the echo of an app that shows no field.
+pub fn wants_bar(mode: keys.KeyboardMode, field: Option<keys.FocusedField>, input: keys.InputMirror, is_write: bool) -> bool {
+    if mode is .Talk || is_write || input is .Secure { return true }
+    match field {
+        .Some(focused) => focused.is_text_input()
+        .None => !input.is_empty()
+    }
+}
+
+pub fn InputBarVisibility.update(mut b: InputBarVisibility, wanted: bool, now: std.time.Instant) {
+    if wanted {
+        b.hides_at = .None
+        b.is_visible = true
+    } else if b.is_visible && b.hides_at.is_none() {
+        b.hides_at = .Some(later(now, BAR_HIDE_DELAY))
+    }
+}
+
+pub fn InputBarVisibility.deadline(b: InputBarVisibility) -> Option<std.time.Instant> { b.hides_at }
+
+pub fn InputBarVisibility.tick(mut b: InputBarVisibility, now: std.time.Instant) {
+    if b.hides_at is .Some(at) && at <= now {
+        b.hides_at = .None
+        b.is_visible = false
+    }
+}
+
+fn later(now: std.time.Instant, delay: std.time.Duration) -> std.time.Instant {
+    std.time.Instant { ns: now.ns + delay.ns.to_u64() }
+}

@@ -1,0 +1,259 @@
+/// Draws the keyboard with sample data into a PNG, with no window on the
+/// screen. It reads nothing of the user.
+namespace app
+
+/// What a snapshot shows. Each field is a flag of the command line.
+pub struct SnapshotOptions {
+    pub path: str
+    pub is_dark: bool = true
+    pub is_mono: bool = false
+    pub mode: keys.KeyboardMode = .Type
+    pub shows_clipboard: bool = false
+    pub shows_mine: bool = false
+    /// The screen of Write in front.
+    pub write_screen: Option<write.Screen> = .None
+    /// The folder with the documents of the paper or the desk above the keys.
+    pub documents: Option<str> = .None
+    pub shows_shortcuts: bool = false
+    pub holds_command: bool = false
+    pub key_size: data.KeySize = .Regular
+    pub typed: Option<str> = .None
+    /// A page of the Settings window in place of the keyboard.
+    pub page: Option<data.SettingsPage> = .None
+}
+
+pub enum SnapshotError { Database, Resources { file: str }, Window, Panel }
+
+/// Reads the flags after `--snapshot <png>`.
+pub fn SnapshotOptions.from_args(args: Vec<str>) -> Option<SnapshotOptions> {
+    let .Some(path) = value_after(args, "--snapshot") else { return .None }
+    let size: data.KeySize = match value_after(args, "--key-size") ?? "" { "64" => .Large, "88" => .ExtraLarge, _ => .Regular }
+    .Some(SnapshotOptions {
+        path
+        is_dark: !args.contains("--light")
+        is_mono: args.contains("--mono")
+        mode: if args.contains("--talk") { .Talk } else { .Type }
+        shows_clipboard: args.contains("--clipboard")
+        shows_mine: args.contains("--mine")
+        write_screen: if args.contains("--desk") { .Some(.Desk) } else if args.contains("--write") { .Some(.Paper) } else { .None }
+        documents: value_after(args, "--documents")
+        shows_shortcuts: args.contains("--shortcuts")
+        holds_command: args.contains("--command")
+        key_size: size
+        typed: value_after(args, "--typed")
+        page: if value_after(args, "--settings") is .Some(name) { page_named(name) } else { .None }
+    })
+}
+
+priv fn page_named(name: str) -> Option<data.SettingsPage> {
+    for group in data.SETTINGS_GROUPS {
+        for page in group.pages() { if std.text.ascii_lower_str(page.title()) == name { return .Some(page) } }
+    }
+    .None
+}
+
+fn value_after(args: Vec<str>, flag: str) -> Option<str> {
+    for i in 1..args.len() { if args[i - 1] == flag { return .Some(args[i].clone()) } }
+    .None
+}
+
+/// The one window of a snapshot.
+@derive(Copy, Eq)
+priv enum SnapshotWindow { Picture }
+
+priv struct Picture { session: Session, ink: Ink }
+
+/// The height of the screen above the keyboard in a picture with Write.
+priv const WRITE_ROOM: f64 = 1000.0
+
+/// Draws the snapshot and writes its PNG. It gives the place of Write in the
+/// picture, from the bottom left corner.
+pub fn write_snapshot(options: SnapshotOptions, resources: str, date: f64)
+    -> write.Place needs { Parts, SampleControl, ui.WindowHost, std.sys.Fs, std.sys.Random } fails { SnapshotError } {
+    let picture = sample_picture(options, resources, date)?
+    let place = Composite.of(picture.session)
+    let settings = sample_settings(options.page)
+    if options.page.is_some() { place.size = keys.metrics.settings.WINDOW_SIZE }
+    let size = ui.Size { w: place.size.width.to_f32(), h: place.size.height.to_f32() }
+    let runner = ui.app.Runner.open_headless<SnapshotWindow, Msg>()
+    defer { runner.close() }
+    runner.set_idle_wait_ms(0)
+    // Two turns: the first one opens the window, the second one has its frame.
+    for _ in 0..3 {
+        let _ = runner.next(mut picture,
+            { p, mut sh =>
+                let theme: ui.tokens.Theme = if p.ink.is_dark { .Dark } else { .Light }
+                sh.window_with(.Picture, "Snapshot", ui.app.WindowSpec { kind: .OverlayHud { size }, theme, motion: .Instant, capacity: 4096 })
+            },
+            { _, p, mut v =>
+                if settings.is_open { draw_settings(p.ink, p.session, settings, mut v) } else { draw_composite(p.ink, p.session, place, mut v) }
+            },
+            { mut _p, move _m, mut _c => {} })
+    }
+    let wrote = false
+    runner.with_window(.Picture) { mut w => wrote = w.screenshot(options.path) }
+    if !wrote { fail SnapshotError.Window }
+    let bar = bar_frame(picture.session)
+    let height = place.size.height
+    write.Place {
+        bar: .Some(write.Rect {
+            x: place.keyboard.x + bar.x * place.scale
+            y: height - place.keyboard.y - bar.max_y() * place.scale
+            w: bar.width * place.scale
+            h: bar.height * place.scale
+        })
+        floor: height - place.keyboard.y
+        screen: write.Rect { x: 0.0, y: 0.0, w: place.size.width, h: height + WRITE_ROOM }
+        margin: WINDOW_MARGIN
+    }
+}
+
+/// A keyboard with the sample text in its field, or the sample speech.
+priv fn sample_picture(options: SnapshotOptions, resources: str, date: f64) -> Picture
+    needs { Parts, SampleControl, std.sys.Fs, std.sys.Random } fails { SnapshotError } {
+    let settings = data.Settings { style: if options.is_mono { .Mono } else { .Rainbow }, key_size: options.key_size }
+    let loaded = Resources.load(resources) catch { BrokenResource { file, .. } => { fail SnapshotError.Resources { file } } }
+    let db = data.Database.memory() catch { _ => { fail SnapshotError.Database } }
+    defer { data.Database.close(move db) }
+    let now = Now { at: std.time.Instant { ns: 1_000_000_000 }, date }
+
+    let history = data.SentenceHistory.load(mut db, true, data.SENTENCE_LIMIT)
+    for sentence in ["Are we still on for tonight?", "Are we still on for tonight?", "Are we still on for the weekend?"] {
+        let counted = data.Counted.new()
+        let _ = history.record(mut db, sentence, "", mut counted, date)
+    }
+    let s = Session.open(mut db, loaded, settings, speech.VoiceSettings {}, true, now)
+    if options.mode is .Talk {
+        sample_talk(mut s, mut db, options, now)
+    } else {
+        SampleControl.set_menu(sample_menu())
+        sample_answers()
+        if options.write_screen is .Some(screen) {
+            sample_writing(mut s, mut db, screen, options.typed, now)
+        } else {
+            sample_typing(mut s, mut db, options, now)
+        }
+        if options.shows_clipboard { sample_copies(mut s, mut db, now) }
+        if options.shows_mine { sample_mine(mut s, mut db, now)? }
+        if options.shows_shortcuts || options.holds_command { sample_shortcuts(mut s, mut db, options, now) }
+    }
+    Picture { ink: Ink { is_dark: options.is_dark, date }, session: s }
+}
+
+/// The words and the sentences that the sample Mac finds.
+priv fn sample_answers() needs { SampleControl } {
+    let words: Map<str, Vec<str>> = Map.new()
+    words.insert("t", ["the", "this", "tomorrow", "today", "tonight", "that", "them", "thanksgiving", "time", "their", "there", "two", "to"])
+    words.insert("we", ["weekend", "week", "we", "well", "went", "were", "weather"])
+    SampleControl.set_words(words)
+    SampleControl.set_answers([
+        "Are we still on for the match tonight?",
+        "Are we still on for the call at 4?",
+        "Are we still on for tomorrow?",
+        "Send the release notes before the weekend.",
+    ])
+}
+
+priv fn sample_typing(mut s: Session, mut db: data.Database, options: SnapshotOptions, now: Now)
+    needs { Parts, SampleControl, std.sys.Fs, std.sys.Random } {
+    s.app_activated(mut db, messages(), 0, now)
+    let text = options.typed.clone() ?? "Are we still on for t"
+    // The model gets a request only at the end of a word.
+    let start = if last_space(text) is .Some(at) { text[..at + 1].clone() } else { text.clone() }
+    let later = now
+    for sample in ["", start, text] {
+        s.field_changed(mut db, sample_field(sample), later)
+        s.words_ready(SampleControl.last_request())
+        later = Now { at: std.time.Instant { ns: later.at.ns + 1_000_000_000 }, date: later.date + 1.0 }
+        s.tick(mut db, later)
+        s.sentences_ready(SampleControl.last_request(), later)
+    }
+}
+
+priv fn last_space(text: str) -> Option<u64> {
+    let at = text.len()
+    while at > 0 {
+        at -= 1
+        if text.byte(at) == 32 { return .Some(at) }
+    }
+    .None
+}
+
+priv fn messages() -> Option<mac.FrontApp> {
+    .Some(mac.FrontApp { pid: 1, name: .Some("Messages"), bundle: .Some("com.apple.MobileSMS") })
+}
+
+priv fn sample_field(text: str) -> Option<mac.Field> {
+    .Some(mac.Field {
+        app: messages()
+        role: "AXTextArea"
+        subrole: .None
+        editable: true
+        secure: false
+        text: .Some(text.clone())
+        selection: .Some(mac.Range { start: keys.utf16_len(text), len: 0 })
+    })
+}
+
+// The keyboard with its panels in one picture
+
+/// Where each window is in the picture, from the top left corner.
+priv struct Composite {
+    size: keys.Size
+    scale: f64
+    keyboard: keys.Rect
+    panels: Vec<(keys.DetachedPanel, keys.Rect)>
+}
+
+priv fn Composite.of(s: Session) -> Composite {
+    let scale = s.board.key_size.points() / keys.KeySize.Regular.points()
+    let window = scaled(screen_size(s), scale)
+    if s.board.mode is .Talk { return Composite { size: window, scale, keyboard: keys.Rect.at(keys.Point { x: 0.0, y: 0.0 }, window), panels: [] } }
+
+    // Screen coordinates, with the bottom left corner of the keys at zero.
+    let zero = keys.Point { x: 0.0, y: 0.0 }
+    let card = keys.Rect.at(zero, scaled(keys_card_size(s), scale))
+    let sizes: Map<keys.DetachedPanel, keys.Size> = Map.new()
+    if keys.shows_panels(s.board.mode, s.board.key_size) {
+        for panel in keys.DETACHED_PANELS { sizes.insert(panel, panel_size(panel, s)) }
+    }
+    let keyboard = keys.Rect.at(keys.position.type_window_origin(zero, scale), window)
+    let all = keyboard
+    let frames = keys.default_panel_frames(card, sizes)
+    for panel in keys.DETACHED_PANELS { if frames.lookup(panel) is .Some(frame) { all = union(all, frame) } }
+
+    let padding = keys.metrics.SURFACE_PADDING
+    let panels: Vec<(keys.DetachedPanel, keys.Rect)> = []
+    for panel in keys.DETACHED_PANELS { if frames.lookup(panel) is .Some(frame) { panels.push((panel, in_picture(frame, all))) } }
+    Composite {
+        size: keys.Size { width: all.width + padding * 2.0, height: all.height + padding * 2.0 }
+        scale
+        keyboard: in_picture(keyboard, all)
+        panels
+    }
+}
+
+priv fn in_picture(r: keys.Rect, all: keys.Rect) -> keys.Rect {
+    keys.Rect { x: r.x - all.x + keys.metrics.SURFACE_PADDING, y: all.max_y() - r.max_y() + keys.metrics.SURFACE_PADDING, ..r }
+}
+
+fn scaled(size: keys.Size, scale: f64) -> keys.Size { keys.Size { width: size.width * scale, height: size.height * scale } }
+
+priv fn union(a: keys.Rect, b: keys.Rect) -> keys.Rect {
+    let x = std.f64.min(a.x, b.x)
+    let y = std.f64.min(a.y, b.y)
+    keys.Rect { x, y, width: std.f64.max(a.max_x(), b.max_x()) - x, height: std.f64.max(a.max_y(), b.max_y()) - y }
+}
+
+priv fn draw_composite(k: Ink, s: Session, place: Composite, mut v: ui.View<Msg>) {
+    v.stack("picture", ui.Box.fill()) { mut v =>
+        v.col("keyboard", at_corner(place.keyboard)) { mut v => draw_screen(Ink { scale: place.scale, ..k }, s, mut v) }
+        for each in place.panels {
+            v.col(each.0.name(), at_corner(each.1)) { mut v => draw_panel(k, s, each.0, mut v) }
+        }
+    }
+}
+
+priv fn at_corner(frame: keys.Rect) -> ui.Box {
+    ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: frame.x.to_f32(), top: frame.y.to_f32() } }
+}

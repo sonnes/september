@@ -1,0 +1,212 @@
+/// The row above the keys: the clipboard buttons, the bar, and the modes.
+namespace app
+
+/// A round button with its name under it.
+priv struct RoundButton {
+    title: str
+    symbol: str
+    spoken: str
+    control: Control
+    is_on: bool = false
+    is_enabled: bool = true
+    acts_down: bool = false
+}
+
+/// The height of a round button with its name.
+const TOP_ROW_HEIGHT: f64 = (keys.metrics.input.HEIGHT + keys.metrics.top_row.MODE_CIRCLE) / 2.0 + keys.metrics.top_row.MODE_LABEL_SPACING + MODE_LABEL_LINE
+
+/// The height of a line of `MODE_LABEL`.
+priv const MODE_LABEL_LINE: f64 = 11.0
+
+priv fn draw_round(k: Ink, s: Session, b: RoundButton, mut v: ui.View<Msg>) {
+    let circle = keys.metrics.top_row.MODE_CIRCLE
+    let fill = if !b.is_enabled { keys.tokens.KEY_SPECIAL } else if s.is_pressed(b.control) { keys.tokens.KEY_ACTIVE } else { keys.tokens.KEY }
+    let icon = if b.is_on { keys.tokens.ACCENT } else if b.is_enabled { keys.tokens.LABEL_SECONDARY } else { keys.tokens.SECTION_LABEL }
+    let style = v.style(ui.Style {
+        corners: .Circle
+        inherit_hover: true
+        ..k.surface(Surface {
+            fill
+            stroke: .Some(if b.is_on { keys.tokens.ACCENT } else { keys.tokens.STROKE_STANDARD })
+            stroke_width: if b.is_on { keys.metrics.top_row.MODE_BORDER_ON } else { keys.metrics.top_row.MODE_BORDER }
+            radius: circle / 2.0
+        })
+    })
+    let above = (keys.metrics.input.HEIGHT - circle) / 2.0
+    v.col(b.title, ui.Box { w: k.fixed(circle), h: k.fixed(TOP_ROW_HEIGHT), gap: k.pt(keys.metrics.top_row.MODE_LABEL_SPACING), align: .Center, pad: ui.Insets { top: k.pt(above) } }) { mut v =>
+        v.col("circle", k.centred(circle, circle, style)) { mut v => k.symbol(mut v, "icon", b.symbol, keys.fonts.MODE_ICON, icon) }
+        k.text(mut v, "title", b.title, keys.fonts.MODE_LABEL, if b.is_on { keys.tokens.ACCENT } else { keys.tokens.SECTION_LABEL })
+        v.decorative()
+    }
+    if !b.is_enabled {
+        v.describe_label("${b.spoken}, dimmed")
+    } else if b.acts_down {
+        on_down(mut v, b.spoken, b.control)
+    } else {
+        on_up(mut v, b.spoken, b.control)
+    }
+}
+
+/// Cut, Copy, Paste, and History.
+fn draw_clipboard_buttons(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    let can_cut = s.can_cut_or_copy()
+    v.row("clipboard", ui.Box { w: k.fixed(keys.metrics.clipboard.BUTTONS_WIDTH), gap: k.pt(keys.metrics.top_row.MODE_SPACING) }) { mut v =>
+        draw_round(k, s, RoundButton { title: "Cut", symbol: "scissors", spoken: "Cut", control: .Cut, is_enabled: can_cut, acts_down: true }, mut v)
+        draw_round(k, s, RoundButton { title: "Copy", symbol: "doc.on.doc", spoken: "Copy", control: .Copy, is_enabled: can_cut, acts_down: true }, mut v)
+        draw_round(k, s, RoundButton { title: "Paste", symbol: "doc.on.clipboard", spoken: "Paste", control: .Paste, is_enabled: s.can_paste, acts_down: true }, mut v)
+        draw_round(k, s, RoundButton { title: "History", symbol: "clock.arrow.circlepath", spoken: "Clipboard history", control: .History, is_on: s.is_history_open }, mut v)
+    }
+}
+
+fn mode_buttons_width(s: Session) -> f64 {
+    let count: f64 = if shows_arrange(s) { 5.0 } else { 4.0 }
+    keys.metrics.top_row.MODE_CIRCLE * count + keys.metrics.top_row.MODE_SPACING * (count - 1.0) + keys.metrics.top_row.SETTINGS_GAP
+}
+
+priv fn shows_arrange(s: Session) -> bool { keys.shows_panels(s.board.mode, s.board.key_size) }
+
+/// Type, Talk, Write, Arrange, and Settings.
+fn draw_mode_buttons(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    let mode = s.board.mode
+    v.row("modes", ui.Box { w: k.fixed(mode_buttons_width(s)), gap: k.pt(keys.metrics.top_row.MODE_SPACING) }) { mut v =>
+        draw_round(k, s, RoundButton { title: "Type", symbol: "keyboard", spoken: "Type mode", control: .Mode(.Type), is_on: mode is .Type }, mut v)
+        draw_round(k, s, RoundButton { title: "Talk", symbol: "bubble.left", spoken: "Talk mode", control: .Mode(.Talk), is_on: mode is .Talk }, mut v)
+        draw_round(k, s, RoundButton { title: "Write", symbol: "doc.text", spoken: "Open Write", control: .Write }, mut v)
+        if shows_arrange(s) {
+            draw_round(k, s, RoundButton { title: "Arrange", symbol: "rectangle.3.group", spoken: "Arrange the panels around the keyboard", control: .Arrange }, mut v)
+        }
+        v.row("last", ui.Box { w: .Hug, pad: ui.Insets { left: k.pt(keys.metrics.top_row.SETTINGS_GAP) } }) { mut v =>
+            draw_round(k, s, RoundButton { title: "Settings", symbol: "gearshape", spoken: "Open Settings", control: .Settings }, mut v)
+        }
+    }
+}
+
+// The input bar
+
+/// The text of the field in front, with its caret.
+fn draw_input_bar(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    let style = v.style(k.surface(Surface {
+        fill: keys.tokens.KEY
+        stroke: .Some(keys.tokens.STROKE_STANDARD)
+        radius: keys.metrics.input.CORNER_RADIUS
+    }))
+    v.row("bar", bar_box(k, style)) { mut v =>
+        let symbol = match s.board.input { .Secure => "lock.fill", .Mirrored { .. } => "text.cursor", .Local(_) => "magnifyingglass" }
+        let can_clear = if s.board.input is .Local(text) { !text.is_empty() } else { false }
+        let room = keys.metrics.KEYBOARD_WIDTH - keys.metrics.input.HORIZONTAL_PADDING * 2.0 - BAR_ICON - keys.metrics.input.SPACING
+        if can_clear { room -= BAR_ICON + keys.metrics.input.SPACING }
+        draw_bar_icon(k, symbol, keys.tokens.LABEL_SECONDARY, mut v)
+        v.row("line", ui.Box { h: .Fill, align: .Center, w: k.fixed(room) }) { mut v => draw_mirror(k, s, room, mut v) }
+        v.describe_label(match s.board.input {
+            .Secure => if s.board.is_field_private { "Private text" } else { "Password field" }
+            .Mirrored { .. } => if s.board.app_name is .Some(name) { "Text in $name" } else { "Text in the app in front" }
+            .Local(_) => "Typed text"
+        })
+        v.describe(0, if s.board.input.is_empty() { "empty" } else { s.board.input.text() })
+        if can_clear { draw_clear(k, "Clear typed text", mut v) }
+    }
+}
+
+fn bar_box(k: Ink, style: ui.StyleId) -> ui.Box {
+    ui.Box {
+        style
+        w: k.fixed(keys.metrics.KEYBOARD_WIDTH)
+        h: k.fixed(keys.metrics.input.HEIGHT)
+        gap: k.pt(keys.metrics.input.SPACING)
+        align: .Center
+        pad: ui.Insets.xy(k.pt(keys.metrics.input.HORIZONTAL_PADDING), 0.0)
+    }
+}
+
+/// The width of the icon at the start and the end of the bar.
+const BAR_ICON: f64 = 18.0
+
+fn draw_bar_icon(k: Ink, symbol: str, color: keys.ThemeColor, mut v: ui.View<Msg>) {
+    v.col("icon", k.centred(BAR_ICON, keys.metrics.input.HEIGHT, ui.StyleId.none())) { mut v =>
+        k.symbol(mut v, "symbol", symbol, keys.fonts.INPUT_ICON, color)
+    }
+}
+
+fn draw_clear(k: Ink, spoken: str, mut v: ui.View<Msg>) {
+    v.col("clear", k.centred(BAR_ICON, keys.metrics.input.HEIGHT, ui.StyleId.none())) { mut v =>
+        k.symbol(mut v, "symbol", "xmark.circle.fill", keys.fonts.INPUT_ICON, keys.tokens.DUAL_SECONDARY)
+    }
+    on_up(mut v, spoken, .ClearInput)
+}
+
+priv fn draw_mirror(k: Ink, s: Session, room: f64, mut v: ui.View<Msg>) {
+    let font = keys.fonts.INPUT_TEXT
+    let caret = keys.metrics.input.CARET.width
+    match s.board.input {
+        .Secure => {
+            let text = if s.board.is_field_private { "Private text in this field. The keyboard does not show it." } else { "Password field — hidden" }
+            k.text(mut v, "hidden", text, keys.fonts.INPUT_PLACEHOLDER, keys.tokens.DUAL_SECONDARY)
+            v.decorative()
+        }
+        .Local(text) => {
+            draw_part(k, "text", k.fit_end(mut v, text, font, room - caret - keys.metrics.input.CARET_GAP), mut v)
+            v.spacer("gap", k.fixed(keys.metrics.input.CARET_GAP), .Hug)
+            draw_caret(k, keys.tokens.KEY_TEXT, mut v)
+        }
+        .Mirrored { text, caret: at, selection_length } => {
+            let runs = keys.CaretRuns.of_line(text, at, selection_length)
+            // The text at the caret always shows. The text after it gets the
+            // rest of the room.
+            let middle = if runs.selected.is_empty() { caret } else { std.f64.min(k.width(mut v, runs.selected, font), room) }
+            let before = k.fit_end(mut v, runs.before, font, room - middle)
+            draw_part(k, "before", before, mut v)
+            if runs.selected.is_empty() {
+                draw_caret(k, keys.tokens.KEY_TEXT, mut v)
+            } else {
+                let style = v.style(ui.Style { bg: .Some(k.color(over(keys.tokens.SELECTION, keys.tokens.KEY))), corners: .Sharp })
+                let selected = k.fit_start(mut v, runs.selected, font, room)
+                v.row("selected", ui.Box { style, w: .Hug }) { mut v => draw_part(k, "text", selected, mut v) }
+            }
+            let left = room - middle - k.width(mut v, before, font)
+            if !runs.after.is_empty() && left > k.width(mut v, "…", font) { draw_part(k, "after", k.fit_start(mut v, runs.after, font, left), mut v) }
+        }
+    }
+}
+
+fn draw_part(k: Ink, key: str, text: str, mut v: ui.View<Msg>) {
+    if text.is_empty() { return }
+    k.text(mut v, key, text, keys.fonts.INPUT_TEXT, keys.tokens.KEY_TEXT)
+    v.decorative()
+}
+
+fn draw_caret(k: Ink, color: keys.ThemeColor, mut v: ui.View<Msg>) {
+    let size = keys.metrics.input.CARET
+    let style = v.style(ui.Style { bg: .Some(k.color(color)), corners: .Sharp, opacity: if k.is_caret_on { 1.0 } else { 0.0 } })
+    v.rect("caret", ui.Box { style, w: k.fixed(size.width), h: k.fixed(size.height) })
+    v.decorative()
+}
+
+// The shortcuts in the place of the bar
+
+/// The shortcuts of the app in front, or of the modifiers that are on. It
+/// gives the tip of the button under the pointer, from the corner of the bar.
+fn draw_shortcut_bar(k: Ink, s: Session, mut v: ui.View<Msg>) -> Option<Tip> {
+    let width = keys.metrics.keypad.BUTTON_WIDTH
+    let tip: Option<Tip> = .None
+    v.row("shortcuts", ui.Box { w: k.fixed(keys.metrics.KEYBOARD_WIDTH), h: k.fixed(keys.metrics.input.HEIGHT), gap: k.pt(keys.metrics.keypad.GAP), align: .Center }) { mut v =>
+        for i in 0..std.num.min(s.shortcuts.len(), keys.metrics.input.SHORTCUT_COUNT) {
+            if draw_button(k, s, shortcut_look(s.shortcuts[i], i), width, mut v) {
+                let middle = (width + keys.metrics.keypad.GAP) * i.to_f64() + width / 2.0
+                tip = .Some(Tip { text: s.shortcuts[i].name.clone(), middle, top: (keys.metrics.input.HEIGHT - keys.metrics.keypad.BUTTON_HEIGHT) / 2.0 })
+            }
+        }
+    }
+    v.describe_label("Shortcuts")
+    tip
+}
+
+priv fn shortcut_look(shortcut: keys.AppShortcut, key: u64) -> ButtonLook {
+    let action: keys.PanelAction = .Shortcut(shortcut.shortcut.clone())
+    ButtonLook {
+        key
+        label: shortcut.name.clone()
+        spoken: action.accessibility_label(shortcut.name)
+        action
+        control: .Shortcut(shortcut.clone())
+    }
+}

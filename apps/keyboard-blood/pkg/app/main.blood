@@ -1,0 +1,131 @@
+/// The September Keyboard app.
+///
+/// `--snapshot <png>` draws sample data and opens no window. `--silent` runs
+/// the app with no sound, no request, and no Keychain, and `--folder <path>`
+/// keeps its files in another folder, for a check of the real app.
+namespace app
+
+/// The folder of the app in `~/Library/Application Support`.
+priv const FOLDER_NAME: str = "September Keyboard Blood"
+/// The documents of Write. The Swift app keeps its own in `~/Documents`.
+priv const DOCUMENTS_NAME: str = "Documents"
+priv const IMPORT_FOLDER_NAME: str = "com.apple.AssistiveControl"
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let args = std.os.args()
+        if SnapshotOptions.from_args(args) is .Some(options) {
+            return provide { SampleMac, write.SnapshotSys } { run_snapshot(options) }
+        }
+        let support = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support"
+        let folder = value_after(args, "--folder") ?? "$support/$FOLDER_NAME"
+        provide { mac.Live, write.WriteSys, write.Write.Live, Joined } {
+            if args.contains("--silent") {
+                provide { mac.Keychain.Memory, ElevenLabs.Silent, Player.Silent, Voice.Silent } { run_app(folder, "$support/$IMPORT_FOLDER_NAME") }
+            } else {
+                run_app(folder, "$support/$IMPORT_FOLDER_NAME")
+            }
+        }
+    }
+}
+
+/// `Runner.next` wakes every 16 ms when it has more than one window
+/// (`compute_wait_ms` in `ui.app`). A keyboard runs all day, so the app sleeps
+/// in `mac.App.wait`, and gives `Runner` a few turns after each change. The
+/// Settings window has text fields with timers of `ui`, so `Runner` waits
+/// while it is open.
+priv const TURNS: u64 = 4
+
+priv fn run_app(folder: str, import_folder: str) -> u8
+    needs { Parts, mac.Events, mac.Hardware, ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Clock, std.sys.Stdio, std.sys.Process } {
+    let resources = Resources.load(resource_folder()) catch {
+        BrokenResource { file, reason } => { return show_failure("$file: $reason.") }
+    }
+    let db = data.Database.open("$folder/keyboard.sqlite") catch { e => { return show_failure("The keyboard database does not start: $e.") } }
+    defer { data.Database.close(move db) }
+    let a = App.start(mut db, move resources, Store.open(folder), std.sys.Process.pid().to_i32(), import_folder, read_clocks())
+    let runner = ui.app.Runner.open<WindowId, Msg>()
+    defer { runner.close() }
+    runner.set_quit_policy(.Explicit)
+    write.Write.open("$folder/$DOCUMENTS_NAME")
+    // The turns that `ui` needs to route an event and to draw.
+    let turns = TURNS
+    loop {
+        a.work(mut db, read_clocks())
+        if a.redraw_windows(mut runner) { turns = TURNS }
+        if turns > 0 {
+            turns -= 1
+            runner.wake_now()
+        } else if !a.settings.is_open {
+            if mac.App.wait([mac.Events.fd(), write.Write.fd()], a.sleep_time(read_clocks())) { turns = TURNS }
+            continue
+        }
+        let is_open = runner.next(mut a,
+            { a, mut sh => a.declare(mut sh) },
+            { window, a, mut v => a.draw(window, mut v) },
+            { mut a, move msg, mut _ =>
+                a.receive(mut db, move msg, read_clocks())
+                turns = TURNS
+            })
+        if !is_open || a.is_ending { break }
+        a.dress_windows()
+    }
+    0
+}
+
+/// The clock of the delays is the clock of the timers of `ui`.
+priv fn read_clocks() -> Now needs { ui.WindowHost, std.sys.Clock } {
+    Now { at: std.time.Instant { ns: ui.WindowHost.now_ns() }, date: unix_now() }
+}
+
+/// The folder in the app bundle, or the folder of the Swift app in the repo
+/// for a binary with no bundle.
+priv fn resource_folder() -> str needs { std.sys.Fs, std.sys.Env } {
+    let program = std.sys.Env.arg(0) ?? ""
+    let folder = std.path.parent(program) ?? "."
+    let bundled = "$folder/../Resources"
+    if std.sys.Fs.exists("$bundled/Panels") ?? false { return bundled }
+    std.sys.Env.var("SEPTEMBER_RESOURCES") ?? "../keyboard/Sources/SeptemberKit/Resources"
+}
+
+/// A part of the app is broken. The app says why, and quits.
+priv fn show_failure(why: str) -> u8 needs { mac.App, ui.WindowHost, std.sys.Stdio } {
+    std.sys.Stdio.eprintln("September Keyboard could not load its bundled files. $why")
+    let k = Ink { is_dark: mac.App.is_dark() }
+    let runner = ui.app.Runner.open<WindowId, Msg>()
+    defer { runner.close() }
+    let is_done = false
+    while runner.next(mut is_done,
+        { _, mut sh =>
+            let spec = ui.app.WindowSpec { theme: if k.is_dark { .Dark } else { .Light }, ..ui.app.WindowSpec.standard(480.0, 180.0) }
+            sh.window_with(.Settings, "September Keyboard", spec)
+        },
+        { _, _, mut v => draw_failure(k, why, mut v) },
+        { mut done, move _msg, mut cmds =>
+            done = true
+            cmds.quit()
+        }) {}
+    1
+}
+
+priv fn run_snapshot(options: SnapshotOptions) -> u8
+    needs { Parts, SampleControl, write.SnapshotSys, ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Random } {
+    let place = write_snapshot(options, resource_folder(), unix_now()) catch {
+        SnapshotError.Database => { return failed("the database does not open") }
+        SnapshotError.Resources { file } => { return failed("$file does not load") }
+        SnapshotError.Window => { return failed("nothing was drawn") }
+        SnapshotError.Panel => { return failed("the sample buttons do not save") }
+    }
+    if options.write_screen is .Some(screen) && options.documents is .Some(folder) {
+        if !write.draw_over(options.path, folder, place, screen, options.is_dark) { return failed("Write was not drawn") }
+    }
+    0
+}
+
+priv fn failed(why: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("snapshot: $why")
+    1
+}
+
+/// Seconds since 1970.
+fn unix_now() -> f64 needs { std.sys.Clock } { std.sys.Clock.wall().ns.to_f64() / 1_000_000_000.0 }

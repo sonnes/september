@@ -1,0 +1,319 @@
+/// The state of the Settings window, and what each of its controls does.
+namespace app
+
+/// The switches of the pages.
+@derive(Copy, Eq)
+pub enum Switch {
+    Sentences, SentenceHistory, ScreenText, Words
+    ClipboardHistory
+    PrivateText
+    AutoCapital, AutoSpace, SmartQuotes, StickyRepeat
+    ReturnSpeaks
+}
+
+/// A history that the user can clear.
+@derive(Copy, Eq)
+pub enum History { Sentences, Clipboard, Talk }
+
+@derive(Copy, Eq)
+pub enum ButtonKind { Keys, Sequence, Text }
+
+@derive(Copy, Eq)
+pub enum FieldName { ApiKey, ButtonName, ButtonKeys, ButtonText }
+
+/// What a control of the Settings window does.
+pub enum SettingsAction {
+    Show { page: data.SettingsPage }
+    Flip { switch: Switch }
+    Style { style: data.KeyboardStyle }
+    Size { size: data.KeySize }
+
+    Provider { provider: speech.Provider }
+    SystemVoice { id: str }
+    PlayVoice { id: str }
+    AllowPersonalVoice
+    Connect
+    UseSeptemberKey
+    Disconnect
+    Model { id: str }
+    Expression { expression: speech.Expression }
+    ElevenLabsVoice { id: str }
+    PlayFile { address: str }
+
+    Output { uid: Option<str> }
+    Speed { speed: f64 }
+    Volume { volume: f64 }
+    PlaySample
+
+    AskClear { history: History }
+    Clear
+
+    NewButton { kind: ButtonKind }
+    AddButton
+    RemoveButton { id: str }
+    FlipPrivate { id: str }
+    OpenImport
+    FlipPanel { id: str }
+    FlipImportPrivate
+    Import
+
+    Edit { field: FieldName, change: ui.FieldChange }
+    /// Closes the sheet or the message.
+    Dismiss
+}
+
+/// What shows over the page.
+pub enum Sheet {
+    None
+    Clear { history: History }
+    NewButton { kind: ButtonKind }
+    Import { choice: keys.ImportChoice }
+    Failed { message: str }
+}
+
+pub struct SettingsWindow {
+    pub is_open: bool = false
+    pub page: data.SettingsPage = .Voice
+    pub sheet: Sheet = .None
+    pub api_key: FormField = FormField.secret()
+    pub name: FormField = FormField {}
+    pub keys: FormField = FormField {}
+    pub text: FormField = FormField {}
+    pub voices: speech.ListedVoices = speech.ListedVoices { personal: [], system: [] }
+    pub default_voice: Option<str> = .None
+    pub personal_access: mac.PersonalVoiceAccess = .NotSupported
+    pub outputs: Vec<mac.Output> = []
+    pub default_output: Option<str> = .None
+    pub sentence_count: u64 = 0
+    /// The credits of the ElevenLabs account, as a text.
+    pub credits: str = ""
+}
+
+/// Reads the voices and the outputs of the Mac again.
+pub fn SettingsWindow.refresh(mut w: SettingsWindow) needs { mac.Voice, mac.Outputs } {
+    w.voices = speech.listed_voices(mac.Voice.voices())
+    w.default_voice = mac.Voice.default_voice()
+    w.personal_access = mac.Voice.personal_voice_access()
+    w.outputs = mac.Outputs.list()
+    w.default_output = mac.Outputs.default_uid()
+}
+
+/// The macOS voice that speaks now.
+pub fn SettingsWindow.chosen_voice(w: SettingsWindow, voice: speech.VoiceSettings) -> Option<mac.SystemVoice> {
+    let chosen = if voice.system_voice.is_some() { voice.system_voice.clone() } else { w.default_voice.clone() }
+    let .Some(id) = chosen else { return .None }
+    for each in w.voices.system { if each.id == id { return .Some(each.clone()) } }
+    for each in w.voices.personal { if each.id == id { return .Some(each.clone()) } }
+    .None
+}
+
+pub fn Switch.is_on(x: Switch, s: Session) -> bool {
+    match x {
+        .Sentences => s.settings.sentence_predictions
+        .SentenceHistory => s.settings.sentence_history
+        .ScreenText => s.settings.screen_context
+        .Words => s.settings.word_predictions
+        .ClipboardHistory => s.settings.clipboard_history
+        .PrivateText => s.panel.make_new_text_private
+        .AutoCapital => s.settings.auto_capital
+        .AutoSpace => s.settings.auto_space
+        .SmartQuotes => s.settings.smart_quotes
+        .StickyRepeat => s.settings.sticky_repeat
+        .ReturnSpeaks => s.settings.return_speaks_in_talk
+    }
+}
+
+priv fn Session.flip(mut s: Session, mut db: data.Database, switch: Switch, now: Now) needs { Parts, std.sys.Fs } {
+    let on = !switch.is_on(s)
+    match switch {
+        .Sentences => {
+            s.settings.sentence_predictions = on
+            s.engine.set_sentences(mut db, on, now.date)
+        }
+        .SentenceHistory => {
+            s.settings.sentence_history = on
+            s.engine.set_history(mut db, on, now.date)
+        }
+        .ScreenText => s.settings.screen_context = on
+        .Words => {
+            s.settings.word_predictions = on
+            s.engine.set_words(mut db, on, now.date)
+        }
+        .ClipboardHistory => {
+            s.settings.clipboard_history = on
+            s.clips.set_enabled(mut db, on)
+        }
+        .PrivateText => s.panel.make_new_text_private = on
+        .AutoCapital => s.settings.auto_capital = on
+        .AutoSpace => s.settings.auto_space = on
+        .SmartQuotes => s.settings.smart_quotes = on
+        .StickyRepeat => s.settings.sticky_repeat = on
+        .ReturnSpeaks => s.settings.return_speaks_in_talk = on
+    }
+    s.apply_settings()
+}
+
+/// Does the action of a control. `folder` holds the panels of the
+/// Accessibility Keyboard.
+pub fn SettingsWindow.act(mut w: SettingsWindow, mut s: Session, mut db: data.Database, action: SettingsAction, folder: str, now: Now)
+    needs { Parts, mac.Outputs, std.sys.Fs, std.sys.Random } {
+    match action {
+        .Show(page) => {
+            s.speaker.stop()
+            w.page = page
+            w.refresh()
+            if page is .Predictions { s.refresh_availability(mut db, now) }
+        }
+        .Flip(switch) => s.flip(mut db, switch, now)
+        .Style(style) => {
+            s.settings.style = style
+            s.apply_settings()
+        }
+        .Size(size) => {
+            s.settings.key_size = size
+            s.apply_settings()
+        }
+        .Provider(provider) => s.voice.provider = provider
+        .SystemVoice(id) => s.voice.system_voice = .Some(id.clone())
+        .PlayVoice(id) => s.speaker.preview_voice(.Some(id.clone()), s.voice)
+        .AllowPersonalVoice => mac.Voice.ask_personal_voice()
+        .Connect => {
+            s.account.connect(w.api_key.text())
+            w.api_key.clear()
+        }
+        .UseSeptemberKey => s.account.use_september_key()
+        .Disconnect => s.account.disconnect() catch { mac.KeychainError { message, .. } => w.sheet = .Failed(message) }
+        .Model(id) => s.voice.model = id.clone()
+        .Expression(expression) => s.voice.expression = expression
+        .ElevenLabsVoice(id) => s.voice.elevenlabs_voice = .Some(id.clone())
+        .PlayFile(address) => s.speaker.preview_file(address, s.voice)
+        .Output(uid) => s.voice.output = uid.clone()
+        .Speed(speed) => s.voice.set_speed(speed)
+        .Volume(volume) => s.voice.set_volume(volume)
+        .PlaySample => s.speaker.speak(speech.SAMPLE_TEXT, s.voice, s.account)
+        .AskClear(history) => w.sheet = .Clear(history)
+        .Clear => {
+            if w.sheet is .Clear(history) {
+                match history {
+                    .Sentences => s.engine.clear_history(mut db, now.date)
+                    .Clipboard => s.clips.clear(mut db)
+                    .Talk => s.said.clear(mut db)
+                }
+            }
+            w.sheet = .None
+        }
+        .NewButton(kind) => {
+            w.name.clear()
+            w.keys.clear()
+            w.text.clear()
+            w.text.is_secret = s.panel.make_new_text_private
+            w.sheet = .NewButton(kind)
+        }
+        .AddButton => {
+            if w.new_button() is .Some(button) {
+                w.sheet = .None
+                w.change_panel(mut s, mut db, s.panel.plan_add(button, new_id()), now)
+            }
+            w.text.clear()
+        }
+        .RemoveButton(id) => w.change_panel(mut s, mut db, s.panel.plan_remove(id), now)
+        .FlipPrivate(id) => w.flip_private(mut s, mut db, id, now)
+        .OpenImport => w.sheet = .Import(keys.ImportChoice.new(import_panels_of(folder)))
+        .FlipPanel(id) => { if w.sheet is .Import(choice) {
+            let next = choice.clone()
+            next.toggle(id)
+            w.sheet = .Import(next)
+        } }
+        .FlipImportPrivate => { if w.sheet is .Import(choice) {
+            let next = choice.clone()
+            next.text_as_private = !next.text_as_private
+            w.sheet = .Import(next)
+        } }
+        .Import => { if w.sheet is .Import(choice) {
+            let buttons = choice.buttons()
+            let ids = [new_id() for _ in 0..buttons.len()]
+            let plan = s.panel.plan_import(buttons, ids, choice.text_as_private)
+            w.sheet = .None
+            w.change_panel(mut s, mut db, plan, now)
+        } }
+        .Edit { field, change } => match field {
+            .ApiKey => w.api_key.change(change)
+            .ButtonName => w.name.change(change)
+            .ButtonKeys => w.keys.change(change)
+            .ButtonText => w.text.change(change)
+        }
+        .Dismiss => {
+            w.sheet = .None
+            w.text.clear()
+        }
+    }
+    w.sentence_count = s.engine.history.len()
+    s.update(mut db, now)
+}
+
+priv fn new_id() -> str needs { std.sys.Random } {
+    let made: Option<std.Uuid> = try std.Uuid.v4()
+    if made is .Some(uuid) { uuid.text() } else { "" }
+}
+
+/// The button of the sheet, or none while a field is empty or not valid.
+pub fn SettingsWindow.new_button(w: SettingsWindow) -> Option<keys.NewButton> {
+    let .NewButton(kind) = w.sheet else { return .None }
+    let name = w.name.text().trim()
+    if kind is .Text {
+        if name.is_empty() || w.text.text().is_empty() { return .None }
+        return .Some(keys.NewButton { name, action: .Text(w.text.text()) })
+    }
+    let .Some(steps) = keys.shortcut_spec.parse(w.keys.text()) else { return .None }
+    if (kind is .Keys) != (steps.len() == 1) || steps.is_empty() { return .None }
+    let action: keys.PanelAction = if kind is .Keys { .Shortcut(steps[0].clone()) } else { .Sequence(steps) }
+    .Some(keys.NewButton { name: if name.is_empty() { action.keys_label() ?? "" } else { name }, action })
+}
+
+/// Makes a change of My Panel and shows its error. An error never holds the
+/// text of a button.
+priv fn SettingsWindow.change_panel(mut w: SettingsWindow, mut s: Session, mut db: data.Database, changes: Vec<keys.PanelChange>, now: Now) needs { Parts, std.sys.Fs } {
+    s.change_panel(mut db, changes, now) catch {
+        mac.KeychainError { message, .. } => w.sheet = .Failed(message)
+        ButtonsError.Unreadable | ButtonsError.Database => w.sheet = .Failed("The keyboard could not save the change of My Panel.")
+    }
+}
+
+priv fn SettingsWindow.flip_private(mut w: SettingsWindow, mut s: Session, mut db: data.Database, id: str, now: Now) needs { Parts, std.sys.Fs } {
+    for button in s.panel.buttons.clone() {
+        if button.id != id { continue }
+        if !(button.action is .PrivateText(_)) {
+            w.change_panel(mut s, mut db, s.panel.plan_private(id), now)
+            return
+        }
+        let saved = mac.Keychain.read(PRIVATE_TEXT_SERVICE, id) catch { mac.KeychainError { message, .. } => {
+            w.sheet = .Failed(message)
+            return
+        } }
+        if saved is .Some(text) {
+            w.change_panel(mut s, mut db, s.panel.plan_public(id, text), now)
+        } else {
+            w.sheet = .Failed("The Keychain has no text for this button.")
+        }
+    }
+}
+
+/// The panels that the user made in the Accessibility Keyboard of macOS.
+priv fn import_panels_of(folder: str) -> Vec<keys.ImportedPanel> needs { mac.Layout, std.sys.Fs } {
+    let bundles: Vec<keys.PanelBundle> = []
+    let found = std.sys.Fs.list(folder) ?? []
+    for entry in found {
+        if !entry.name.ends_with(".ascconfig") { continue }
+        let contents = "$folder/${entry.name}/Contents"
+        let read: Option<Vec<u8>> = try std.sys.Fs.read("$contents/Resources/PanelDefinitions.plist")
+        let .Some(definitions) = read else { continue }
+        let info: Option<Vec<u8>> = try std.sys.Fs.read("$contents/Info.plist")
+        bundles.push(keys.PanelBundle { file_name: entry.name.clone(), definitions, info })
+    }
+    let layout = mac.Layout.read()
+    keys.import_panels(bundles, { code, modifiers =>
+        let .Some(now) = layout else { return .None }
+        let text = layer_text(now.typed, code, modifiers)
+        if text.is_empty() { .None } else { .Some(text) }
+    })
+}

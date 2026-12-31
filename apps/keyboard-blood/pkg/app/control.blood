@@ -1,0 +1,60 @@
+/// The controls of the windows, and what each one carries.
+namespace app
+
+/// A control that the user can press. It carries its own word or text, so a
+/// press never acts on a suggestion that changed under the pointer.
+@derive(Eq)
+pub enum Control {
+    // These act when the pointer goes down.
+    Key { id: str }
+    Button { action: keys.PanelAction, id: str }
+    Mine { button: keys.UserButton }
+    Word { word: data.WordCompletion }
+    Accent { choice: str }
+    Shortcut { shortcut: keys.AppShortcut }
+    Cut
+    Copy
+    Paste
+
+    // These act when the pointer comes up inside.
+    Phrase { action: keys.PanelAction, id: str }
+    Tile { text: str, id: u64 }
+    Clip { text: str, id: str }
+    SayAgain { id: str, text: str }
+    Mode { mode: keys.KeyboardMode }
+    History
+    Newer
+    Older
+    HistoryOn
+    MinePage
+    Tab { tab: PanelTab }
+    Speak
+    ClearInput
+
+    // The app does these.
+    Write
+    Arrange
+    Settings
+    AskTrust
+    IntelligenceSettings
+}
+
+/// The tabs of My Panel while Write is in front.
+@derive(Copy, Eq, Show)
+pub enum PanelTab { Write, Mine }
+
+/// The one use of a control that the key presser knows.
+fn Control.press_id(c: Control) -> str {
+    match c {
+        .Key(id) => id.clone()
+        .Button { id, .. } => "button $id"
+        .Mine(button) => "mine ${button.id}"
+        .Word(word) => "word ${word.word}"
+        .Accent(choice) => "accent $choice"
+        .Shortcut(shortcut) => "shortcut ${shortcut.name}"
+        .Cut => "cut"
+        .Copy => "copy"
+        .Paste => "paste"
+        _ => "control"
+    }
+}

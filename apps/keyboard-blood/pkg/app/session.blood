@@ -1,0 +1,916 @@
+/// The state of the keyboard, and the rules that join its parts.
+///
+/// The session feeds the predictions from the input bar, does the effects of
+/// each press, and follows the app in front. It calls macOS only through the
+/// services of `mac`. No function reads a clock.
+namespace app
+
+/// How long a user holds Command or Control on the hardware keyboard before
+/// the shortcuts show, so that a quick chord does not make the bar blink.
+pub const MODIFIER_HOLD_DELAY: std.time.Duration = std.time.millis(400)
+
+/// The wait before a read of the text on screen, so that one app switch with
+/// its focus moves makes one read.
+pub const SCREEN_READ_DELAY: std.time.Duration = std.time.millis(150)
+
+/// The Keychain service of the private texts of My Panel.
+pub const PRIVATE_TEXT_SERVICE: str = "app.september.keyboard.blood.private"
+
+/// The two clocks: one for the delays, and one for the dates.
+@derive(Copy)
+pub struct Now {
+    pub at: std.time.Instant
+    /// Seconds since 1970.
+    pub date: f64
+}
+
+@derive(Copy, Eq, Show)
+pub enum SpeakMode { Speak, Stop, Off }
+
+pub struct Session {
+    pub board: keys.Keyboard
+    pub resources: Resources
+    pub settings: data.Settings
+    pub voice: speech.VoiceSettings
+    pub speaker: speech.Speaker = speech.Speaker.new()
+    pub account: speech.Account = speech.Account.new()
+    pub engine: data.Engine
+    pub said: data.SaidList
+    pub clips: data.ClipboardHistory
+    pub panel: keys.MyPanel
+    /// Why the saved buttons of My Panel did not load.
+    pub panel_error: Option<str>
+    /// The buttons of My Panel in the order that shows. The order changes only
+    /// when an app comes to the front.
+    pub mine: Vec<keys.UserButton> = []
+    pub mine_page: u64 = 0
+    pub bar: InputBarVisibility = InputBarVisibility {}
+    pub shortcuts: Vec<keys.AppShortcut> = []
+    pub is_history_open: bool = false
+    pub history_page: u64 = 0
+    pub can_paste: bool = false
+    /// False while macOS does not let the app press keys in other apps.
+    pub is_trusted: bool = true
+    /// The control that the pointer holds down.
+    pub pressed: Option<Control> = .None
+    /// The app in front, or none while Write is in front.
+    pub front: Option<mac.FrontApp> = .None
+    /// The screen of Write, while Write is in front.
+    pub write_screen: Option<write.Screen> = .None
+    pub panel_tab: PanelTab = .Write
+    /// The frames that a placed window must not cover, in screen coordinates.
+    pub own_frames: Vec<keys.Rect> = []
+
+    priv button_uses: data.UsageStore
+    priv shortcut_uses: data.UsageStore
+    priv watcher: data.ClipboardWatcher
+    priv placer: keys.WindowPlacer = keys.WindowPlacer.new()
+    /// The shortcuts of the app in front, ranked. It is read once for each app.
+    priv menu: Option<Vec<keys.AppShortcut>> = .None
+    priv acting: Option<Control> = .None
+    priv held: keys.Modifiers = keys.Modifiers.NONE
+    priv next_held: keys.Modifiers = keys.Modifiers.NONE
+    priv hold_at: Option<std.time.Instant> = .None
+    priv last_mac: keys.Modifiers = keys.Modifiers.NONE
+    priv last_mode: keys.KeyboardMode = .Type
+    priv was_speaking: bool = false
+    priv screen: Option<data.ScreenContext> = .None
+    priv screen_at: Option<std.time.Instant> = .None
+    priv screen_id: Option<u64> = .None
+    priv field_was_empty: bool = true
+}
+
+// The start
+
+/// Loads the parts from the database. A saved button that does not load gives
+/// an error in place of the buttons, and the database keeps it.
+pub fn Session.open(
+    mut db: data.Database,
+    move resources: Resources,
+    settings: data.Settings,
+    move voice: speech.VoiceSettings,
+    make_new_text_private: bool,
+    now: Now,
+) -> Session needs { Parts, std.sys.Fs } {
+    let history = data.SentenceHistory.load(mut db, settings.sentence_history, data.SENTENCE_LIMIT)
+    let engine = data.Engine.new(mut db, history, data.PersonalModel.new(false), settings, now.date)
+    let panel = keys.MyPanel { make_new_text_private }
+    let panel_error: Option<str> = .None
+    try { panel.buttons = load_buttons(mut db)? } catch {
+        ButtonsError.Unreadable => {
+            panel_error = .Some("My Panel could not read one of its saved buttons. The keyboard keeps the saved buttons as they are.")
+        }
+        ButtonsError.Database => {
+            panel_error = .Some("My Panel could not read its buttons from the keyboard database. The keyboard keeps the saved buttons as they are.")
+        }
+    }
+    let s = Session {
+        board: keys.Keyboard.new(resources.accents.clone(), key_map())
+        resources: move resources
+        settings
+        voice: move voice
+        engine: move engine
+        said: data.SaidList.load(mut db, now.date)
+        clips: data.ClipboardHistory.load(mut db, settings.clipboard_history, now.date)
+        panel: move panel
+        panel_error
+        button_uses: data.UsageStore.load(mut db, .Buttons, now.date)
+        shortcut_uses: data.UsageStore.load(mut db, .Shortcuts, now.date)
+        watcher: data.ClipboardWatcher.new(mac.Clipboard.change_count())
+    }
+    s.apply_settings()
+    s.rank_mine(now)
+    s.learn_panel_phrases()
+    if settings.sentence_history { s.engine.model.observe_said(s.said.lines, now.date) }
+    s.clipboard_changed()
+    s.update(mut db, now)
+    s
+}
+
+/// The layout of the current input source.
+fn key_map() -> keys.KeyCodeMap needs { mac.Layout } {
+    let .Some(layout) = mac.Layout.read() else { return keys.KeyCodeMap.from_probe({ _, _ => "" }) }
+    keys.KeyCodeMap.new(
+        { code, modifiers => layer_text(layout.typed, code, modifiers) },
+        { code, modifiers => layer_text(layout.shortcuts, code, modifiers) },
+        { code, modifiers => layer_text(layout.shown, code, modifiers) },
+    )
+}
+
+priv fn layer_text(texts: Vec<str>, code: u16, modifiers: keys.Modifiers) -> str {
+    texts.get_cloned(mac.layout_index(code, modifiers.bits)) ?? ""
+}
+
+pub fn Session.layout_changed(mut s: Session, mut db: data.Database, now: Now) needs { Parts, std.sys.Fs } {
+    s.board.key_map = key_map()
+    s.update(mut db, now)
+}
+
+/// Gives the settings to the parts that hold a copy.
+pub fn Session.apply_settings(mut s: Session) needs { mac.Keys } {
+    s.board.style = match s.settings.style { .Rainbow => .Rainbow, .Mono => .Mono }
+    s.board.key_size = match s.settings.key_size { .Regular => .Regular, .Large => .Large, .ExtraLarge => .ExtraLarge }
+    s.board.sticky_repeat = s.settings.sticky_repeat
+    s.board.talk.return_speaks = s.settings.return_speaks_in_talk
+    s.board.set_typing_aids(keys.TypingAids {
+        auto_capital: s.settings.auto_capital
+        auto_space: s.settings.auto_space
+        smart_quotes: s.settings.smart_quotes
+    })
+    s.read_timing()
+}
+
+/// Reads the key settings of macOS again.
+fn Session.read_timing(mut s: Session) needs { mac.Keys } {
+    let .Some(timing) = mac.Keys.timing() else { return }
+    s.board.timing = keys.KeyTiming.from_settings(keys.MacKeySettings {
+        repeat_delay: timing.repeat_delay
+        repeat_interval: timing.repeat_interval
+        press_and_hold: .Some(timing.press_and_hold)
+        slow_keys: timing.slow_keys
+        slow_key_delay: .Some(timing.slow_key_ms.to_i64())
+    })
+}
+
+// Presses
+
+/// The pointer went down on a control that acts at once.
+pub fn Session.down(mut s: Session, mut db: data.Database, control: Control, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    s.read_timing()
+    s.pressed = .Some(control.clone())
+    s.acting = .Some(control.clone())
+    let .Some(target) = s.target(control) else { return }
+    let effects = s.board.down(target, now.at)
+    s.run(mut db, effects, now)
+    s.update(mut db, now)
+}
+
+/// The pointer came up, or left with the button down.
+pub fn Session.up(mut s: Session, control: Control) {
+    s.pressed = .None
+    s.board.up(control.press_id())
+}
+
+pub fn Session.is_pressed(s: Session, control: Control) -> bool {
+    if s.pressed is .Some(held) { held == control } else { false }
+}
+
+/// A whole press: from `AXPress`, or of a control that acts when the pointer
+/// comes up.
+pub fn Session.press(mut s: Session, mut db: data.Database, control: Control, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    s.acting = .Some(control.clone())
+    if s.target(control) is .Some(target) {
+        let effects = s.board.press(target)
+        s.run(mut db, effects, now)
+    } else {
+        s.act(mut db, control, now)
+    }
+    s.update(mut db, now)
+}
+
+/// What the key presser holds for a control that acts on the pointer down.
+priv fn Session.target(s: Session, control: Control) -> Option<keys.PressTarget> {
+    match control {
+        .Key(id) => {
+            for row in keys.layout_rows(s.board.key_size) {
+                for key in row.keys { if key.id == id { return .Some(.Key(key.clone())) } }
+            }
+            .None
+        }
+        .Button { action, .. } => .Some(.Button { id: control.press_id(), action: action.clone() })
+        .Mine(button) => .Some(.Button { id: control.press_id(), action: button.action.clone() })
+        .Word(_) | .Accent(_) | .Shortcut(_) | .Cut | .Copy | .Paste => .Some(.Control(control.press_id()))
+        _ => .None
+    }
+}
+
+/// The work of a control that is no key.
+priv fn Session.act(mut s: Session, mut db: data.Database, control: Control, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    match control {
+        .Mine(button) => s.button_uses.record(mut db, button.id, now.date)
+        .Word(word) => s.pick_word(mut db, word, now)
+        .Accent(choice) => {
+            let effects = s.board.choose_accent(choice)
+            s.run(mut db, effects, now)
+        }
+        .Cut => s.press_cut(mut db, now)
+        .Copy => s.press_copy(mut db, now)
+        .Paste => s.press_paste(mut db, now)
+        .Phrase { action, .. } => s.speak_phrase(action)
+        .Tile { text, .. } => s.type_text(mut db, text, now)
+        .Shortcut(shortcut) => s.press_shortcut(mut db, shortcut, now)
+        .Clip { text, .. } => s.paste_clip(mut db, text, now)
+        .SayAgain { id, text } => {
+            s.said.mark_current(id)
+            let effects = s.board.say(text)
+            s.run(mut db, effects, now)
+        }
+        .Mode(mode) => {
+            let effects = s.board.set_mode(mode)
+            s.run(mut db, effects, now)
+        }
+        .History => {
+            s.history_page = 0
+            s.is_history_open = !s.is_history_open
+        }
+        .Newer => { if s.history_page > 0 { s.history_page -= 1 } }
+        .Older => { if s.history_page + 1 < s.clips.page_count() { s.history_page += 1 } }
+        .HistoryOn => {
+            s.settings.clipboard_history = true
+            s.clips.set_enabled(mut db, true)
+        }
+        .MinePage => s.mine_page = keys.next_mine_page(s.shown_mine_page(), keys.mine_pages(s.mine).len())
+        .Tab(tab) => s.panel_tab = tab
+        .Speak => s.speak_pressed(mut db, now)
+        .ClearInput => { if s.board.mode is .Talk { s.board.talk.clear() } else { s.board.clear_echo() } }
+        _ => {}
+    }
+}
+
+/// The page of Mine that shows. A page can go away when a button goes away.
+pub fn Session.shown_mine_page(s: Session) -> u64 {
+    std.num.min(s.mine_page, keys.mine_pages(s.mine).len() - 1)
+}
+
+/// Does the effects of a press, in their order.
+fn Session.run(mut s: Session, mut db: data.Database, effects: Vec<keys.Effect>, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    for effect in effects {
+        match effect {
+            .PostKeys(events) => {
+                mac.Keys.post([key_event(each) for each in events])
+                mac.Focus.refresh_soon()
+            }
+            .TypeText(text) => {
+                mac.Keys.type_text(text)
+                mac.Focus.refresh_soon()
+            }
+            .PressMedia(key) => mac.Keys.press_media(media_action(key.event()))
+            .Scroll { direction, point } => {
+                let wheel = direction.wheel_delta()
+                mac.Keys.scroll(wheel.vertical, wheel.horizontal, mac.Point { x: point.x, y: point.y })
+            }
+            .PlaceWindow(place) => { if !s.place_window(place) { mac.Keys.beep() } }
+            .ReadPrivateText(id) => {
+                let text = mac.Keychain.read(PRIVATE_TEXT_SERVICE, id) catch { mac.KeychainError { .. } => .None }
+                let next = s.board.private_text_read(text)
+                s.run(mut db, next, now)
+            }
+            .Beep => mac.Keys.beep()
+            // Write keeps its text in its documents.
+            .Submit => s.engine.submit(mut db, s.write_screen.is_none(), now.date)
+            .Speak { text, is_new } => {
+                if is_new {
+                    s.engine.submit(mut db, true, now.date)
+                    s.said.add(mut db, text, now.date, now.date)
+                }
+                s.speaker.speak(text, s.voice, s.account)
+            }
+            .StopSpeech => s.speaker.stop()
+            .Pressed(_) => { if s.acting.clone() is .Some(control) { s.act(mut db, control, now) } }
+        }
+    }
+}
+
+priv fn key_event(stroke: keys.Keystroke) -> mac.KeyEvent {
+    mac.KeyEvent {
+        code: stroke.virtual_key
+        modifiers: stroke.flags.bits
+        is_down: stroke.is_down
+        is_repeat: stroke.is_repeat
+    }
+}
+
+priv fn media_action(event: keys.MediaEvent) -> mac.MediaAction {
+    match event {
+        .System(key_type) => .System(key_type)
+        .App(path) => .App(path.clone())
+        .Spotlight => .Spotlight
+        .Dictation => .Dictation
+        .Shortcut(name) => .Shortcut(name.clone())
+    }
+}
+
+/// Moves the focused window. It is false when no window has the focus.
+priv fn Session.place_window(mut s: Session, place: keys.WindowPlace) -> bool needs { mac.Windows, write.Write } {
+    let window = s.window_frame()
+    let screens = [keys.ScreenArea { frame: from_mac(each.frame), visible_frame: from_mac(each.visible) } for each in mac.Windows.screens()]
+    let .Some(placement) = s.placer.begin(place, window, screens, s.own_frames) else { return false }
+    let .Some(took) = s.set_window_frame(placement.frame()) else { return false }
+    // A window of a fixed size goes to the edge of its side.
+    if placement.correction(took) is .Some(better) && s.set_window_frame(better) is .Some(second) { took = second }
+    s.placer.finish(placement, took)
+    true
+}
+
+/// The frame of the window with the focus: of Write, or of the app in front.
+priv fn Session.window_frame(s: Session) -> Option<keys.Rect> needs { mac.Windows, write.Write } {
+    if s.write_screen.is_some() { return write.Write.frame().map { move r => from_write(r) } }
+    mac.Windows.focused_frame().map { move r => from_mac(r) }
+}
+
+priv fn Session.set_window_frame(s: Session, frame: keys.Rect) -> Option<keys.Rect> needs { mac.Windows, write.Write } {
+    if s.write_screen.is_some() { return write.Write.set_frame(to_write(frame)).map { move r => from_write(r) } }
+    mac.Windows.set_focused_frame(to_mac(frame)).map { move r => from_mac(r) }
+}
+
+fn from_write(r: write.Rect) -> keys.Rect { keys.Rect { x: r.x, y: r.y, width: r.w, height: r.h } }
+fn to_write(r: keys.Rect) -> write.Rect { write.Rect { x: r.x, y: r.y, w: r.width, h: r.height } }
+fn from_mac(r: mac.Rect) -> keys.Rect { keys.Rect { x: r.x, y: r.y, width: r.w, height: r.h } }
+fn to_mac(r: keys.Rect) -> mac.Rect { mac.Rect { x: r.x, y: r.y, w: r.width, h: r.height } }
+
+// Typing
+
+/// Types a suggestion into the app, or into the bar in Talk mode.
+fn Session.type_text(mut s: Session, mut db: data.Database, text: str, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    if s.board.mode is .Talk {
+        s.board.talk.append(text)
+        return
+    }
+    let effects = s.board.perform(.Text(text.clone()))
+    s.run(mut db, effects, now)
+}
+
+/// Puts a word of the word row in place of the typed part. Write or the input
+/// method does it in one edit. Without them, the keyboard deletes and types.
+priv fn Session.pick_word(mut s: Session, mut db: data.Database, word: data.WordCompletion, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    s.engine.word_picked(word)
+    if s.board.mode is .Talk {
+        s.board.talk.delete_last(word.delete_count())
+        s.board.talk.append(word.text_to_type())
+        return
+    }
+    let is_replaced = if s.write_screen.is_some() {
+        write.Write.replace(word.replaced_text(), word.replacement_text())
+    } else {
+        mac.InputMethod.replace(word.replaced_text(), word.replacement_text())
+    }
+    if is_replaced {
+        s.board.word_replaced(word.replaced_text(), word.replacement_text())
+        let effects = s.board.word_inserted()
+        s.run(mut db, effects, now)
+        mac.Focus.refresh_soon()
+        return
+    }
+    let deletes = s.board.delete_backward(word.delete_count())
+    s.run(mut db, deletes, now)
+    s.type_text(mut db, word.text_to_type(), now)
+    let effects = s.board.word_inserted()
+    s.run(mut db, effects, now)
+}
+
+priv fn Session.press_shortcut(mut s: Session, mut db: data.Database, shortcut: keys.AppShortcut, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    if s.front_bundle() is .Some(bundle) {
+        s.shortcut_uses.record(mut db, shortcut.usage_id(bundle), now.date)
+        // The press orders the shortcuts again at once.
+        if s.menu is .Some(menu) { s.menu = .Some(s.ranked_menu(menu, now)) }
+    }
+    let effects = s.board.perform(.Shortcut(shortcut.shortcut.clone()))
+    s.run(mut db, effects, now)
+}
+
+priv fn Session.front_bundle(s: Session) -> Option<str> { if s.front is .Some(app) { app.bundle.clone() } else { .None } }
+
+priv fn Session.ranked_menu(s: Session, menu: [keys.AppShortcut], now: Now) -> Vec<keys.AppShortcut> {
+    let .Some(bundle) = s.front_bundle() else { return menu.to_vec() }
+    keys.AppShortcut.ranked(menu, bundle, { id => s.shortcut_uses.uses(id, now.date).to_f64() })
+}
+
+// The clipboard
+
+priv fn Session.perform(mut s: Session, mut db: data.Database, letter: str, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    let effects = s.board.perform(.Shortcut(keys.Shortcut.character(keys.Modifiers.COMMAND, letter)))
+    s.run(mut db, effects, now)
+}
+
+priv fn Session.press_cut(mut s: Session, mut db: data.Database, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    if !s.can_cut_or_copy() { return }
+    if s.board.mode is .Type { return s.perform(mut db, "x", now) }
+    s.copy_talk_text()
+    s.board.talk.clear()
+}
+
+priv fn Session.press_copy(mut s: Session, mut db: data.Database, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    if !s.can_cut_or_copy() { return }
+    if s.board.mode is .Type { s.perform(mut db, "c", now) } else { s.copy_talk_text() }
+}
+
+priv fn Session.press_paste(mut s: Session, mut db: data.Database, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    if !s.can_paste { return }
+    if s.board.mode is .Type { return s.perform(mut db, "v", now) }
+    if mac.Clipboard.text() is .Some(text) { s.board.talk.append(text) }
+}
+
+priv fn Session.paste_clip(mut s: Session, mut db: data.Database, text: str, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    s.is_history_open = false
+    if s.board.mode is .Talk {
+        s.board.talk.append(text)
+        return
+    }
+    mac.Clipboard.write(text)
+    s.clips.add(mut db, text, now.date)
+    s.clipboard_changed()
+    s.perform(mut db, "v", now)
+}
+
+priv fn Session.copy_talk_text(mut s: Session) needs { mac.Clipboard } {
+    if s.board.talk.text.is_empty() { return }
+    mac.Clipboard.write(s.board.talk.text)
+    s.clipboard_changed()
+}
+
+/// Looks for a new copy. Only this function reads the clipboard for the
+/// history.
+pub fn Session.poll_clipboard(mut s: Session, mut db: data.Database, now: Now) -> bool needs { mac.Clipboard, std.sys.Fs, std.sys.Random } {
+    let change = s.watcher.poll(
+        mac.Clipboard.change_count(),
+        s.board.hides_field_text(),
+        { => mac.Clipboard.types() },
+        { => mac.Clipboard.text() },
+    )
+    match change {
+        .Same => return false
+        .Skipped => {}
+        .Copied(text) => s.clips.add(mut db, text, now.date)
+    }
+    s.clipboard_changed()
+    true
+}
+
+priv fn Session.clipboard_changed(mut s: Session) needs { mac.Clipboard } {
+    s.can_paste = if mac.Clipboard.text() is .Some(text) { !text.is_empty() } else { false }
+    s.history_page = std.num.min(s.history_page, s.clips.page_count() - 1)
+}
+
+/// True when a press of Cut or Copy can do something. An app that shows no
+/// field can have a selection that the keyboard cannot see.
+pub fn Session.can_cut_or_copy(s: Session) -> bool {
+    if s.board.mode is .Talk { return !s.board.talk.text.is_empty() }
+    match s.board.input {
+        .Secure => false
+        .Mirrored { selection_length, .. } => selection_length > 0
+        .Local(_) => true
+    }
+}
+
+// Speech
+
+pub fn Session.speak_mode(s: Session) -> SpeakMode {
+    if s.speaker.is_speaking() { return .Stop }
+    if s.board.mode is .Talk && !s.board.talk.text.trim().is_empty() { .Speak } else { .Off }
+}
+
+priv fn Session.speak_pressed(mut s: Session, mut db: data.Database, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    if !(s.board.mode is .Talk) { return }
+    let effects = if s.speaker.is_speaking() { s.board.stop_speech() } else { s.board.speak() }
+    s.run(mut db, effects, now)
+}
+
+/// Speaks a phrase of the panel in Type mode. It changes no text.
+priv fn Session.speak_phrase(mut s: Session, action: keys.PanelAction) needs { mac.Voice, mac.Player, mac.ElevenLabs } {
+    if action is .Text(phrase) && !phrase.trim().is_empty() { s.speaker.speak(phrase, s.voice, s.account) }
+}
+
+/// The word that the voice says, while it speaks the text of the bar.
+pub fn Session.spoken_word(s: Session) -> Option<mac.Range> {
+    if s.board.mode is .Talk && s.speaker.state is .Speaking { text, word } && text == s.board.talk.text { word } else { .None }
+}
+
+// The app in front
+
+/// An app came to the front. This is one step, in this order: the text of the
+/// last app goes away before the field of the new app is read.
+pub fn Session.app_activated(mut s: Session, mut db: data.Database, app: Option<mac.FrontApp>, own_pid: i32, now: Now) needs { Parts, std.sys.Fs } {
+    let .Some(next) = app else { return }
+    if next.pid == own_pid { return }
+    if s.front is .Some(last) && last.pid == next.pid { return }
+    s.write_screen = .None
+    s.front = .Some(next.clone())
+    s.front_changed(mut db, next.name, now)
+    s.read_screen_soon(now)
+    s.update(mut db, now)
+}
+
+priv fn Session.front_changed(mut s: Session, mut db: data.Database, name: Option<str>, now: Now) needs { Parts, std.sys.Fs } {
+    s.board.app_changed(name.clone())
+    s.is_history_open = false
+    s.menu = .None
+    s.engine.focus_moved(mut db, now.date)
+    s.rank_mine(now)
+}
+
+// Write in front. Its windows belong to the keyboard, so macOS does not tell
+// them from the Settings window, and Write reports itself.
+
+/// The name of Write in the bar.
+priv const WRITE_NAME: str = "Write"
+
+/// A window of Write took the focus, or the last one lost it. Then `app` is
+/// the app in front. It is true when that app is the new target.
+pub fn Session.write_key_changed(mut s: Session, mut db: data.Database, state: write.State, app: Option<mac.FrontApp>, own_pid: i32, now: Now) -> bool
+    needs { Parts, std.sys.Fs } {
+    if !state.is_key {
+        if app is .Some(next) && next.pid == own_pid { return false }
+        let last = s.front.clone()
+        s.app_activated(mut db, app, own_pid, now)
+        return s.front != last
+    }
+    if s.write_screen.is_some() { return false }
+    s.front = .None
+    s.write_screen = .Some(state.screen)
+    s.front_changed(mut db, .Some(WRITE_NAME), now)
+    s.stop_screen_read()
+    s.write_changed(mut db, state, now)
+    false
+}
+
+/// The paper turned into the desk, or the caret moved.
+pub fn Session.write_changed(mut s: Session, mut db: data.Database, state: write.State, now: Now) needs { Parts, std.sys.Fs } {
+    if s.write_screen.is_none() { return }
+    s.write_screen = .Some(state.screen)
+    let caret = state.caret
+    s.board.focus_changed(.Some(keys.FocusedField {
+        app_name: .Some(WRITE_NAME)
+        bundle_identifier: .None
+        role: "AXTextArea"
+        subrole: ""
+        is_editable: true
+        is_secure: false
+        text: .Some(caret.text.clone())
+        selection: .Some(keys.TextRange { location: caret.at, length: caret.len })
+    }))
+    s.update(mut db, now)
+}
+
+/// The keys of Write for My Panel, while Write is in front.
+pub fn Session.write_keys(s: Session) -> Option<keys.PanelDefinition> {
+    let .Some(screen) = s.write_screen else { return .None }
+    .Some(match screen { .Paper => s.resources.paper.clone(), .Desk => s.resources.desk.clone(), .Present => s.resources.present.clone() })
+}
+
+/// The focus went to another element. A new value of the same element is
+/// `field_changed`.
+pub fn Session.focus_moved(mut s: Session, mut db: data.Database, now: Now) needs { Parts, std.sys.Fs } {
+    s.board.focus_moved()
+    s.engine.focus_moved(mut db, now.date)
+    s.read_screen_soon(now)
+    s.update(mut db, now)
+}
+
+pub fn Session.field_changed(mut s: Session, mut db: data.Database, field: Option<mac.Field>, now: Now) needs { Parts, std.sys.Fs } {
+    if s.write_screen.is_some() { return }
+    let is_empty = if field is .Some(f) { (f.text ?? "").is_empty() } else { true }
+    let focused: Option<keys.FocusedField> = .None
+    if field is .Some(f) { focused = .Some(focused_field(f)) }
+    s.board.focus_changed(focused)
+    if is_empty && !s.field_was_empty { s.read_screen_soon(now) }
+    s.field_was_empty = is_empty
+    s.update(mut db, now)
+}
+
+priv fn focused_field(f: mac.Field) -> keys.FocusedField {
+    let selection: Option<keys.TextRange> = .None
+    if f.selection is .Some(r) { selection = .Some(keys.TextRange { location: r.start, length: r.len }) }
+    let app_name: Option<str> = .None
+    let bundle_identifier: Option<str> = .None
+    if f.app is .Some(app) {
+        app_name = app.name.clone()
+        bundle_identifier = app.bundle.clone()
+    }
+    keys.FocusedField {
+        app_name
+        bundle_identifier
+        role: f.role.clone()
+        subrole: f.subrole.clone() ?? ""
+        is_editable: f.editable
+        is_secure: f.secure
+        text: f.text.clone()
+        selection
+    }
+}
+
+/// A key or a click that did not come from this keyboard.
+pub fn Session.other_input(mut s: Session, mut db: data.Database, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    let effects = s.board.other_input_pressed()
+    s.run(mut db, effects, now)
+    mac.Focus.refresh_soon()
+    s.update(mut db, now)
+}
+
+pub fn Session.hardware_modifiers(mut s: Session, mut db: data.Database, bits: u8, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    let effects = s.board.mac_modifiers_changed(keys.Modifiers { bits })
+    s.run(mut db, effects, now)
+    s.update(mut db, now)
+}
+
+/// Releases the modifiers that the keyboard holds down in macOS. The app calls
+/// it before it quits.
+pub fn Session.release_modifiers(mut s: Session, mut db: data.Database, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    let effects = s.board.release_modifiers()
+    s.run(mut db, effects, now)
+}
+
+/// Command or Control that the user holds on the hardware keyboard shows the
+/// shortcuts after a delay. The release hides them at once.
+priv fn Session.mac_modifiers_changed(mut s: Session, now: Now) {
+    s.hold_at = .None
+    let held = s.board.modifiers.mac.intersection(keys.AppShortcut.FILTER_MODIFIERS)
+    if !held.overlaps(keys.Modifiers.COMMAND.union(keys.Modifiers.CONTROL)) {
+        s.held = keys.Modifiers.NONE
+    } else if !s.held.is_empty() {
+        s.held = held
+    } else {
+        s.next_held = held
+        s.hold_at = .Some(later(now.at, MODIFIER_HOLD_DELAY))
+    }
+}
+
+// The text on screen
+
+/// True while the keyboard can read the text on screen: the switch is on, the
+/// mode is Type, and the field hides nothing.
+priv fn Session.may_read_screen(s: Session) -> bool {
+    s.settings.screen_context && s.board.mode is .Type && !s.board.hides_field_text()
+}
+
+priv fn Session.read_screen_soon(mut s: Session, now: Now) {
+    s.stop_screen_read()
+    if s.front.is_some() { s.screen_at = .Some(later(now.at, SCREEN_READ_DELAY)) }
+}
+
+priv fn Session.stop_screen_read(mut s: Session) {
+    s.screen_at = .None
+    s.screen_id = .None
+    s.screen = .None
+}
+
+priv fn Session.start_screen_read(mut s: Session) needs { mac.Focus } {
+    s.screen_at = .None
+    if !s.may_read_screen() { return }
+    let .Some(app) = s.front else { return }
+    let matches: Vec<mac.Match> = []
+    if s.context_rule() is .Some(rule) {
+        matches.push(element_match(rule.conversation))
+        matches.push(element_match(rule.message.element))
+        if rule.title is .Some(title) { matches.push(element_match(title.element)) }
+    }
+    s.screen_id = .Some(mac.Focus.context(app.pid, matches))
+}
+
+priv fn Session.context_rule(s: Session) -> Option<keys.ContextRule> {
+    if s.front_bundle() is .Some(bundle) { s.resources.rules.lookup(bundle) } else { .None }
+}
+
+priv fn element_match(m: keys.ElementMatch) -> mac.Match {
+    mac.Match { identifier: m.identifier.clone(), role: m.role.clone(), subrole: m.subrole.clone() }
+}
+
+/// The nodes of a read are here. A read of an app that left the front has an
+/// old ID and drops.
+pub fn Session.screen_ready(mut s: Session, mut db: data.Database, id: u64, now: Now) needs { Parts, std.sys.Fs } {
+    let nodes = mac.Focus.take_context(id)
+    if s.screen_id != .Some(id) || !s.may_read_screen() { return }
+    s.screen_id = .None
+    let name: Option<str> = .None
+    if s.front is .Some(app) { name = app.name.clone() }
+    let read = screen_context(nodes, s.context_rule(), name, s.front_bundle())
+    s.screen = .Some(data.ScreenContext { app_name: read.app_name, title: read.title, field: read.field, lines: read.lines })
+    s.update(mut db, now)
+}
+
+fn screen_context(nodes: Vec<mac.Node>, rule: Option<keys.ContextRule>, name: Option<str>, bundle: Option<str>) -> keys.ScreenContext {
+    let path = path_nodes(nodes)
+    provide { ScreenReader.Nodes(nodes) } { keys.ScreenContext.read(path, rule, name, bundle) }
+}
+
+// Answers of macOS
+
+pub fn Session.words_ready(mut s: Session, id: u64) needs { Requests, data.SentenceSplitter } {
+    if Requests.words(id) is .Some(found) { s.engine.words_found(found.id, found.words) }
+}
+
+pub fn Session.sentences_ready(mut s: Session, id: u64, now: Now) needs { Requests, mac.Intelligence } {
+    let answers = mac.Intelligence.take(id)
+    if Requests.sentences(id) is .Some(own) { s.engine.sentences_found(own, answers, now.date) }
+}
+
+/// macOS can turn Apple Intelligence on or off at any time.
+pub fn Session.refresh_availability(mut s: Session, mut db: data.Database, now: Now) needs { Parts, std.sys.Fs } {
+    s.engine.refresh_availability(mut db, now.date)
+}
+
+/// Gives an event to the voice and the account. It is false for an event of
+/// another part.
+pub fn Session.sound_event(mut s: Session, mut db: data.Database, event: mac.Event, now: Now) -> bool needs { Parts, std.sys.Fs } {
+    if !s.account.handle(event) && !s.speaker.handle(event) { return false }
+    s.update(mut db, now)
+    true
+}
+
+// My Panel
+
+/// The presses of a button of My Panel.
+pub fn Session.uses_of(s: Session, button: keys.UserButton, date: f64) -> u64 { s.button_uses.uses(button.id, date) }
+
+/// Puts the most used buttons first.
+fn Session.rank_mine(mut s: Session, now: Now) {
+    s.mine = s.panel.ranked({ id => s.button_uses.uses(id, now.date).to_f64() })
+}
+
+/// The predictions learn the public phrases of My Panel. A private text never
+/// goes to them.
+fn Session.learn_panel_phrases(mut s: Session) needs { data.SentenceSplitter } {
+    let phrases: Vec<str> = []
+    for button in s.panel.buttons { if button.action is .Text(text) { phrases.push(text.clone()) } }
+    s.engine.model.set_panel_phrases(phrases)
+}
+
+/// Does the writes of one change of My Panel. The first write that fails stops
+/// the change.
+pub fn Session.change_panel(mut s: Session, mut db: data.Database, changes: Vec<keys.PanelChange>, now: Now)
+    needs { Parts, std.sys.Fs } fails { ButtonsError, mac.KeychainError } {
+    defer {
+        s.learn_panel_phrases()
+        s.rank_mine(now)
+    }
+    for change in changes {
+        match change {
+            .SetPrivateText { id, text } => mac.Keychain.write(PRIVATE_TEXT_SERVICE, id, text)?
+            .RemovePrivateText(id) => mac.Keychain.delete(PRIVATE_TEXT_SERVICE, id)?
+            _ => save_change(mut db, change)?
+        }
+        s.panel.apply(change)
+    }
+}
+
+// Time
+
+/// The time of the next `tick`, or `.None` when nothing waits.
+pub fn Session.deadline(s: Session, now: Now) -> Option<std.time.Instant> {
+    let next = s.board.deadline()
+    let waits = [s.bar.deadline(), s.hold_at, s.screen_at]
+    for wait in waits { next = sooner(next, wait) }
+    if s.engine.due() is .Some(date) {
+        let wait = std.f64.max(0.0, date - now.date) * 1_000_000_000.0
+        next = sooner(next, .Some(std.time.Instant { ns: now.at.ns + std.f64.ceil(wait).to_u64() }))
+    }
+    next
+}
+
+fn sooner(a: Option<std.time.Instant>, b: Option<std.time.Instant>) -> Option<std.time.Instant> {
+    let .Some(x) = a else { return b }
+    let .Some(y) = b else { return a }
+    if y < x { b } else { a }
+}
+
+/// Does the work that is due. An early tick is safe.
+pub fn Session.tick(mut s: Session, mut db: data.Database, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    let effects = s.board.tick(now.at)
+    s.run(mut db, effects, now)
+    if s.hold_at is .Some(at) && at <= now.at {
+        s.hold_at = .None
+        s.held = s.next_held
+    }
+    if s.screen_at is .Some(at) && at <= now.at { s.start_screen_read() }
+    s.update(mut db, now)
+    s.bar.tick(now.at)
+    s.engine.tick(now.date)
+}
+
+// The update
+
+/// Brings each part up to date after a change.
+pub fn Session.update(mut s: Session, mut db: data.Database, now: Now) needs { Parts, std.sys.Fs } {
+    let mode = s.board.mode
+    if mode != s.last_mode {
+        s.last_mode = mode
+        s.is_history_open = false
+    }
+    if s.board.modifiers.mac != s.last_mac {
+        s.last_mac = s.board.modifiers.mac
+        s.mac_modifiers_changed(now)
+    }
+
+    let is_speaking = s.speaker.is_speaking()
+    if s.was_speaking && !is_speaking { s.board.talk.speech_ended() }
+    s.was_speaking = is_speaking
+
+    let wants = wants_bar(mode, s.board.focused_field, s.board.input, s.write_screen.is_some())
+    s.bar.update(wants, now.at)
+    s.engine.update(mut db, s.field_state(now), now.date)
+    s.shortcuts = s.shortcut_suggestions(wants, now)
+}
+
+/// What the predictions see. A field whose text the bar hides gives no text.
+priv fn Session.field_state(s: Session, now: Now) -> data.FieldState {
+    let is_talk = s.board.mode is .Talk
+    let input: data.Input = if is_talk {
+        .Local(s.board.talk.text.clone())
+    } else {
+        match s.board.input {
+            .Local(text) => .Local(text.clone())
+            .Mirrored { text, caret, selection_length } => .Mirrored { text: text.clone(), caret, selection: selection_length }
+            .Secure => .Secure
+        }
+    }
+    let active = s.board.modifiers.active()
+    data.FieldState {
+        input
+        mode: if is_talk { .Talk } else { .Type }
+        said: if is_talk { s.said.recent_texts(now.date) } else { [] }
+        private: !is_talk && s.board.is_field_private
+        screen: if s.may_read_screen() { s.screen.clone() } else { .None }
+        auto_capital: s.board.allows_auto_capital()
+        casing: data.Casing.of(data.CaseKeys {
+            caps_lock: s.board.modifiers.is_caps_lock_on()
+            shift: active.contains(keys.Modifiers.SHIFT)
+        })
+        app: s.app_context()
+    }
+}
+
+/// The bundle ID of the app that owns the field.
+priv fn Session.app_context(s: Session) -> str {
+    if s.board.focused_field is .Some(field) && field.bundle_identifier is .Some(bundle) && !bundle.is_empty() {
+        return bundle.clone()
+    }
+    s.front_bundle() ?? ""
+}
+
+/// The shortcuts that take the place of the bar: while Command or Control is
+/// on, or while no field needs the bar. Talk mode sends no keys to the app.
+priv fn Session.shortcut_suggestions(mut s: Session, wants_bar: bool, now: Now) -> Vec<keys.AppShortcut> needs { mac.Windows } {
+    if s.board.mode is .Talk || s.write_screen.is_some() { return [] }
+    let on = s.board.modifiers.own().union(s.held)
+    if wants_bar && !on.overlaps(keys.Modifiers.COMMAND.union(keys.Modifiers.CONTROL)) { return [] }
+    if s.menu.is_none() && s.front is .Some(app) {
+        let found = keys.AppShortcut.menu(menu_tree(mac.Windows.menu(app.pid)))
+        s.menu = .Some(s.ranked_menu(found, now))
+    }
+    keys.AppShortcut.suggestions(s.menu.clone() ?? [], on, s.resources.keypad_shortcuts())
+}
+
+/// The tree of a menu bar from its nodes, which come in order with a depth.
+/// The first node is the menu bar itself.
+fn menu_tree(nodes: Vec<mac.MenuNode>) -> keys.MenuNode {
+    let at: u64 = 1
+    keys.MenuNode { children: menu_children(nodes, 1, mut at) }
+}
+
+priv fn menu_children(nodes: Vec<mac.MenuNode>, depth: u64, mut at: u64) -> Vec<keys.MenuNode> {
+    let children: Vec<keys.MenuNode> = []
+    while at < nodes.len() && nodes[at].depth >= depth {
+        let node = nodes[at].clone()
+        at += 1
+        let keys_of: Option<keys.MenuKeys> = .None
+        if node.character.is_some() || node.key_code.is_some() {
+            keys_of = .Some(keys.MenuKeys { character: node.character.clone(), virtual_key: node.key_code, modifiers: node.modifiers })
+        }
+        children.push(keys.MenuNode {
+            label: node.title.clone()
+            keys: keys_of
+            is_enabled: node.enabled
+            children: menu_children(nodes, node.depth + 1, mut at)
+        })
+    }
+    children
+}

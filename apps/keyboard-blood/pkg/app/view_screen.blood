@@ -1,0 +1,97 @@
+/// The keyboard window: the predictions, the bar, and the keys.
+namespace app
+
+/// The size of the keyboard window at the scale 1.
+fn screen_size(s: Session) -> keys.Size {
+    let mode = s.board.mode
+    let row = top_row_inset(mode) + keys.metrics.screen.CLIPBOARD_REACH + keys.metrics.KEYBOARD_WIDTH + keys.metrics.top_row.SPACING + mode_buttons_width(s)
+    if mode is .Talk { row += keys.metrics.speak.BUTTON.width + keys.metrics.top_row.SPACING }
+    let card = keys_card_size(s)
+    keys.Size {
+        width: std.f64.max(row, keys.position.card_inset(mode) + card.width)
+        height: bar_top(s) + TOP_ROW_HEIGHT + keys.metrics.top_row.KEYS_TOP + card.height
+    }
+}
+
+/// The space above the row of the bar.
+fn bar_top(s: Session) -> f64 {
+    let top = keys.metrics.predictions.STACK_HEIGHT + keys.metrics.top_row.STACK_BOTTOM
+    if s.is_trusted { top } else { top + keys.metrics.banner.HEIGHT + keys.metrics.top_row.STACK_BOTTOM }
+}
+
+/// The bar in the window, from the top left corner.
+fn bar_frame(s: Session) -> keys.Rect {
+    keys.Rect { x: keys.position.keys_inset(s.board.mode), y: bar_top(s), width: keys.metrics.KEYBOARD_WIDTH, height: keys.metrics.input.HEIGHT }
+}
+
+priv fn top_row_inset(mode: keys.KeyboardMode) -> f64 { keys.position.keys_inset(mode) - keys.metrics.screen.CLIPBOARD_REACH }
+
+/// The card with the keys, which the panels align to.
+fn keys_card_size(s: Session) -> keys.Size {
+    if s.board.mode is .Talk { return talk_card_size(s) }
+    let side = keys.metrics.detached.KEYS_SIDE_PADDING
+    keys.Size { width: keys_width() + side * 2.0, height: keys_height(s) + keys.metrics.detached.TOP_PADDING + side }
+}
+
+fn draw_screen(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    let mode = s.board.mode
+    let size = screen_size(s)
+    let inset = k.pt(keys.position.keys_inset(mode))
+    let width = k.fixed(keys.metrics.KEYBOARD_WIDTH)
+    let shows_shortcuts = !s.shortcuts.is_empty()
+    let tip: Option<Tip> = .None
+    v.stack("screen", ui.Box { w: k.fixed(size.width), h: k.fixed(size.height) }) { mut v =>
+        v.col("parts", ui.Box.fill()) { mut v =>
+            if !s.is_trusted {
+                v.row("banner row", ui.Box { pad: ui.Insets { left: inset, bottom: k.pt(keys.metrics.top_row.STACK_BOTTOM) } }) { mut v => draw_banner(k, mut v) }
+            }
+            v.col("above", ui.Box { pad: ui.Insets { left: inset, bottom: k.pt(keys.metrics.top_row.STACK_BOTTOM) } }) { mut v =>
+                shown(mut v, s.bar.is_visible || s.is_history_open, width, k.fixed(keys.metrics.predictions.STACK_HEIGHT), "stack") { mut v =>
+                    if s.is_history_open { draw_history(k, s, mut v) } else { draw_stack(k, s, mut v) }
+                }
+            }
+            v.row("top", ui.Box { h: k.fixed(TOP_ROW_HEIGHT), gap: k.pt(keys.metrics.top_row.SPACING), pad: ui.Insets { left: k.pt(top_row_inset(mode)) } }) { mut v =>
+                draw_clipboard_buttons(k, s, mut v)
+                if shows_shortcuts {
+                    tip = draw_shortcut_bar(k, s, mut v)
+                } else {
+                    shown(mut v, s.bar.is_visible, width, k.fixed(keys.metrics.input.HEIGHT), "bar") { mut v =>
+                        if mode is .Talk { draw_talk_bar(k, s, mut v) } else { draw_input_bar(k, s, mut v) }
+                    }
+                }
+                if mode is .Talk { draw_speak_button(k, s, mut v) }
+                draw_mode_buttons(k, s, mut v)
+            }
+            v.spacer("under bar", .Fill, k.fixed(keys.metrics.top_row.KEYS_TOP))
+            v.row("card row", ui.Box { pad: ui.Insets { left: k.pt(keys.position.card_inset(mode)) } }) { mut v =>
+                if mode is .Talk { draw_talk_card(k, s, mut v) } else { draw_type_card(k, s, mut v) }
+            }
+        }
+        if tip is .Some(t) {
+            let bar = bar_frame(s)
+            draw_tip(k, Tip { middle: bar.x + t.middle, top: bar.y + t.top, ..t }, size.width, mut v)
+        }
+    }
+}
+
+priv fn draw_type_card(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    let size = keys_card_size(s)
+    let top = keys.metrics.detached.TOP_PADDING
+    let side = keys.metrics.detached.KEYS_SIDE_PADDING
+    k.card(mut v, "card", keys.metrics.detached.CORNER_RADIUS, top, side, size.width, size.height) { mut v => draw_keyboard(k, s, mut v) }
+}
+
+priv fn draw_banner(k: Ink, mut v: ui.View<Msg>) {
+    let style = v.style(k.surface(Surface { fill: keys.tokens.WARNING_SURFACE, radius: keys.metrics.banner.CORNER_RADIUS }))
+    let pad = ui.Insets.xy(k.pt(keys.metrics.banner.HORIZONTAL_PADDING), 0.0)
+    v.row("banner", ui.Box { style, w: .Hug, h: k.fixed(keys.metrics.banner.HEIGHT), gap: k.pt(keys.metrics.banner.SPACING), align: .Center, pad }) { mut v =>
+        k.symbol(mut v, "icon", "exclamationmark.triangle.fill", keys.fonts.TREE_TITLE, keys.tokens.WARNING)
+        k.text(mut v, "message", "September Keyboard needs Accessibility access to type into other apps.", keys.fonts.BANNER_TEXT, keys.tokens.KEY_TEXT)
+        v.col("open", ui.Box { w: .Hug, h: .Fill, justify: .Center }) { mut v =>
+            k.text(mut v, "label", "Open Settings", keys.fonts.BANNER_ACTION, keys.tokens.ACCENT)
+            v.decorative()
+        }
+        on_up(mut v, "Open Settings", .AskTrust)
+    }
+    v.describe_label("Accessibility access")
+}

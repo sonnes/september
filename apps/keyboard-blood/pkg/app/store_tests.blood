@@ -1,0 +1,30 @@
+namespace app
+
+test "the files bring back the settings, the voice, and the places" {
+    provide { std.sys.MemFs } {
+        let store = Store.open("/app")
+        let settings = store.settings()
+        let voice = store.voice()
+        let state = store.state()
+        assert state.private_text
+        settings.sticky_repeat = true
+        voice.set_speed(1.1)
+        state.private_text = false
+        state.places.keyboard = .Some(mac.Point { x: 12.0, y: 34.5 })
+        state.places.panels.insert("text", mac.Point { x: 1.0, y: 2.0 })
+        store.save(settings, voice, state) catch { _ => assert false }
+
+        let again = Store.open("/app")
+        assert again.settings() == settings
+        assert again.voice() == voice
+        assert again.state() == state
+    }
+}
+
+test "a broken file gives the defaults" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/app") catch { _ => assert false }
+        std.sys.write_text("/app/state.json", "{\"places\": 3") catch { _ => assert false }
+        assert Store.open("/app").state() == SavedState {}
+    }
+}

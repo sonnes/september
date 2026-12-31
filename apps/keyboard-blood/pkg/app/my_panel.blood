@@ -1,0 +1,54 @@
+/// The buttons of My Panel in the `user_button` table.
+namespace app
+
+@derive(Copy, Eq, Show)
+pub enum ButtonsError {
+    /// The database did not answer.
+    Database
+    /// A saved button holds no valid action.
+    Unreadable
+}
+
+fn load_buttons(mut db: data.Database) -> Vec<keys.UserButton> needs { std.sys.Fs } fails { ButtonsError } {
+    let rows = db.query("SELECT id, name, action FROM user_button ORDER BY position", []) catch { _ => fail .Database }
+    let buttons: Vec<keys.UserButton> = []
+    for row in rows {
+        let .Some(id) = row[0].text() else { fail .Unreadable }
+        let .Some(name) = row[1].text() else { fail .Unreadable }
+        let .Some(json) = row[2].text() else { fail .Unreadable }
+        let action = keys.PanelAction.from_json(json, .Some(id.clone())) catch { _ => fail .Unreadable }
+        buttons.push(keys.UserButton { id, name, action })
+    }
+    buttons
+}
+
+/// Writes a change of the table. The app writes the private texts to the
+/// Keychain.
+fn save_change(mut db: data.Database, change: keys.PanelChange) needs { std.sys.Fs } fails { ButtonsError } {
+    match change {
+        .Insert(buttons) => insert_buttons(mut db, buttons)?
+        .Update { id, action } => execute(mut db, "UPDATE user_button SET action = ? WHERE id = ?", [.Text(action.to_json()), .Text(id.clone())])?
+        .Delete(id) => execute(mut db, "DELETE FROM user_button WHERE id = ?", [.Text(id.clone())])?
+        .SetPrivateText { .. } | .RemovePrivateText(_) => {}
+    }
+}
+
+priv fn insert_buttons(mut db: data.Database, buttons: Vec<keys.UserButton>) needs { std.sys.Fs } fails { ButtonsError } {
+    let rows = db.query("SELECT max(position) FROM user_button", []) catch { _ => fail .Database }
+    let next: i64 = 0
+    if rows[0][0].int() is .Some(last) { next = last + 1 }
+    db.transaction { mut open =>
+        for i in 0..buttons.len() {
+            let button = buttons[i].clone()
+            execute(
+                mut open,
+                "INSERT INTO user_button (id, position, name, action) VALUES (?, ?, ?, ?)",
+                [.Text(button.id.clone()), .Int(next + i.to_i64()), .Text(button.name.clone()), .Text(button.action.to_json())],
+            )?
+        }
+    } catch { _ => fail .Database }
+}
+
+priv fn execute(mut db: data.Database, sql: str, values: Vec<data.Value>) needs { std.sys.Fs } fails { ButtonsError } {
+    db.execute(sql, values) catch { _ => fail .Database }
+}

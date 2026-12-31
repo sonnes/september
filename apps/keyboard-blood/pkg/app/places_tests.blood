@@ -1,0 +1,103 @@
+namespace app
+
+priv fn one_screen(width: f64) -> Vec<mac.Screen> {
+    let frame = mac.Rect { x: 0.0, y: 0.0, w: width, h: 1100.0 }
+    [mac.Screen { frame, visible: frame, has_pointer: true }]
+}
+
+/// Runs a body with a session in Type mode.
+priv fn with_places(settings: data.Settings, saved: SavedPlaces, width: f64, body: (mut Places, mut Session, Vec<mac.Screen>) -> ()) needs { Parts, std.sys.Fs } {
+    let db = data.Database.memory() catch { _ => { assert false; return } }
+    defer { data.Database.close(move db) }
+    let s = open_session(mut db, settings)
+    let screens = one_screen(width)
+    let p = Places.open(s, saved, screens)
+    body(mut p, mut s, screens)
+}
+
+/// Where the keys start on the screen.
+priv fn keys_edge(p: Places, s: Session) -> f64 { p.keyboard_frame(s).x + keys.position.keys_inset(s.board.mode) * p.scale }
+
+priv fn near(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 0.01 }
+
+test "at the first start the keys and the panels are on the screen and do not overlap" {
+    provide { std.sys.Host, SampleMac } {
+        with_places(data.Settings {}, SavedPlaces {}, 2560.0) { mut p, mut s, screens =>
+            let visible = from_mac(screens[0].visible)
+            let card = p.card_frame(s)
+            for panel in keys.DETACHED_PANELS {
+                let frame = p.panel_frame(s, panel)
+                assert near(frame.shared_area(visible), frame.width * frame.height)
+                assert frame.shared_area(card) == 0.0
+                for other in keys.DETACHED_PANELS { if other != panel { assert frame.shared_area(p.panel_frame(s, other)) == 0.0 } }
+            }
+        }
+    }
+}
+
+test "the windows open where the user left them, unless no screen is there" {
+    provide { std.sys.Host, SampleMac } {
+        let saved = SavedPlaces { keyboard: .Some(mac.Point { x: 300.0, y: 200.0 }) }
+        saved.panels.insert("text", mac.Point { x: 50.0, y: 60.0 })
+        saved.panels.insert("system", mac.Point { x: 9000.0, y: 60.0 })
+        with_places(data.Settings {}, saved, 2560.0) { mut p, mut s, _ =>
+            assert p.corner == keys.Point { x: 300.0, y: 200.0 }
+            assert p.panel_frame(s, .Text).origin() == keys.Point { x: 50.0, y: 60.0 }
+            assert p.panel_frame(s, .System).x < 2560.0
+        }
+        let lost = SavedPlaces { keyboard: .Some(mac.Point { x: -9000.0, y: 200.0 }) }
+        with_places(data.Settings {}, lost, 2560.0) { mut p, mut _s, _ => assert p.corner.x > 0.0 }
+    }
+}
+
+test "Talk mode keeps the keys in place, and a drag there keeps the place of Type mode" {
+    provide { std.sys.Host, SampleMac } {
+        with_places(data.Settings {}, SavedPlaces {}, 2560.0) { mut p, mut s, screens =>
+            let in_type = keys_edge(p, s)
+            let _ = s.board.set_mode(.Talk)
+            p.fit(s, screens)
+            assert near(keys_edge(p, s), in_type)
+            let frame = p.keyboard_frame(s)
+            assert p.moved(s, KEYBOARD_TITLE, mac.Rect { x: frame.x + 10.0, y: frame.y + 5.0, w: frame.width, h: frame.height })
+            let _ = s.board.set_mode(.Type)
+            assert near(keys_edge(p, s), in_type + 10.0)
+        }
+    }
+}
+
+test "a larger key size fits the width of the screen and stays on it" {
+    provide { std.sys.Host, SampleMac } {
+        with_places(data.Settings {}, SavedPlaces { keyboard: .Some(mac.Point { x: 700.0, y: 20.0 }) }, 1700.0) { mut p, mut s, screens =>
+            let before = p.keyboard_size(s).width
+            s.settings.key_size = .Large
+            s.apply_settings()
+            p.key_size_changed(s, screens)
+            let frame = p.keyboard_frame(s)
+            assert frame.width > before
+            assert frame.x >= 0.0 && frame.max_x() <= 1700.0
+        }
+    }
+}
+
+test "Arrange brings a lost panel back beside the keys" {
+    provide { std.sys.Host, SampleMac } {
+        with_places(data.Settings {}, SavedPlaces {}, 2560.0) { mut p, mut s, screens =>
+            assert p.moved(s, keys.DetachedPanel.Text.frame_name(), mac.Rect { x: 5.0, y: 900.0, w: 10.0, h: 10.0 })
+            p.arrange(s, screens)
+            assert near(p.panel_frame(s, .Text).max_y(), p.card_frame(s).max_y())
+            assert !p.moved(s, "Another window", mac.Rect { x: 5.0, y: 900.0, w: 10.0, h: 10.0 })
+        }
+    }
+}
+
+test "a placed window can go behind the predictions, but not behind the keys or a shown panel" {
+    provide { std.sys.Host, SampleMac } {
+        with_places(data.Settings {}, SavedPlaces {}, 2560.0) { mut p, mut s, _ =>
+            let frames = p.own_frames(s)
+            assert frames.len() == 5
+            assert frames[0].height < p.keyboard_frame(s).height
+            let _ = s.board.set_mode(.Talk)
+            assert p.own_frames(s).len() == 1
+        }
+    }
+}

@@ -1,0 +1,258 @@
+/// How a view turns the tokens, the sizes, and the fonts of `keys` into the
+/// types of `ui`.
+namespace app
+
+/// What each view needs to draw. Every size goes through `pt`, so one scale
+/// makes the whole window larger.
+@derive(Copy)
+pub struct Ink {
+    pub is_dark: bool = true
+    pub scale: f64 = 1.0
+    /// Seconds since 1970, for the ages.
+    pub date: f64 = 0.0
+    /// False in the off half of the blink of the caret.
+    pub is_caret_on: bool = true
+}
+
+fn Ink.pt(k: Ink, size: f64) -> f32 { (size * k.scale).to_f32() }
+
+fn Ink.fixed(k: Ink, size: f64) -> ui.Sizing { ui.Sizing.fixed(k.pt(size)) }
+
+fn Ink.color(k: Ink, color: keys.ThemeColor) -> ui.Color {
+    let c = color.resolved(k.is_dark)
+    ui.Color.srgb(channel(c.red), channel(c.green), channel(c.blue), c.alpha.to_f32())
+}
+
+priv fn channel(part: f64) -> u8 { std.f64.round(part * 255.0).to_u8() }
+
+fn Ink.font(k: Ink, font: keys.Font) -> ui.Font { ui.Font.sized(k.pt(font.size), face(font)) }
+
+/// `ui` draws letters with no font smoothing, so its strokes are thinner than
+/// the same strokes in AppKit. One step of weight makes them equal.
+priv fn face(font: keys.Font) -> u8 {
+    if font.design is .Monospaced { return ui.FACE_MONO }
+    match font.weight {
+        .Regular => ui.FACE_MEDIUM
+        .Medium => ui.FACE_SEMIBOLD
+        .Semibold | .Bold => ui.FACE_BOLD
+    }
+}
+
+/// A colour drawn over another one. `ui` blends in linear light, and macOS
+/// blends the numbers of sRGB, so a thin white stroke would come out too
+/// bright. The views blend here and draw the result.
+fn over(top: keys.ThemeColor, under: keys.ThemeColor) -> keys.ThemeColor {
+    keys.ThemeColor { light: blended(top.light, under.light), dark: blended(top.dark, under.dark) }
+}
+
+priv fn blended(top: keys.Rgba, under: keys.Rgba) -> keys.Rgba {
+    let rest = under.alpha * (1.0 - top.alpha)
+    let alpha = top.alpha + rest
+    if alpha <= 0.0 { return top }
+    keys.Rgba {
+        red: (top.red * top.alpha + under.red * rest) / alpha
+        green: (top.green * top.alpha + under.green * rest) / alpha
+        blue: (top.blue * top.alpha + under.blue * rest) / alpha
+        alpha
+    }
+}
+
+/// The fill and the border of a box with round corners.
+struct Surface {
+    fill: keys.ThemeColor
+    /// What lies under the box, for a fill that lets it through.
+    under: Option<keys.ThemeColor> = .None
+    stroke: Option<keys.ThemeColor> = .None
+    stroke_width: f64 = 1.0
+    radius: f64
+    hover_fill: Option<keys.ThemeColor> = .None
+    hover_stroke: Option<keys.ThemeColor> = .None
+    pressed_fill: Option<keys.ThemeColor> = .None
+    /// The small shadow under a key and a tile.
+    casts_shadow: bool = false
+}
+
+fn Ink.surface(k: Ink, s: Surface) -> ui.Style {
+    let fill = if s.under is .Some(under) { over(s.fill, under) } else { s.fill }
+    ui.Style {
+        bg: .Some(k.color(fill))
+        hover_bg: k.maybe(s.hover_fill, s.under)
+        pressed_bg: k.maybe(s.pressed_fill, s.under)
+        border: k.maybe(s.stroke, .Some(fill))
+        hover_border: k.maybe(s.hover_stroke, .None)
+        border_w: if s.stroke.is_some() { k.pt(s.stroke_width) } else { 0.0 }
+        radius: k.pt(s.radius)
+        corners: .Squircle
+        shadow_blur: if s.casts_shadow { k.pt(2.0) } else { 0.0 }
+        shadow_dy: if s.casts_shadow { k.pt(1.0) } else { 0.0 }
+        shadow_alpha: if s.casts_shadow { k.shadow(keys.tokens.KEY_SHADOW) } else { 0.0 }
+    }
+}
+
+/// The strength of a black shadow in linear light, for the strength in sRGB.
+fn Ink.shadow(k: Ink, color: keys.ThemeColor) -> f32 {
+    let alpha = color.resolved(k.is_dark).alpha
+    if k.is_dark { alpha.to_f32() } else { (1.0 - std.f64.pow(1.0 - alpha, 2.2)).to_f32() }
+}
+
+priv fn Ink.maybe(k: Ink, color: Option<keys.ThemeColor>, under: Option<keys.ThemeColor>) -> Option<ui.Color> {
+    let .Some(top) = color else { return .None }
+    .Some(k.color(if under is .Some(below) { over(top, below) } else { top }))
+}
+
+/// One line of text.
+fn Ink.text(k: Ink, mut v: ui.View<Msg>, key: str, text: str, font: keys.Font, color: keys.ThemeColor) {
+    v.text(key, text, v.style(ui.Style { font: k.font(font), color: .Some(k.color(color)) }))
+}
+
+/// An SF Symbol in a square box.
+fn Ink.symbol(k: Ink, mut v: ui.View<Msg>, key: str, name: str, font: keys.Font, color: keys.ThemeColor) {
+    // The blend in linear light makes a light symbol on a dark key bolder,
+    // and a dark symbol on a light key thinner.
+    let weight: u8 = match font.weight { .Regular => 0, .Medium => 1, .Semibold => 2, .Bold => 3 }
+    if k.is_dark { if weight > 0 { weight -= 1 } } else if weight < 3 { weight += 1 }
+    // A box of whole points keeps the edges of the symbol sharp.
+    let side = std.f64.ceil(font.size * SYMBOL_BOX * k.scale / 2.0) * 2.0
+    v.system_symbol(key, name, side.to_f32(), k.pt(font.size), weight, .Color(k.color(color)))
+    v.decorative()
+}
+
+/// The widest symbols, such as `rectangle.3.group`, are wider than their size.
+priv const SYMBOL_BOX: f64 = 1.7
+
+/// A box whose content is in its centre.
+fn Ink.centred(k: Ink, width: f64, height: f64, style: ui.StyleId) -> ui.Box {
+    ui.Box { style, w: k.fixed(width), h: k.fixed(height), align: .Center, justify: .Center }
+}
+
+/// The width of a text at the scale 1.
+fn Ink.width(k: Ink, mut v: ui.View<Msg>, text: str, font: keys.Font) -> f64 {
+    v.measure_text(text, ui.Font.sized(font.size.to_f32(), face(font))).to_f64()
+}
+
+/// The text, or its end after a mark, so that it fits.
+fn Ink.fit_end(k: Ink, mut v: ui.View<Msg>, text: str, font: keys.Font, width: f64) -> str {
+    if k.width(mut v, text, font) <= width { return text.clone() }
+    let marks = boundaries(text)
+    let count = most_that_fit(marks.len()) { n => k.width(mut v, "…${text[marks[marks.len() - 1 - n]..]}", font) <= width }
+    "…${text[marks[marks.len() - 1 - count]..]}"
+}
+
+/// The text, or its start before a mark, so that it fits.
+fn Ink.fit_start(k: Ink, mut v: ui.View<Msg>, text: str, font: keys.Font, width: f64) -> str {
+    if k.width(mut v, text, font) <= width { return text.clone() }
+    let marks = boundaries(text)
+    let count = most_that_fit(marks.len()) { n => k.width(mut v, "${text[..marks[n]]}…", font) <= width }
+    "${text[..marks[count]]}…"
+}
+
+/// The text in one or two lines, broken between words. The second line gets a
+/// mark if the text is longer.
+fn Ink.two_lines(k: Ink, mut v: ui.View<Msg>, text: str, font: keys.Font, width: f64) -> Vec<str> {
+    if k.width(mut v, text, font) <= width { return [text.clone()] }
+    let end: u64 = 0
+    for i in 0..text.len() {
+        if text.byte(i) != 32 { continue }
+        if k.width(mut v, text[..i], font) > width { break }
+        end = i
+    }
+    // One word that is too long for a line does not break.
+    if end == 0 { return [k.fit_start(mut v, text, font, width)] }
+    let rest = text[end + 1..].clone()
+    [text[..end].clone(), k.fit_start(mut v, rest, font, width)]
+}
+
+/// The byte offsets between the characters, with the start and the end.
+priv fn boundaries(text: str) -> Vec<u64> {
+    let marks: Vec<u64> = [0]
+    let at: u64 = 0
+    while at < text.len() {
+        at = std.text.next_grapheme(text, at)
+        marks.push(at)
+    }
+    marks
+}
+
+/// The largest number below `count` that fits. Zero always fits.
+priv fn most_that_fit(count: u64, fits: |u64| -> bool) -> u64 {
+    let low: u64 = 0
+    let high = count
+    while high - low > 1 {
+        let middle = (low + high) / 2
+        if fits(middle) { low = middle } else { high = middle }
+    }
+    low
+}
+
+/// Makes the last box a button with a spoken label that acts on the pointer
+/// up. The user can slide off to cancel.
+fn on_up(mut v: ui.View<Msg>, label: str, control: Control) {
+    v.on_click(.Press(control.clone()))
+    v.describe_label(label)
+}
+
+/// Makes the last box a button that acts at once on the pointer down.
+/// `AXPress` is a whole press.
+fn on_down(mut v: ui.View<Msg>, label: str, control: Control) {
+    on_up(mut v, label, control)
+    v.on_input_masked(POINTER_HOLD) { move e =>
+        match e.kind {
+            .Down { button, .. } if button is .Left => .Send(Msg.Down(control.clone()))
+            .Up { .. } | .Cancel => .Send(Msg.Up(control.clone()))
+            _ => .Pass
+        }
+    }
+}
+
+/// Shows or hides a part. A hidden part keeps its space, and it takes no
+/// pointer and has no accessibility element.
+fn shown(mut v: ui.View<Msg>, is_shown: bool, w: ui.Sizing, h: ui.Sizing, key: str, draw: |mut ui.View<Msg>| -> ()) {
+    if is_shown { v.col(key, ui.Box { w, h }) { mut v => draw(mut v) } } else { v.spacer(key, w, h) }
+}
+
+/// A round corner card, with the grip that moves its window.
+fn Ink.card(k: Ink, mut v: ui.View<Msg>, key: str, radius: f64, top: f64, side: f64, w: f64, h: f64, draw: |mut ui.View<Msg>| -> ()) {
+    let style = v.style(k.surface(Surface { fill: keys.tokens.BACKGROUND, radius }))
+    v.stack(key, ui.Box { style, w: k.fixed(w), h: k.fixed(h) }) { mut v =>
+        k.grip(mut v)
+        v.col("content", ui.Box { h: .Fill, pad: ui.Insets { left: k.pt(side), top: k.pt(top), right: k.pt(side), bottom: k.pt(side) } }) { mut v => draw(mut v) }
+    }
+}
+
+priv fn Ink.grip(k: Ink, mut v: ui.View<Msg>) {
+    let grip = keys.metrics.detached.GRIP
+    let fill = over(keys.tokens.LABEL_SECONDARY.opacity(keys.metrics.detached.GRIP_OPACITY), keys.tokens.BACKGROUND)
+    v.col("grip", ui.Box { align: .Center, pad: ui.Insets { top: k.pt(keys.metrics.detached.GRIP_TOP) } }) { mut v =>
+        let style = v.style(ui.Style { bg: .Some(k.color(fill)), corners: .Capsule })
+        v.rect("mark", ui.Box { style, w: k.fixed(grip.width), h: k.fixed(grip.height) })
+        v.decorative()
+    }
+}
+
+/// The dashed border of a slot with no button in it.
+fn Ink.empty_slot(k: Ink, mut v: ui.View<Msg>, key: str, width: f64, height: f64, radius: f64, dash: f64, gap: f64, under: keys.ThemeColor) {
+    let size = ui.Size { w: k.pt(width), h: k.pt(height) }
+    let st = ui.canvas.StrokeStyle.plain(k.color(over(keys.tokens.STROKE_STANDARD, under)))
+    let edge = 0.5
+    v.canvas_static(key, size) { mut c =>
+        let pen = ui.canvas.StrokeStyle { width: k.pt(1.0), ..st }
+        // One stroke for each side, because a canvas holds 256 strokes.
+        let period = dash + gap
+        let side = ui.canvas.StrokeStyle { dash_period: k.pt(period), dash_duty: (dash / period).to_f32(), caps: ui.CAP_DASH, ..pen }
+        let from = k.pt(radius + gap / 2.0)
+        for y in [k.pt(edge), k.pt(height - edge)] { c.line(ui.canvas.Pt.new(from, y), ui.canvas.Pt.new(k.pt(width - radius), y), side) }
+        for x in [k.pt(edge), k.pt(width - edge)] { c.line(ui.canvas.Pt.new(x, from), ui.canvas.Pt.new(x, k.pt(height - radius)), side) }
+        // Two dashes in each corner, clockwise from the bottom right.
+        for corner in [(width - radius, height - radius, 0.0f32), (radius, height - radius, 1.0), (radius, radius, 2.0), (width - radius, radius, 3.0)] {
+            for start in [0.125f32, 0.625] {
+                let from = (corner.2 + start) * QUARTER_TURN
+                c.arc(ui.canvas.Pt.new(k.pt(corner.0), k.pt(corner.1)), k.pt(radius - edge), from, from + QUARTER_TURN * 0.25, pen)
+            }
+        }
+    }
+    v.decorative()
+}
+
+priv const QUARTER_TURN: f32 = 1.5707964
+
+priv const POINTER_HOLD: ui.InputMask = ui.InputMask.of(.Down).with(.Up).with(.Cancel)

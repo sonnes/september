@@ -1,0 +1,203 @@
+namespace app
+
+/// Runs a body with an app that has its files in memory.
+priv fn with_app(body: (mut App, mut data.Database) -> ())
+    needs { Parts, mac.Events, mac.Hardware, std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio } {
+    let db = data.Database.memory() catch { _ => { assert false; return } }
+    defer { data.Database.close(move db) }
+    let resources = test_resources()
+    let a = App.start(mut db, move resources, Store.open("/no-folder/app"), 1, "/no-folder", at(0))
+    a.receive(mut db, .Events, at(0))
+    body(mut a, mut db)
+}
+
+priv fn send(mut a: App, mut db: data.Database, event: mac.Event)
+    needs { Parts, mac.Events, mac.EventsControl, std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio } {
+    mac.EventsControl.send(event)
+    a.receive(mut db, .Events, at(10))
+}
+
+/// The menu item with this title.
+priv fn item_id(a: App, title: str) -> u64 {
+    for item in a.menu() { if item.title == title { return item.id } }
+    assert false
+    0
+}
+
+test "the menu bar item hides and shows the keyboard with its panels" {
+    provide { std.sys.Host, SampleMac } {
+        with_app() { mut a, mut db =>
+            assert a.shows_panels()
+            send(mut a, mut db, .MenuChosen(item_id(a, "Hide Keyboard")))
+            assert !a.is_shown && !a.shows_panels()
+            assert a.session.own_frames.is_empty()
+            send(mut a, mut db, .MenuChosen(item_id(a, "Show Keyboard")))
+            assert a.is_shown
+        }
+    }
+}
+
+test "the Style menu changes the style and its check mark" {
+    provide { std.sys.Host, SampleMac } {
+        with_app() { mut a, mut db =>
+            send(mut a, mut db, .MenuChosen(item_id(a, "Mono")))
+            assert a.session.settings.style == .Mono
+            for item in a.menu() { assert item.checked == (item.title == "Mono") }
+        }
+    }
+}
+
+test "Quit releases a latched modifier before the app ends" {
+    provide { std.sys.Host, SampleMac } {
+        with_app() { mut a, mut db =>
+            let key = Control.Key("command-left")
+            a.receive(mut db, .Press(key), at(10))
+            assert a.session.board.modifiers.active().contains(keys.Modifiers.COMMAND)
+            send(mut a, mut db, .Quit)
+            assert a.is_ending
+            let sent = mac.KeysControl.sent()
+            assert if sent[sent.len() - 1] is .Events(events) { !events[0].is_down && events[0].modifiers == 0 } else { false }
+        }
+    }
+}
+
+test "the Settings window opens from the keyboard, and it keeps no key after it closes" {
+    provide { std.sys.Host, SampleMac } {
+        with_app() { mut a, mut db =>
+            a.receive(mut db, .Press(.Settings), at(10))
+            assert a.settings.is_open
+            let change = ui.FieldChange { operation: .Paste, selection: ui.doc.Selection { anchor: 0, caret: 0 }, text: "secret" }
+            a.receive(mut db, .Settings(.Edit { field: .ApiKey, change }), at(10))
+            assert !a.settings.api_key.text().is_empty()
+            a.receive(mut db, .CloseSettings, at(10))
+            assert !a.settings.is_open
+            assert a.settings.api_key.text().is_empty()
+        }
+    }
+}
+
+test "a key size that folds the panels away hides them, and the regular size brings them back" {
+    provide { std.sys.Host, SampleMac } {
+        with_app() { mut a, mut db =>
+            a.receive(mut db, .Settings(.Size(.ExtraLarge)), at(10))
+            assert !a.shows_panels()
+            assert a.places.scale > 0.0
+            a.receive(mut db, .Settings(.Size(.Regular)), at(10))
+            assert a.shows_panels()
+        }
+    }
+}
+
+test "a focus change in the app in front shows its text in the bar" {
+    provide { std.sys.Host, SampleMac } {
+        provide { mac.Focus.Memory } { follow_field() }
+    }
+}
+
+priv fn follow_field() needs { Parts, mac.FocusControl, mac.Events, mac.EventsControl, mac.Hardware, std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio } {
+    with_app() { mut a, mut db =>
+        send(mut a, mut db, .AppChanged(.Some(mac.FrontApp { pid: 3, name: .Some("Notes"), bundle: .Some("com.apple.Notes") })))
+        mac.FocusControl.set_field(text_field("Hello"))
+        send(mut a, mut db, .FocusChanged)
+        assert a.session.bar.is_visible
+        assert if a.session.board.input is .Mirrored { text, .. } { text == "Hello" } else { false }
+    }
+}
+
+test "work that changes nothing on the screen draws nothing" {
+    provide { std.sys.Host, SampleMac } {
+        with_app() { mut a, mut db =>
+            let _ = a.take_redraw()
+            // The clipboard and the permission are the same.
+            a.work(mut db, at(2100))
+            assert a.take_redraw() == .Nothing
+            mac.EventsControl.send(.PointerMoved(mac.Point { x: 3.0, y: 4.0 }))
+            a.work(mut db, at(2110))
+            assert a.take_redraw() == .Nothing
+            send(mut a, mut db, .MenuChosen(item_id(a, "Mono")))
+            assert a.take_redraw() == .Everything
+            assert a.take_redraw() == .Nothing
+        }
+    }
+}
+
+test "a caret that blinks draws only the keyboard window" {
+    provide { std.sys.Host, SampleMac } {
+        provide { mac.Focus.Memory } { blink() }
+    }
+}
+
+priv fn blink() needs { Parts, mac.FocusControl, mac.Events, mac.EventsControl, mac.Hardware, std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio } {
+    with_app() { mut a, mut db =>
+        send(mut a, mut db, .AppChanged(.Some(mac.FrontApp { pid: 3, name: .Some("Notes"), bundle: .Some("com.apple.Notes") })))
+        mac.FocusControl.set_field(text_field("Hello"))
+        send(mut a, mut db, .FocusChanged)
+        a.work(mut db, at(4000))
+        let _ = a.take_redraw()
+        let sleep = a.sleep_time(at(4000))
+        assert sleep.ns > 0 && sleep.ns <= 500_000_000
+        a.work(mut db, at(4700))
+        assert a.take_redraw() == .Keyboard
+    }
+}
+
+test "the loop of the app opens each window, and closes the Settings window alone" {
+    provide { std.sys.Host, SampleMac, ui.WindowHost } {
+        with_app() { mut a, mut db =>
+            let runner = ui.app.Runner.open_headless<WindowId, Msg>()
+            defer { runner.close() }
+            runner.set_quit_policy(.Explicit)
+            a.receive(mut db, .Press(.Settings), at(10))
+            let _ = turn(mut runner, mut a, mut db)
+            let _ = turn(mut runner, mut a, mut db)
+            assert runner.open_count() == 6
+            a.receive(mut db, .CloseSettings, at(10))
+            assert turn(mut runner, mut a, mut db)
+            assert runner.open_count() == 5
+        }
+    }
+}
+
+priv fn turn(mut runner: ui.app.Runner<WindowId, Msg>, mut a: App, mut db: data.Database) -> bool
+    needs { Parts, mac.Events, ui.WindowHost, std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio } {
+    runner.wake_now()
+    runner.next(mut a,
+        { a, mut sh => a.declare(mut sh) },
+        { window, a, mut v => a.draw(window, mut v) },
+        { mut a, move msg, mut cmds =>
+            a.receive(mut db, move msg, at(10))
+            if a.is_ending { cmds.quit() }
+        })
+}
+
+test "the Write button opens Write above the keyboard, and Quit saves the documents" {
+    provide { std.sys.Host, SampleMac } {
+        with_app() { mut a, mut db =>
+            a.receive(mut db, .Press(.Write), at(10))
+            let places = write.WriteControl.places()
+            assert places.len() == 1
+            assert places[0].floor == a.places.keyboard_frame(a.session).max_y()
+            assert if places[0].bar is .Some(bar) { bar.y < places[0].floor } else { false }
+            // With no keyboard, Write opens from the bottom of the screen.
+            send(mut a, mut db, .MenuChosen(item_id(a, "Hide Keyboard")))
+            send(mut a, mut db, .MenuChosen(item_id(a, "Write")))
+            assert write.WriteControl.places()[1].bar.is_none()
+            send(mut a, mut db, .Quit)
+            assert write.WriteControl.saves() == 1
+        }
+    }
+}
+
+test "the caret of Write shows in the bar as soon as Write tells it" {
+    provide { std.sys.Host, SampleMac } {
+        with_app() { mut a, mut db =>
+            write.WriteControl.set_state(write.State { is_key: true, caret: write.Caret { text: "Dear", at: 4 }, windows: 1 })
+            write.WriteControl.send(.KeyChanged)
+            let _ = a.take_redraw()
+            a.work(mut db, at(20))
+            assert a.take_redraw() == .Everything
+            assert a.session.write_screen == .Some(.Paper)
+            assert if a.session.board.input is .Mirrored { text, .. } { text == "Dear" } else { false }
+        }
+    }
+}

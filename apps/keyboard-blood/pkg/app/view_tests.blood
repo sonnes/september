@@ -1,0 +1,164 @@
+namespace app
+
+/// A session, and what the controls of a view sent.
+priv struct Bench {
+    session: Session
+    sent: Vec<str> = []
+}
+
+priv fn name_of(control: Control) -> str {
+    match control { .Key(id) => id.clone(), .Mode(_) => "mode", .Speak => "speak", .SayAgain { .. } => "say again", .Clip { text, .. } => "clip $text", .Older => "older", .Newer => "newer", _ => control.press_id() }
+}
+
+priv fn note(mut b: Bench, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .Down(control) => b.sent.push("down ${name_of(control)}")
+        .Up(control) => b.sent.push("up ${name_of(control)}")
+        .Press(control) => b.sent.push("press ${name_of(control)}")
+        .Settings(_) => b.sent.push("settings")
+        _ => {}
+    }
+    cmds
+}
+
+priv fn middle(scene: ui.Scene<Msg>, id: ui.Id) -> (f32, f32) {
+    let .Some(r) = scene.rect_of(id) else { assert false; return (0.0, 0.0) }
+    (r.x + r.w / 2.0, r.y + r.h / 2.0)
+}
+
+/// The accessibility ID of a key in `draw_keyboard`. The rows count from the
+/// function row.
+priv fn key_id(row: u64, key: str) -> ui.Id { ui.Id.root().child("keys").child("row").index(row).child("keys").child(key) }
+
+priv fn new_bench() -> Bench needs { Parts, std.sys.Fs } {
+    let db = data.Database.memory() catch { _ => assert false }
+    defer { data.Database.close(move db) }
+    Bench { session: Session.open(mut db, test_resources(), data.Settings {}, speech.VoiceSettings {}, true, at(0)) }
+}
+
+priv fn draw_keys(b: Bench, mut v: ui.View<Msg>) { draw_keyboard(Ink {}, b.session, mut v) }
+priv fn draw_phrases_card(b: Bench, mut v: ui.View<Msg>) { draw_panel(Ink {}, b.session, .Phrases, mut v) }
+priv fn draw_edit_card(b: Bench, mut v: ui.View<Msg>) { draw_panel(Ink {}, b.session, .System, mut v) }
+
+test "a key acts when the pointer goes down, and it goes up again off the key" {
+    provide { std.sys.Host, SampleMac } {
+        let b = new_bench()
+        let scene = ui.Scene.open<Msg>(1024, 1000.0, 400.0)
+        let _ = scene.step_with(b, mut ui.FakeShell {}, ui.OutlineText {}, draw_keys)
+        let (x, y) = middle(scene, key_id(3, "key-a"))
+        scene.input_with(mut b, .Down { x, y }, draw_keys, note)
+        assert b.sent == ["down key-a"]
+        scene.input_with(mut b, .Up { x: x + 300.0, y }, draw_keys, note)
+        assert b.sent == ["down key-a", "up key-a"]
+    }
+}
+
+test "AXPress on a key is one whole press" {
+    provide { std.sys.Host, SampleMac } {
+        let b = new_bench()
+        let scene = ui.Scene.open<Msg>(1024, 1000.0, 400.0)
+        let _ = scene.step_with(b, mut ui.FakeShell {}, ui.OutlineText {}, draw_keys)
+        scene.input_with(mut b, .Activate { id: key_id(3, "key-a") }, draw_keys, note)
+        assert b.sent == ["press key-a"]
+    }
+}
+
+test "every key of each size is a button in the window" {
+    provide { std.sys.Host, SampleMac } {
+        let b = new_bench()
+        for size in keys.KEY_SIZES {
+            b.session.board.key_size = size
+            let scene = ui.Scene.open<Msg>(1024, 1000.0, 400.0)
+            let _ = scene.step_with(b, mut ui.FakeShell {}, ui.OutlineText {}, draw_keys)
+            for row in keys.layout_rows(size) {
+                for key in row.keys {
+                    b.sent = []
+                    scene.input_with(mut b, .Activate { id: key_id(row_number(row.id), key.id) }, draw_keys, note)
+                    assert b.sent == ["press ${key.id}"]
+                }
+            }
+        }
+    }
+}
+
+priv fn button_id(row: u64, button: u64) -> ui.Id {
+    ui.Id.root().child("panel").child("card").child("content").child("grid").child("row").index(row).child("button").index(button)
+}
+
+test "a phrase waits for the pointer to come up, so that the user can slide off" {
+    provide { std.sys.Host, SampleMac } {
+        let b = new_bench()
+        let scene = ui.Scene.open<Msg>(256, 200.0, 400.0)
+        let _ = scene.step_with(b, mut ui.FakeShell {}, ui.OutlineText {}, draw_phrases_card)
+        let (x, y) = middle(scene, button_id(0, 0))
+        scene.input_with(mut b, .Down { x, y }, draw_phrases_card, note)
+        scene.input_with(mut b, .Up { x: x + 90.0, y }, draw_phrases_card, note)
+        assert b.sent.is_empty()
+        scene.input_with(mut b, .Down { x, y }, draw_phrases_card, note)
+        scene.input_with(mut b, .Up { x, y }, draw_phrases_card, note)
+        assert b.sent.len() == 1
+        assert b.sent[0].starts_with("press")
+    }
+}
+
+test "a shortcut button acts when the pointer goes down" {
+    provide { std.sys.Host, SampleMac } {
+        let b = new_bench()
+        let scene = ui.Scene.open<Msg>(256, 300.0, 400.0)
+        let _ = scene.step_with(b, mut ui.FakeShell {}, ui.OutlineText {}, draw_edit_card)
+        let (x, y) = middle(scene, button_id(1, 3))
+        scene.input_with(mut b, .Down { x, y }, draw_edit_card, note)
+        assert b.sent.len() == 1
+        assert b.sent[0].starts_with("down")
+    }
+}
+
+priv fn draw_window(b: Bench, mut v: ui.View<Msg>) { draw_screen(Ink { date: at(0).date }, b.session, mut v) }
+
+/// What `AXPress` on a part of the window sends.
+priv fn pressed(mut b: Bench, id: ui.Id) -> Vec<str> {
+    let scene = ui.Scene.open<Msg>(4096, 1700.0, 640.0)
+    let _ = scene.step_with(b, mut ui.FakeShell {}, ui.OutlineText {}, draw_window)
+    b.sent = []
+    scene.input_with(mut b, .Activate { id }, draw_window, note)
+    b.sent.clone()
+}
+
+priv fn in_window() -> ui.Id { ui.Id.root().child("screen").child("parts") }
+
+test "Speak is a button only while the Talk bar holds a text or a voice speaks" {
+    provide { std.sys.Host, SampleMac } {
+        let b = new_bench()
+        let _ = b.session.board.set_mode(.Talk)
+        let speak = in_window().child("top").child("speak")
+        assert pressed(mut b, speak).is_empty()
+        b.session.board.talk.append("Hello")
+        assert pressed(mut b, speak) == ["press speak"]
+    }
+}
+
+test "a line of the Said list speaks again" {
+    provide { std.sys.Host, SampleMac } {
+        let db = data.Database.memory() catch { _ => assert false }
+        defer { data.Database.close(move db) }
+        let b = new_bench()
+        let _ = b.session.board.set_mode(.Talk)
+        b.session.said.add(mut db, "Good morning", at(0).date, at(0).date)
+        let lines = in_window().child("card row").child("card").child("content").child("parts").child("said").child("lines")
+        assert pressed(mut b, lines.child("line").index(0)) == ["press say again"]
+    }
+}
+
+test "a copied text is a button, and a pager button is one only when its page exists" {
+    provide { std.sys.Host, SampleMac } {
+        let db = data.Database.memory() catch { _ => assert false }
+        defer { data.Database.close(move db) }
+        let b = new_bench()
+        b.session.is_history_open = true
+        for i in 0..7 { b.session.clips.add(mut db, "text $i", at(i * 1000).date) }
+        let rows = in_window().child("above").child("stack").child("history").child("row")
+        assert pressed(mut b, rows.index(0).child("clip").index(0)) == ["press clip text 6"]
+        assert pressed(mut b, rows.index(0).child("Older")) == ["press older"]
+        assert pressed(mut b, rows.index(2).child("Newer")).is_empty()
+    }
+}

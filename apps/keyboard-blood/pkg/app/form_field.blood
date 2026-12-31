@@ -1,0 +1,54 @@
+/// A text field of the Settings window.
+namespace app
+
+/// What a text field holds. A secret field shows one dot for each character,
+/// so neither the screen nor accessibility gets the text.
+pub struct FormField {
+    pub shown: ui.TextField = ui.TextField {}
+    pub is_secret: bool = false
+    priv secret: str = ""
+}
+
+pub fn FormField.secret() -> FormField { FormField { is_secret: true } }
+
+pub fn FormField.text(f: FormField) -> str { if f.is_secret { f.secret.clone() } else { f.shown.value.clone() } }
+
+pub fn FormField.clear(mut f: FormField) {
+    f.secret = ""
+    f.shown.set("")
+}
+
+/// Takes an edit of the user. A secret field has no Cut and no Undo.
+pub fn FormField.change(mut f: FormField, change: ui.FieldChange) {
+    if !f.is_secret {
+        let _ = f.shown.apply_change(change)
+        return
+    }
+    if change.basis is .Some(rev) && rev != f.shown.rev { return }
+    let from = change.selection.start() / DOT_BYTES
+    let to = change.selection.end() / DOT_BYTES
+    let marks = boundaries(f.secret)
+    let last = marks.len() - 1
+    from = std.num.min(from, last)
+    to = std.num.min(to, last)
+    let typed = ""
+    match change.operation {
+        .Type | .Commit | .Paste => typed = ui.field_single_line(change.text)
+        .Backspace => { if from == to && from > 0 { from -= 1 } }
+        .ForwardDelete => { if from == to && to < last { to += 1 } }
+        .Select => {
+            let _ = f.shown.apply_change(change)
+            return
+        }
+        .Cut | .Undo | .Redo => return
+    }
+    let start = f.secret[..marks[from]].clone()
+    let rest = f.secret[marks[to]..].clone()
+    f.secret = "$start$typed$rest"
+    f.shown.set(std.text.repeat(DOT, boundaries(f.secret).len() - 1))
+    let caret = (boundaries("$start$typed").len() - 1) * DOT_BYTES
+    f.shown.select(caret, caret)
+}
+
+priv const DOT: str = "\u{2022}"
+priv const DOT_BYTES: u64 = 3

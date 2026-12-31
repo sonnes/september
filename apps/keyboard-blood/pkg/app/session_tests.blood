@@ -1,0 +1,905 @@
+namespace app
+
+priv const NOTES: i32 = 3
+priv const CHAT: i32 = 7
+
+priv fn app_of(pid: i32, name: str, bundle: str) -> Option<mac.FrontApp> {
+    .Some(mac.FrontApp { pid, name: .Some(name.clone()), bundle: .Some(bundle.clone()) })
+}
+
+priv fn notes() -> Option<mac.FrontApp> { app_of(NOTES, "Notes", "com.apple.Notes") }
+priv fn chat() -> Option<mac.FrontApp> { app_of(CHAT, "WhatsApp", "net.whatsapp.WhatsApp") }
+
+fn field_of(text: str, role: str, bundle: Option<str>, selected: u64) -> Option<mac.Field> {
+    let app = mac.FrontApp { pid: NOTES, name: .Some("Notes"), bundle: bundle.clone() }
+    let count = keys.utf16_len(text)
+    .Some(mac.Field {
+        app: .Some(app)
+        role: role.clone()
+        subrole: .None
+        editable: true
+        secure: false
+        text: .Some(text.clone())
+        selection: .Some(mac.Range { start: count - selected, len: selected })
+    })
+}
+
+fn text_field(text: str) -> Option<mac.Field> { field_of(text, "AXTextArea", .Some("com.apple.Notes"), 0) }
+
+priv fn button_focus() -> Option<mac.Field> {
+    .Some(mac.Field { app: .None, role: "AXButton", subrole: .None, editable: false, secure: false, text: .None, selection: .None })
+}
+
+priv fn password_field() -> Option<mac.Field> {
+    .Some(mac.Field { app: .None, role: "AXTextField", subrole: .None, editable: true, secure: true, text: .None, selection: .None })
+}
+
+fn at(ms: u64) -> Now {
+    Now { at: std.time.Instant { ns: 1_000_000_000 + ms * 1_000_000 }, date: 1_800_000_000.0 + ms.to_f64() / 1000.0 }
+}
+
+fn test_resources() -> Resources needs { std.sys.Fs } {
+    let is_root = std.sys.Fs.exists("workspace.blood") ?? false
+    let root: str = if is_root { ".." } else { "../../.." }
+    Resources.load("$root/keyboard/Sources/SeptemberKit/Resources") catch { _ => assert false }
+}
+
+/// A session with a database in memory, on the sample Mac.
+priv fn with_session(settings: data.Settings, body: (mut Session, mut data.Database) -> ())
+    needs { Parts, SampleControl, std.sys.Fs } {
+    let words: Map<str, Vec<str>> = Map.new()
+    words.insert("cu", ["cup"])
+    words.insert("recieve", ["receive"])
+    words.insert("hel", ["hello"])
+    SampleControl.set_words(words)
+    let db = data.Database.memory() catch { _ => { assert false; return } }
+    defer { data.Database.close(move db) }
+    let s = open_session(mut db, settings)
+    body(mut s, mut db)
+}
+
+priv fn open_session(mut db: data.Database, settings: data.Settings) -> Session needs { Parts, std.sys.Fs } {
+    Session.open(mut db, test_resources(), settings, speech.VoiceSettings {}, true, at(0))
+}
+
+priv fn change(mut s: Session, mut db: data.Database, plan: Vec<keys.PanelChange>) needs { Parts, std.sys.Fs } {
+    s.change_panel(mut db, plan, at(0)) catch { _ => assert false }
+}
+
+priv fn add_button(mut s: Session, mut db: data.Database, name: str, action: keys.PanelAction, id: str) needs { Parts, std.sys.Fs } {
+    change(mut s, mut db, s.panel.plan_add(keys.NewButton { name: name.clone(), action: action.clone() }, id))
+}
+
+priv fn row_count(mut db: data.Database, sql: str) -> u64 needs { std.sys.Fs } {
+    let rows = db.query(sql, []) catch { _ => assert false }
+    rows.len()
+}
+
+/// Gives the last answer of the sample Mac to the session.
+priv fn answer_words(mut s: Session) needs { Requests, data.SentenceSplitter, SampleControl } { s.words_ready(SampleControl.last_request()) }
+
+/// A field that changes from empty to the text, as when the user types.
+priv fn user_types(mut s: Session, mut db: data.Database, text: str, now: Now) needs { Parts, std.sys.Fs } {
+    s.field_changed(mut db, text_field(""), now)
+    s.field_changed(mut db, text_field(text), now)
+}
+
+priv fn words_of(s: Session) -> Vec<str> { [each.word.clone() for each in s.engine.words] }
+priv fn names_of(s: Session) -> Vec<str> { [each.name.clone() for each in s.shortcuts] }
+
+priv fn typed_texts() -> Vec<str> needs { mac.KeysControl } {
+    let texts: Vec<str> = []
+    for sent in mac.KeysControl.sent() { if sent is .Text(text) { texts.push(text.clone()) } }
+    texts
+}
+
+/// The codes of the keys that went down.
+priv fn posted_codes() -> Vec<u16> needs { mac.KeysControl } {
+    let codes: Vec<u16> = []
+    for sent in mac.KeysControl.sent() {
+        if sent is .Events(events) { for event in events { if event.is_down { codes.push(event.code) } } }
+    }
+    codes
+}
+
+priv fn menu_item(title: str, character: str, modifiers: u64) -> mac.MenuNode {
+    mac.MenuNode { depth: 3, title: .Some(title.clone()), character: .Some(character.clone()), key_code: .None, modifiers, enabled: true }
+}
+
+priv fn menu_folder(title: str, depth: u64) -> mac.MenuNode {
+    mac.MenuNode { depth, title: .Some(title.clone()), character: .None, key_code: .None, modifiers: 0, enabled: true }
+}
+
+/// The Apple menu, and a menu with two items. The menu bar comes first, as
+/// from `mac.Windows`.
+priv fn notes_menu() -> Vec<mac.MenuNode> {
+    [
+        menu_folder("", 0),
+        menu_folder("Apple", 1),
+        menu_folder("Apple", 2),
+        menu_item("Lock Screen", "Q", 4),
+        menu_folder("File", 1),
+        menu_folder("File", 2),
+        menu_item("Show Notes", "1", 0),
+        menu_item("Lock Notes", "L", 14),
+    ]
+}
+
+priv fn press_key(mut s: Session, mut db: data.Database, id: str, now: Now) needs { Parts, std.sys.Fs, std.sys.Random } {
+    s.press(mut db, .Key(id.clone()), now)
+}
+
+// The input bar
+
+test "the bar shows for a text field and hides after the delay" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            assert !s.bar.is_visible
+            s.field_changed(mut db, text_field(""), at(0))
+            assert s.bar.is_visible
+            s.field_changed(mut db, button_focus(), at(10))
+            assert s.bar.is_visible
+            assert s.deadline(at(10)) is .Some(_)
+            s.tick(mut db, at(310))
+            assert !s.bar.is_visible
+        }
+    }
+}
+
+test "focus that comes back before the delay keeps the bar" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.field_changed(mut db, text_field(""), at(0))
+            s.field_changed(mut db, button_focus(), at(10))
+            s.field_changed(mut db, text_field(""), at(100))
+            s.tick(mut db, at(500))
+            assert s.bar.is_visible
+        }
+    }
+}
+
+test "the bar shows the echo of an app with no field, and Return hides it" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            press_key(mut s, mut db, "key-a", at(0))
+            assert s.bar.is_visible
+            press_key(mut s, mut db, "return", at(10))
+            s.tick(mut db, at(400))
+            assert !s.bar.is_visible
+        }
+    }
+}
+
+test "Talk mode always shows the bar" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.press(mut db, .Mode(.Talk), at(0))
+            assert s.bar.is_visible
+        }
+    }
+}
+
+// Presses
+
+test "a key acts on the pointer down, and a second key waits for its own press" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings { auto_capital: false }) { mut s, mut db =>
+            s.field_changed(mut db, text_field("x"), at(0))
+            s.down(mut db, .Key("key-a"), at(0))
+            assert posted_codes() == [0]
+            assert s.pressed == .Some(.Key("key-a"))
+            s.up(.Key("key-a"))
+            assert s.pressed.is_none()
+            assert posted_codes() == [0]
+        }
+    }
+}
+
+test "a private text types from the Keychain and hides the field" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            add_button(mut s, mut db, "Home", .Text("1 Main Street"), "home")
+            s.field_changed(mut db, text_field("Hello"), at(0))
+            assert !s.board.hides_field_text()
+            s.press(mut db, .Mine(s.mine[0].clone()), at(10))
+            assert typed_texts() == ["1 Main Street"]
+            assert s.board.hides_field_text()
+            assert s.engine.notice == .Some(.PrivateText)
+        }
+    }
+}
+
+// Suggestions
+
+test "the text of the field feeds the word row, and a picked word types its rest" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.field_changed(mut db, text_field("I would like a cu"), at(0))
+            answer_words(mut s)
+            assert words_of(s) == ["cup"]
+            s.press(mut db, .Word(s.engine.words[0].clone()), at(10))
+            assert typed_texts() == ["p "]
+        }
+    }
+}
+
+test "a picked correction deletes the typed word, then types the new word" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.field_changed(mut db, text_field("I recieve"), at(0))
+            answer_words(mut s)
+            s.press(mut db, .Word(s.engine.words[0].clone()), at(10))
+            assert posted_codes() == [51, 51, 51, 51, 51, 51, 51]
+            assert typed_texts() == ["receive "]
+        }
+    }
+}
+
+test "in Talk mode, a picked correction replaces the word in the bar and sends no key" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.press(mut db, .Mode(.Talk), at(0))
+            s.press(mut db, .Tile { text: "I recieve", id: 0 }, at(0))
+            answer_words(mut s)
+            s.press(mut db, .Word(s.engine.words[0].clone()), at(10))
+            assert s.board.talk.text == "I receive "
+            assert mac.KeysControl.sent().is_empty()
+        }
+    }
+}
+
+priv layer InputMethod.Client: mac.InputMethod {
+    fn start() -> bool { true }
+    fn is_enabled(source: str) -> bool { true }
+    fn is_active() -> bool { true }
+    fn replace(typed: str, text: str) -> bool { typed == "recieve" && text == "receive " }
+}
+
+priv layer ClientMac = {
+    Sample.Mac, Layout.Us, mac.App.Null, mac.Clipboard.Memory, mac.ElevenLabs.Memory, InputMethod.Client,
+    mac.Keychain.Memory, mac.Keys.Memory, mac.Outputs.Null, mac.Player.Memory, mac.Voice.Memory, write.Write.Null, Joined,
+}
+
+test "with an input method, a picked correction is one edit and sends no key" {
+    provide { std.sys.Host, ClientMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.field_changed(mut db, text_field("I recieve"), at(0))
+            answer_words(mut s)
+            s.press(mut db, .Word(s.engine.words[0].clone()), at(10))
+            assert mac.KeysControl.sent().is_empty()
+        }
+    }
+}
+
+test "when the input method cannot replace the word, the pick falls back to keys" {
+    provide { std.sys.Host, ClientMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.field_changed(mut db, text_field("I would like a cu"), at(0))
+            answer_words(mut s)
+            s.press(mut db, .Word(s.engine.words[0].clone()), at(10))
+            assert typed_texts() == ["p "]
+        }
+    }
+}
+
+test "a comma after a picked word replaces the space of the word" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.field_changed(mut db, text_field("I would like a cu"), at(0))
+            answer_words(mut s)
+            s.press(mut db, .Word(s.engine.words[0].clone()), at(10))
+            s.field_changed(mut db, text_field("I would like a cup "), at(20))
+            press_key(mut s, mut db, "key-,", at(30))
+            assert typed_texts() == ["p "]
+            assert posted_codes() == [51, 43, 49]
+        }
+    }
+}
+
+test "the first word of a sentence has a capital only in a field for prose" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.field_changed(mut db, text_field("hel"), at(0))
+            answer_words(mut s)
+            assert words_of(s).contains("Hello")
+            for field in [
+                field_of("hel", "AXTextArea", .Some("com.microsoft.VSCode"), 0),
+                field_of("hel", "AXSearchField", .None, 0),
+                field_of("hel", "AXComboBox", .None, 0),
+            ] {
+                s.focus_moved(mut db, at(10))
+                s.field_changed(mut db, field, at(10))
+                answer_words(mut s)
+                assert words_of(s).contains("hello")
+                assert !words_of(s).contains("Hello")
+            }
+        }
+    }
+}
+
+test "Shift and Caps Lock change the case of the word row" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.field_changed(mut db, text_field("I would like a cu"), at(0))
+            answer_words(mut s)
+            press_key(mut s, mut db, "shift-left", at(10))
+            answer_words(mut s)
+            assert words_of(s) == ["Cup"]
+            press_key(mut s, mut db, "capslock", at(20))
+            answer_words(mut s)
+            assert words_of(s) == ["CUP"]
+        }
+    }
+}
+
+test "Return teaches the picked word, and a new field forgets it" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.field_changed(mut db, text_field("I would like a cu"), at(0))
+            answer_words(mut s)
+            let cup = s.engine.words[0].clone()
+            s.press(mut db, .Word(cup.clone()), at(10))
+            s.focus_moved(mut db, at(20))
+            press_key(mut s, mut db, "return", at(30))
+            assert SampleControl.learned().is_empty()
+            s.field_changed(mut db, text_field("I would like a cu"), at(40))
+            s.press(mut db, .Word(cup), at(50))
+            s.field_changed(mut db, text_field("I would like a cup "), at(60))
+            press_key(mut s, mut db, "return", at(70))
+            assert SampleControl.learned() == ["accepted cup"]
+        }
+    }
+}
+
+test "Return keeps the sentence of the field, and the history shows it" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            user_types(mut s, mut db, "See you soon.", at(0))
+            press_key(mut s, mut db, "return", at(10))
+            assert s.engine.history.len() == 1
+            s.focus_moved(mut db, at(20))
+            user_types(mut s, mut db, "See y", at(30))
+            assert s.engine.history_rows[0] is .Some(_)
+        }
+    }
+}
+
+test "Apple Intelligence answers after the delay" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            SampleControl.set_answers(["Are we still on for tomorrow?"])
+            user_types(mut s, mut db, "Are we still ", at(0))
+            assert SampleControl.prompts().is_empty()
+            s.tick(mut db, at(400))
+            assert SampleControl.prompts().len() == 1
+            s.sentences_ready(SampleControl.last_request(), at(500))
+            assert s.engine.model_rows[0] is .Some(_)
+        }
+    }
+}
+
+// The app in front
+
+test "an app switch clears the text of the last app" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.app_activated(mut db, notes(), 1, at(0))
+            s.field_changed(mut db, text_field("Dear"), at(0))
+            s.press(mut db, .History, at(0))
+            s.app_activated(mut db, chat(), 1, at(10))
+            assert s.board.input.is_empty()
+            assert s.board.app_name == .Some("WhatsApp")
+            assert !s.is_history_open
+        }
+    }
+}
+
+test "the keyboard itself in front keeps the last app" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.app_activated(mut db, notes(), 1, at(0))
+            s.app_activated(mut db, app_of(1, "September Keyboard", "app.september.keyboard.blood"), 1, at(10))
+            s.app_activated(mut db, .None, 1, at(10))
+            assert s.front == notes()
+        }
+    }
+}
+
+test "with no text field in focus, the place of the bar shows the shortcuts of the menu" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            SampleControl.set_menu(notes_menu())
+            s.app_activated(mut db, notes(), 1, at(0))
+            s.field_changed(mut db, button_focus(), at(0))
+            assert names_of(s) == ["Show Notes", "Lock Notes"]
+            s.field_changed(mut db, text_field("Hi"), at(10))
+            assert s.shortcuts.is_empty()
+            assert SampleControl.menu_reads() == [NOTES]
+        }
+    }
+}
+
+test "a press of a shortcut puts it first at once, and only in its app" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            SampleControl.set_menu(notes_menu())
+            s.app_activated(mut db, notes(), 1, at(0))
+            s.press(mut db, .Shortcut(s.shortcuts[1].clone()), at(10))
+            assert names_of(s) == ["Lock Notes", "Show Notes"]
+            s.app_activated(mut db, chat(), 1, at(20))
+            assert names_of(s) == ["Show Notes", "Lock Notes"]
+        }
+    }
+}
+
+test "a latched Command shows its shortcuts, and a press ends the latch" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            SampleControl.set_menu(notes_menu())
+            s.app_activated(mut db, notes(), 1, at(0))
+            s.field_changed(mut db, text_field("Hi"), at(0))
+            press_key(mut s, mut db, "command-left", at(10))
+            assert names_of(s) == ["Show Notes"]
+            s.press(mut db, .Shortcut(s.shortcuts[0].clone()), at(20))
+            assert s.board.modifiers.active().is_empty()
+            assert s.shortcuts.is_empty()
+        }
+    }
+}
+
+test "Talk mode shows no shortcuts" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            SampleControl.set_menu(notes_menu())
+            s.app_activated(mut db, notes(), 1, at(0))
+            s.press(mut db, .Mode(.Talk), at(0))
+            press_key(mut s, mut db, "command-left", at(10))
+            assert s.shortcuts.is_empty()
+        }
+    }
+}
+
+test "Command on the hardware keyboard shows the shortcuts only after a hold" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            SampleControl.set_menu(notes_menu())
+            s.app_activated(mut db, notes(), 1, at(0))
+            s.field_changed(mut db, text_field("Hi"), at(0))
+            s.hardware_modifiers(mut db, mac.COMMAND, at(1000))
+            s.hardware_modifiers(mut db, 0, at(1100))
+            s.tick(mut db, at(1500))
+            assert s.shortcuts.is_empty()
+            s.hardware_modifiers(mut db, mac.COMMAND, at(2000))
+            assert s.shortcuts.is_empty()
+            s.tick(mut db, at(2400))
+            assert names_of(s) == ["Show Notes"]
+            s.hardware_modifiers(mut db, 0, at(2500))
+            assert s.shortcuts.is_empty()
+        }
+    }
+}
+
+// The text on screen
+
+priv fn chat_nodes() -> Vec<mac.Node> {
+    [
+        mac.Node { depth: 0, role: "AXWindow", subrole: .None, identifier: .None, title: .Some("WhatsApp"), description: .None, value: .None, placeholder: .None, on_path: true },
+        mac.Node { depth: 1, role: "AXStaticText", subrole: .None, identifier: .None, title: .None, description: .None, value: .Some("Lunch at one?"), placeholder: .None },
+        mac.Node { depth: 1, role: "AXTextArea", subrole: .None, identifier: .None, title: .None, description: .None, value: .Some("Yes"), placeholder: .None, on_path: true, focused: true },
+    ]
+}
+
+test "the text on screen reaches the model only with the switch on and in Type mode" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings { screen_context: true }) { mut s, mut db =>
+            SampleControl.set_nodes(chat_nodes())
+            s.app_activated(mut db, app_of(4, "Mail", "com.apple.mail"), 1, at(0))
+            s.focus_moved(mut db, at(10))
+            s.tick(mut db, at(200))
+            assert SampleControl.screen_reads() == [4]
+            s.screen_ready(mut db, SampleControl.last_request(), at(210))
+            user_types(mut s, mut db, "Yes ", at(220))
+            s.tick(mut db, at(800))
+            let prompts = SampleControl.prompts()
+            assert prompts[prompts.len() - 1].contains("Lunch at one?")
+            s.press(mut db, .Mode(.Talk), at(900))
+            s.press(mut db, .Tile { text: "Hi ", id: 0 }, at(900))
+            s.tick(mut db, at(1500))
+            let later = SampleControl.prompts()
+            assert !later[later.len() - 1].contains("Lunch at one?")
+        }
+    }
+}
+
+/// The read of an app with a rule: the field alone, then the window.
+priv fn rule_nodes() -> Vec<mac.Node> {
+    [
+        mac.Node { depth: 0, role: "AXTextArea", subrole: .None, identifier: .None, title: .None, description: .Some("Compose message"), value: .None, placeholder: .None, on_path: true },
+        mac.Node { depth: 0, role: "AXWindow", subrole: .None, identifier: .None, title: .None, description: .None, value: .None, placeholder: .None },
+        mac.Node { depth: 1, role: "AXTable", subrole: .None, identifier: .Some("ChatMessagesTableView"), title: .None, description: .None, value: .None, placeholder: .None },
+        mac.Node { depth: 2, role: "AXButton", subrole: .None, identifier: .Some("WAMessageBubbleTableViewCell"), title: .None, description: .Some("Lunch at one?"), value: .None, placeholder: .None },
+        mac.Node { depth: 1, role: "AXTextArea", subrole: .None, identifier: .None, title: .None, description: .None, value: .None, placeholder: .None },
+    ]
+}
+
+test "the messages of an app with a rule reach the model" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings { screen_context: true }) { mut s, mut db =>
+            SampleControl.set_nodes(rule_nodes())
+            s.app_activated(mut db, chat(), 1, at(0))
+            s.focus_moved(mut db, at(10))
+            s.tick(mut db, at(200))
+            s.screen_ready(mut db, SampleControl.last_request(), at(210))
+            user_types(mut s, mut db, "Yes ", at(220))
+            s.tick(mut db, at(800))
+            let prompts = SampleControl.prompts()
+            assert prompts[prompts.len() - 1].contains("Lunch at one?")
+            assert prompts[prompts.len() - 1].contains("Compose message")
+        }
+    }
+}
+
+test "the keyboard does not read the screen with the switch off, in Talk mode, or for a password field" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.app_activated(mut db, notes(), 1, at(0))
+            s.tick(mut db, at(200))
+            s.settings.screen_context = true
+            s.press(mut db, .Mode(.Talk), at(300))
+            s.focus_moved(mut db, at(300))
+            s.tick(mut db, at(500))
+            s.press(mut db, .Mode(.Type), at(600))
+            s.field_changed(mut db, password_field(), at(600))
+            s.focus_moved(mut db, at(600))
+            s.field_changed(mut db, password_field(), at(600))
+            s.tick(mut db, at(800))
+            assert SampleControl.screen_reads().is_empty()
+        }
+    }
+}
+
+test "a field that empties reads the screen again, and new text does not" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings { screen_context: true }) { mut s, mut db =>
+            s.app_activated(mut db, chat(), 1, at(0))
+            s.tick(mut db, at(200))
+            s.field_changed(mut db, text_field("Hi"), at(300))
+            s.tick(mut db, at(500))
+            assert SampleControl.screen_reads().len() == 1
+            s.field_changed(mut db, text_field(""), at(600))
+            s.tick(mut db, at(800))
+            assert SampleControl.screen_reads().len() == 2
+        }
+    }
+}
+
+test "a read of an app that left the front drops" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings { screen_context: true }) { mut s, mut db =>
+            SampleControl.set_nodes(chat_nodes())
+            s.app_activated(mut db, app_of(4, "Mail", "com.apple.mail"), 1, at(0))
+            s.tick(mut db, at(200))
+            let old = SampleControl.last_request()
+            s.app_activated(mut db, notes(), 1, at(210))
+            s.screen_ready(mut db, old, at(220))
+            user_types(mut s, mut db, "Yes ", at(230))
+            s.tick(mut db, at(800))
+            let prompts = SampleControl.prompts()
+            assert !prompts.is_empty()
+            assert !prompts[prompts.len() - 1].contains("Lunch at one?")
+        }
+    }
+}
+
+// Talk
+
+priv fn spoken_texts() -> Vec<str> needs { mac.VoiceControl } { [each.text.clone() for each in mac.VoiceControl.spoken()] }
+
+test "Speak speaks the bar and learns it, and the end of the speech empties the bar" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.press(mut db, .Mode(.Talk), at(0))
+            s.press(mut db, .Tile { text: "I am thirsty. Can I have some water?", id: 0 }, at(0))
+            assert s.speak_mode() == .Speak
+            s.press(mut db, .Speak, at(10))
+            assert spoken_texts() == ["I am thirsty. Can I have some water?"]
+            assert s.said.lines.len() == 1
+            assert s.engine.history.len() == 2
+            assert s.speak_mode() == .Stop
+            assert s.sound_event(mut db, .SpeechEnded(1001), at(20))
+            assert s.board.talk.text == ""
+            assert s.speak_mode() == .Off
+        }
+    }
+}
+
+test "Stop keeps the text in the bar" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.press(mut db, .Mode(.Talk), at(0))
+            s.press(mut db, .Tile { text: "Wait", id: 0 }, at(0))
+            s.press(mut db, .Speak, at(10))
+            s.press(mut db, .Speak, at(20))
+            assert s.board.talk.text == "Wait"
+            assert s.speak_mode() == .Speak
+        }
+    }
+}
+
+test "a phrase in Type mode speaks and changes no text" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            user_types(mut s, mut db, "I am on my way", at(0))
+            let input = s.board.input.clone()
+            s.press(mut db, .Phrase { action: .Text("Thanks"), id: "thanks" }, at(10))
+            assert spoken_texts() == ["Thanks"]
+            assert mac.KeysControl.sent().is_empty()
+            assert s.board.input == input
+        }
+    }
+}
+
+test "Talk mode gives the lines of the last hour to the model, and Type mode gives none" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.said.add(mut db, "Yesterday it rained", at(0).date - 86_400.0, at(0).date)
+            s.said.add(mut db, "Good morning", at(0).date, at(0).date)
+            user_types(mut s, mut db, "Hi ", at(0))
+            s.tick(mut db, at(400))
+            assert !SampleControl.prompts()[0].contains("Good morning")
+            s.press(mut db, .Mode(.Talk), at(500))
+            s.press(mut db, .Tile { text: "Hi ", id: 0 }, at(500))
+            s.tick(mut db, at(1000))
+            let prompts = SampleControl.prompts()
+            assert prompts[prompts.len() - 1].contains("Good morning")
+            assert !prompts[prompts.len() - 1].contains("Yesterday")
+        }
+    }
+}
+
+// The clipboard
+
+test "a copy in another app joins the history, and a password copy does not" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            mac.ClipboardControl.copy("Table for 4", ["public.utf8-plain-text"])
+            assert s.poll_clipboard(mut db, at(10))
+            assert s.can_paste
+            mac.ClipboardControl.copy("secret", ["public.utf8-plain-text", "org.nspasteboard.ConcealedType"])
+            let _ = s.poll_clipboard(mut db, at(20))
+            s.field_changed(mut db, password_field(), at(30))
+            mac.ClipboardControl.copy("also secret", ["public.utf8-plain-text"])
+            let _ = s.poll_clipboard(mut db, at(40))
+            assert [each.text.clone() for each in s.clips.items] == ["Table for 4"]
+            assert !s.poll_clipboard(mut db, at(50))
+        }
+    }
+}
+
+test "a press on a copied text pastes it and closes the history" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.clips.add(mut db, "Order #48213", at(0).date)
+            s.press(mut db, .History, at(0))
+            assert s.is_history_open
+            s.press(mut db, .Clip { text: "Order #48213", id: "x" }, at(10))
+            assert !s.is_history_open
+            assert mac.Clipboard.text() == .Some("Order #48213")
+            assert posted_codes().contains(9)
+        }
+    }
+}
+
+test "in Talk mode, Cut and Paste move the text of the bar" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.press(mut db, .Mode(.Talk), at(0))
+            assert !s.can_cut_or_copy()
+            s.press(mut db, .Tile { text: "Hello", id: 0 }, at(0))
+            s.press(mut db, .Cut, at(10))
+            assert s.board.talk.text == ""
+            s.press(mut db, .Paste, at(20))
+            assert s.board.talk.text == "Hello"
+            assert mac.KeysControl.sent().is_empty()
+        }
+    }
+}
+
+test "Cut and Copy need a selection that the keyboard can see" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            assert s.can_cut_or_copy()
+            s.field_changed(mut db, text_field("Hello"), at(0))
+            assert !s.can_cut_or_copy()
+            s.field_changed(mut db, field_of("Hello", "AXTextArea", .None, 3), at(10))
+            assert s.can_cut_or_copy()
+            s.field_changed(mut db, password_field(), at(20))
+            assert !s.can_cut_or_copy()
+        }
+    }
+}
+
+// My Panel
+
+test "the buttons of My Panel stay in the database, and only an app switch moves them" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            let save: keys.PanelAction = .Shortcut(keys.Shortcut.character(keys.Modifiers.COMMAND, "s"))
+            add_button(mut s, mut db, "Save", save, "1")
+            s.panel.make_new_text_private = false
+            add_button(mut s, mut db, "Back", .Text("Be right back"), "2")
+            s.press(mut db, .Mine(s.mine[1].clone()), at(10))
+            assert [each.id.clone() for each in s.mine] == ["1", "2"]
+            s.app_activated(mut db, notes(), 1, at(20))
+            assert [each.id.clone() for each in s.mine] == ["2", "1"]
+            let again = open_session(mut db, data.Settings {})
+            assert [each.name.clone() for each in again.panel.buttons] == ["Save", "Back"]
+            change(mut s, mut db, s.panel.plan_remove("1"))
+            assert [each.id.clone() for each in s.mine] == ["2"]
+        }
+    }
+}
+
+test "a saved button that does not load gives an error and stays in the database" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut _s, mut db =>
+            db.execute("INSERT INTO user_button (id, position, name, action) VALUES ('1', 0, 'Bad', '{}')", []) catch { _ => assert false }
+            let again = open_session(mut db, data.Settings {})
+            assert again.panel_error.is_some()
+            assert again.mine.is_empty()
+            assert row_count(mut db, "SELECT id FROM user_button") == 1
+        }
+    }
+}
+
+test "the predictions learn the public phrases of My Panel and no private one" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.panel.make_new_text_private = false
+            add_button(mut s, mut db, "Tea", .Text("Please bring chamomile"), "1")
+            s.panel.make_new_text_private = true
+            add_button(mut s, mut db, "Bank", .Text("Please transfer nothing"), "2")
+            user_types(mut s, mut db, "Please ", at(10))
+            answer_words(mut s)
+            assert words_of(s).contains("bring")
+            assert !words_of(s).contains("transfer")
+            assert row_count(mut db, "SELECT action FROM user_button WHERE action LIKE '%transfer%'") == 0
+        }
+    }
+}
+
+test "the modifiers that the keyboard holds go up before the app quits" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            press_key(mut s, mut db, "command-left", at(0))
+            s.release_modifiers(mut db, at(10))
+            let down: Vec<u16> = []
+            for sent in mac.KeysControl.sent() {
+                if sent is .Events(events) {
+                    for event in events { if event.is_down { down.push(event.code) } else { down.retain { code => code != event.code } } }
+                }
+            }
+            assert down.is_empty()
+        }
+    }
+}
+
+// Write
+
+/// Write in front, with a caret at the end of the text.
+priv fn write_front(screen: write.Screen, text: str) -> write.State {
+    write.State { is_key: true, screen, caret: write.Caret { text: text.clone(), at: keys.utf16_len(text) }, windows: 1 }
+}
+
+priv fn mirrored(s: Session) -> str {
+    if s.board.input is .Mirrored { text, .. } { text.clone() } else { "" }
+}
+
+test "Write in front gives its panel, its name, and the paragraph at the caret" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            assert !s.write_key_changed(mut db, write_front(.Desk, "gar"), .None, 1, at(0))
+            assert s.write_screen == .Some(.Desk)
+            assert s.board.app_name == .Some("Write")
+            assert mirrored(s) == "gar"
+            assert if s.board.focused_field is .Some(field) { field.is_editable && !field.is_secure } else { false }
+            s.app_activated(mut db, notes(), 1, at(10))
+            assert s.write_screen.is_none()
+            assert mirrored(s) == ""
+        }
+    }
+}
+
+test "the app in front comes back when Write loses the focus" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.app_activated(mut db, notes(), 1, at(0))
+            let _ = s.write_key_changed(mut db, write_front(.Paper, ""), .None, 1, at(10))
+            let gone = write.State {}
+            // Settings belongs to the keyboard, so Write stays the target.
+            assert !s.write_key_changed(mut db, gone, app_of(1, "September Keyboard", "app.september.keyboard.blood"), 1, at(20))
+            assert s.write_screen == .Some(.Paper)
+            assert s.write_key_changed(mut db, gone, notes(), 1, at(30))
+            assert s.front == notes() && s.write_screen.is_none()
+            assert !s.write_key_changed(mut db, gone, notes(), 1, at(40))
+        }
+    }
+}
+
+test "a switch between the paper and the desk changes only the panel and the caret" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            let _ = s.write_key_changed(mut db, write_front(.Paper, "Dear"), .None, 1, at(0))
+            s.press(mut db, .History, at(10))
+            s.write_changed(mut db, write_front(.Desk, "gar"), at(20))
+            assert s.is_history_open
+            assert s.write_screen == .Some(.Desk)
+            assert mirrored(s) == "gar"
+        }
+    }
+}
+
+test "Write behind another app changes nothing, and the field of another app changes nothing in Write" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.app_activated(mut db, notes(), 1, at(0))
+            s.field_changed(mut db, text_field("Hi"), at(0))
+            s.write_changed(mut db, write_front(.Desk, "gar"), at(10))
+            assert s.write_screen.is_none() && mirrored(s) == "Hi"
+            let _ = s.write_key_changed(mut db, write_front(.Paper, "Draft"), .None, 1, at(20))
+            s.field_changed(mut db, .None, at(30))
+            assert mirrored(s) == "Draft"
+        }
+    }
+}
+
+test "a word picked in Write goes in with one edit and sends no key" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            let _ = s.write_key_changed(mut db, write_front(.Paper, "I would like a cu"), .None, 1, at(0))
+            answer_words(mut s)
+            s.press(mut db, .Word(s.engine.words[0].clone()), at(10))
+            let replaced = write.WriteControl.replaced()
+            assert replaced.len() == 1 && replaced[0].0 == "cu"
+            assert mac.KeysControl.sent().is_empty()
+        }
+    }
+}
+
+test "the keyboard keeps no sentence of Write" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            let _ = s.write_key_changed(mut db, write_front(.Paper, ""), .None, 1, at(0))
+            s.write_changed(mut db, write_front(.Paper, "My diary."), at(10))
+            press_key(mut s, mut db, "return", at(20))
+            assert s.engine.history.len() == 0
+            assert row_count(mut db, "SELECT * FROM sentence") == 0
+        }
+    }
+}
+
+test "Write always shows the bar, no shortcuts, and no text of the screen" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            s.settings.screen_context = true
+            let _ = s.write_key_changed(mut db, write_front(.Paper, ""), .None, 1, at(0))
+            s.focus_moved(mut db, at(0))
+            press_key(mut s, mut db, "command-left", at(10))
+            s.tick(mut db, at(1000))
+            assert s.bar.is_visible
+            assert s.shortcuts.is_empty()
+            assert SampleControl.menu_reads().is_empty() && SampleControl.screen_reads().is_empty()
+        }
+    }
+}
+
+test "the window buttons move the paper in front" {
+    provide { std.sys.Host, SampleMac } {
+        with_session(data.Settings {}) { mut s, mut db =>
+            let before = write.Write.frame()
+            let _ = s.write_key_changed(mut db, write_front(.Paper, ""), .None, 1, at(0))
+            s.press(mut db, .Button { action: .Window(.LeftHalf), id: "window" }, at(10))
+            assert write.Write.frame() != before
+        }
+    }
+}

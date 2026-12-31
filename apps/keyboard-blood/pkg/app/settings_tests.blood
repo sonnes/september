@@ -1,0 +1,103 @@
+namespace app
+
+/// Runs a body with a session, a database, and the Settings window.
+priv fn with_settings(body: (mut SettingsWindow, mut Session, mut data.Database) -> ()) needs { Parts, std.sys.Fs } {
+    let db = data.Database.memory() catch { _ => { assert false; return } }
+    defer { data.Database.close(move db) }
+    let s = open_session(mut db, data.Settings {})
+    let w = SettingsWindow { is_open: true }
+    body(mut w, mut s, mut db)
+}
+
+priv const NO_FOLDER: str = "/no-folder"
+
+priv fn typed(text: str, at_end_of: str) -> ui.FieldChange {
+    let end = at_end_of.len()
+    ui.FieldChange { operation: .Type, selection: ui.doc.Selection { anchor: end, caret: end }, text: text.clone() }
+}
+
+test "a switch changes its setting and the keyboard" {
+    provide { std.sys.Host, SampleMac } {
+        with_settings() { mut w, mut s, mut db =>
+            w.act(mut s, mut db, .Flip(.StickyRepeat), NO_FOLDER, at(0))
+            assert s.settings.sticky_repeat
+            assert s.board.sticky_repeat
+            w.act(mut s, mut db, .Size(.ExtraLarge), NO_FOLDER, at(0))
+            assert s.board.key_size == .ExtraLarge
+        }
+    }
+}
+
+test "the clipboard history clears only after the answer in the sheet" {
+    provide { std.sys.Host, SampleMac } {
+        with_settings() { mut w, mut s, mut db =>
+            s.clips.add(mut db, "Table for 4", at(0).date)
+            w.act(mut s, mut db, .AskClear(.Clipboard), NO_FOLDER, at(0))
+            w.act(mut s, mut db, .Dismiss, NO_FOLDER, at(0))
+            assert s.clips.items.len() == 1
+            w.act(mut s, mut db, .AskClear(.Clipboard), NO_FOLDER, at(0))
+            w.act(mut s, mut db, .Clear, NO_FOLDER, at(0))
+            assert s.clips.items.is_empty()
+        }
+    }
+}
+
+test "a new shortcut button needs one step, and it gets the keys as its name" {
+    provide { std.sys.Host, SampleMac } {
+        with_settings() { mut w, mut s, mut db =>
+            w.act(mut s, mut db, .NewButton(.Keys), NO_FOLDER, at(0))
+            assert w.new_button().is_none()
+            w.act(mut s, mut db, .Edit { field: .ButtonKeys, change: typed("cmd+shift+v", "") }, NO_FOLDER, at(0))
+            assert w.new_button().is_some()
+            w.act(mut s, mut db, .AddButton, NO_FOLDER, at(0))
+            assert s.panel.buttons.len() == 1
+            assert s.panel.buttons[0].name == "⇧⌘V"
+            assert w.sheet is .None
+        }
+    }
+}
+
+test "a private text goes to the Keychain, and it comes back when the button gets public" {
+    provide { std.sys.Host, SampleMac } {
+        with_settings() { mut w, mut s, mut db =>
+            w.act(mut s, mut db, .NewButton(.Text), NO_FOLDER, at(0))
+            w.act(mut s, mut db, .Edit { field: .ButtonName, change: typed("Home", "") }, NO_FOLDER, at(0))
+            w.act(mut s, mut db, .Edit { field: .ButtonText, change: typed("12 Main Street", "") }, NO_FOLDER, at(0))
+            assert !w.text.shown.value.contains("Main")
+            w.act(mut s, mut db, .AddButton, NO_FOLDER, at(0))
+            let id = s.panel.buttons[0].id.clone()
+            assert s.panel.buttons[0].action is .PrivateText(_)
+            w.act(mut s, mut db, .FlipPrivate(id), NO_FOLDER, at(0))
+            assert s.panel.buttons[0].action == keys.PanelAction.Text("12 Main Street")
+        }
+    }
+}
+
+test "a secret field takes edits at the caret, and shows a dot for each character" {
+    let f = FormField.secret()
+    f.change(typed("séc", ""))
+    let first = f.shown.value.clone()
+    assert first.len() == 9
+    f.change(ui.FieldChange { operation: .Type, selection: ui.doc.Selection { anchor: 3, caret: 3 }, text: "X" })
+    assert f.text() == "sXéc"
+    f.change(ui.FieldChange { operation: .Backspace, selection: ui.doc.Selection { anchor: 9, caret: 9 } })
+    assert f.text() == "sXc"
+    f.change(ui.FieldChange { operation: .Paste, selection: ui.doc.Selection { anchor: 0, caret: 9 }, text: "new" })
+    assert f.text() == "new"
+}
+
+test "the import leaves out a folder that is not there" {
+    provide { std.sys.Host, SampleMac } {
+        with_settings() { mut w, mut s, mut db =>
+            w.act(mut s, mut db, .OpenImport, NO_FOLDER, at(0))
+            assert if w.sheet is .Import(choice) { choice.panels.is_empty() } else { false }
+        }
+    }
+}
+
+test "the page of a macOS voice shows the voice that speaks" {
+    let w = sample_settings(.Some(.Voice))
+    assert w.chosen_voice(speech.VoiceSettings {}).is_some()
+    let chosen = w.chosen_voice(speech.VoiceSettings { system_voice: .Some("Zoe") })
+    assert if chosen is .Some(voice) { voice.name == "Zoe" } else { false }
+}

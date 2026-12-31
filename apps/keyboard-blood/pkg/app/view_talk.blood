@@ -1,0 +1,191 @@
+/// The parts of Talk mode: the Talk bar, Speak, and the card with the
+/// phrases, the keys, and the Said list.
+namespace app
+
+/// The card of Talk mode.
+fn talk_card_size(s: Session) -> keys.Size {
+    let padding = keys.metrics.SURFACE_PADDING
+    let gap = keys.metrics.SECTION_SPACING
+    let rows = keys.KeypadRow.of_cells(s.resources.phrases.buttons, s.resources.phrases.columns).len()
+    let inner = std.f64.max(keys_height(s), SECTION_LINE + keys.metrics.panel.TITLE_SPACING + rows_height(rows))
+    keys.Size {
+        width: padding * 2.0 + keys.metrics.keypad.WIDTH + gap + keys_width() + gap + keys.metrics.talk.SAID_WIDTH
+        height: padding * 2.0 + inner
+    }
+}
+
+fn draw_talk_card(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    let size = talk_card_size(s)
+    let padding = keys.metrics.SURFACE_PADDING
+    k.card(mut v, "card", keys.metrics.SURFACE_CORNER_RADIUS, padding, padding, size.width, size.height) { mut v =>
+        v.row("parts", ui.Box { gap: k.pt(keys.metrics.SECTION_SPACING), align: .Start }) { mut v =>
+            v.col("phrases", ui.Box { w: k.fixed(keys.metrics.keypad.WIDTH) }) { mut v => draw_phrases(k, s, false, mut v) }
+            v.describe_label("Phrases")
+            draw_keyboard(k, s, mut v)
+            draw_said(k, s, mut v)
+        }
+    }
+}
+
+// The Said list
+
+/// The newest lines that the user spoke. A press on a line speaks it again.
+priv fn draw_said(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    v.col("said", ui.Box { w: k.fixed(keys.metrics.talk.SAID_WIDTH) }) { mut v =>
+        draw_title(k, "Said", SECTION_LINE, mut v)
+        v.spacer("under title", .Fill, k.fixed(keys.metrics.panel.TITLE_SPACING))
+        if s.said.lines.is_empty() {
+            k.text(mut v, "empty", "The lines that you speak show here.", keys.fonts.SAID_AGE, keys.tokens.LABEL_SECONDARY)
+        }
+        v.col("lines", ui.Box { gap: k.pt(keys.metrics.talk.SAID_ROW_SPACING) }) { mut v =>
+            for i in 0..std.num.min(s.said.lines.len(), keys.metrics.talk.SAID_VISIBLE_ROWS) { draw_said_line(k, s, i, mut v) }
+        }
+    }
+    v.describe_label("Said")
+}
+
+priv fn draw_said_line(k: Ink, s: Session, index: u64, mut v: ui.View<Msg>) {
+    let line = s.said.lines[index]
+    let current = s.said.current
+    let is_current = if current is .Some(id) { s.speaker.is_speaking() && id == line.id } else { false }
+    let rest = if is_current { keys.tokens.KEY_ACTIVE } else { keys.tokens.KEY }
+    let side = keys.metrics.talk.SAID_ROW_HORIZONTAL_PADDING
+    let gap = keys.metrics.talk.SAID_ROW_GAP
+    let age = line.age(k.date)
+    let age_width = k.width(mut v, age, keys.fonts.SAID_AGE)
+    let room = keys.metrics.talk.SAID_WIDTH - side * 2.0 - SAID_ICON_WIDTH - age_width - gap * 2.0
+    let lines = k.two_lines(mut v, line.text, keys.fonts.SAID_TEXT, room)
+    let height = std.f64.max(keys.metrics.talk.SAID_ROW_MIN_HEIGHT, SAID_LINE * lines.len().to_f64() + keys.metrics.talk.SAID_ROW_VERTICAL_PADDING * 2.0)
+    let style = v.style(k.surface(Surface {
+        fill: rest
+        pressed_fill: .Some(keys.tokens.KEY.pressed())
+        under: .Some(keys.tokens.BACKGROUND)
+        stroke: .Some(if is_current { keys.tokens.ACCENT } else { keys.tokens.STROKE_STANDARD })
+        radius: keys.metrics.talk.SAID_ROW_CORNER_RADIUS
+    }))
+    v.row_at("line", index, ui.Box { style, h: k.fixed(height), gap: k.pt(gap), align: .Center, pad: ui.Insets.xy(k.pt(side), 0.0) }) { mut v =>
+        v.col("mark", k.centred(SAID_ICON_WIDTH, SAID_ICON_WIDTH, ui.StyleId.none())) { mut v =>
+            k.symbol(mut v, "icon", if is_current { "waveform" } else { "arrow.counterclockwise" }, keys.fonts.SAID_ICON, keys.tokens.ACCENT)
+        }
+        v.col("text", ui.Box { w: k.fixed(room), h: .Hug }) { mut v =>
+            for i in 0..lines.len() {
+                k.text(mut v, "part $i", lines[i], keys.fonts.SAID_TEXT, keys.tokens.KEY_TEXT)
+                v.decorative()
+            }
+        }
+        k.text(mut v, "age", age, keys.fonts.SAID_AGE, keys.tokens.LABEL_SECONDARY)
+        v.decorative()
+    }
+    on_up(mut v, "Say again: ${line.text}", .SayAgain { id: line.id.clone(), text: line.text.clone() })
+}
+
+priv const SAID_ICON_WIDTH: f64 = 16.0
+
+/// The height of a line of `SAID_TEXT`.
+priv const SAID_LINE: f64 = 17.0
+
+// The Talk bar
+
+/// The text to speak. During the speech, the words after the current one are
+/// gray.
+fn draw_talk_bar(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    let text = s.board.talk.text
+    let style = v.style(k.surface(Surface {
+        fill: keys.tokens.KEY
+        stroke: .Some(keys.tokens.ACCENT)
+        stroke_width: keys.metrics.talk.BAR_BORDER
+        radius: keys.metrics.input.CORNER_RADIUS
+    }))
+    let gap = keys.metrics.input.SPACING
+    let chip = k.width(mut v, "Talk", keys.fonts.TALK_CHIP) + keys.metrics.talk.CHIP_HORIZONTAL_PADDING * 2.0
+    let room = keys.metrics.KEYBOARD_WIDTH - keys.metrics.input.HORIZONTAL_PADDING * 2.0 - BAR_ICON - chip - gap * 2.0
+    if !text.is_empty() { room -= BAR_ICON + gap }
+    v.row("bar", bar_box(k, style)) { mut v =>
+        draw_bar_icon(k, "bubble.left", keys.tokens.LABEL_SECONDARY, mut v)
+        v.row("line", ui.Box { h: .Fill, align: .Center, w: k.fixed(room) }) { mut v => draw_talk_text(k, s, room, mut v) }
+        v.describe_label("Talk text")
+        v.describe(0, if text.is_empty() { "empty" } else { text })
+        if !text.is_empty() { draw_clear(k, "Clear the talk text", mut v) }
+        let outline = v.style(ui.Style {
+            border: .Some(k.color(over(keys.tokens.STROKE_STANDARD, keys.tokens.KEY)))
+            border_w: k.pt(1.0)
+            radius: k.pt(keys.metrics.talk.CHIP_CORNER_RADIUS)
+        })
+        let pad = keys.metrics.talk.CHIP_VERTICAL_PADDING
+        v.col("chip", k.centred(chip, CHIP_LINE + pad * 2.0, outline)) { mut v =>
+            k.text(mut v, "name", "Talk", keys.fonts.TALK_CHIP, keys.tokens.LABEL_SECONDARY)
+            v.decorative()
+        }
+    }
+}
+
+/// The height of a line of `TALK_CHIP`.
+priv const CHIP_LINE: f64 = 14.0
+
+priv fn draw_talk_text(k: Ink, s: Session, room: f64, mut v: ui.View<Msg>) {
+    let text = s.board.talk.text
+    let font = keys.fonts.INPUT_TEXT
+    if text.is_empty() {
+        k.text(mut v, "placeholder", "Type what you want to say", keys.fonts.INPUT_PLACEHOLDER, keys.tokens.LABEL_SECONDARY)
+        v.decorative()
+        return
+    }
+    let .Some(word) = s.spoken_word() else {
+        let gap = keys.metrics.input.CARET_GAP
+        draw_part(k, "text", k.fit_end(mut v, text, font, room - gap - keys.metrics.input.CARET.width), mut v)
+        v.spacer("gap", k.fixed(gap), .Hug)
+        draw_caret(k, keys.tokens.ACCENT, mut v)
+        return
+    }
+    let runs = keys.CaretRuns.of(text, word.start, word.len)
+    let said = k.fit_start(mut v, runs.selected, font, room)
+    let left = room - k.width(mut v, said, font)
+    let before = k.fit_end(mut v, runs.before, font, left)
+    left -= k.width(mut v, before, font)
+    draw_part(k, "before", before, mut v)
+    let style = v.style(ui.Style { bg: .Some(k.color(over(keys.tokens.SELECTION, keys.tokens.KEY))), radius: k.pt(keys.metrics.talk.WORD_HIGHLIGHT_CORNER_RADIUS) })
+    v.row("word", ui.Box { style, w: .Hug }) { mut v => draw_part(k, "text", said, mut v) }
+    if !runs.after.is_empty() && left > k.width(mut v, "…", font) {
+        let after = k.fit_start(mut v, runs.after, font, left)
+        k.text(mut v, "after", after, font, keys.tokens.LABEL_SECONDARY)
+        v.decorative()
+    }
+}
+
+// Speak
+
+/// Speak, which is Stop during the speech.
+fn draw_speak_button(k: Ink, s: Session, mut v: ui.View<Msg>) {
+    let mode = s.speak_mode()
+    let size = keys.metrics.speak.BUTTON
+    let is_stop = mode is .Stop
+    let fill = match mode { .Speak => keys.tokens.ACCENT, .Stop => keys.tokens.KEY, .Off => keys.tokens.KEY_SPECIAL }
+    let ink = match mode { .Speak => keys.tokens.ON_ACCENT, .Stop => keys.tokens.KEY_TEXT, .Off => keys.tokens.LABEL_SECONDARY }
+    let style = v.style(ui.Style {
+        corners: .Capsule
+        ..k.surface(Surface {
+            fill
+            pressed_fill: if mode is .Off { .None } else { .Some(fill.pressed()) }
+            stroke: if is_stop { .Some(keys.tokens.ACCENT) } else { .None }
+            stroke_width: keys.metrics.speak.STOP_BORDER
+            radius: size.height / 2.0
+        })
+    })
+    let icon = if is_stop { keys.metrics.speak.STOP_ICON } else { keys.metrics.speak.SPEAKER_ICON }
+    v.row("speak", ui.Box { gap: k.pt(keys.metrics.speak.CONTENT_SPACING), ..k.centred(size.width, size.height, style) }) { mut v =>
+        v.col("mark", k.centred(icon, icon, ui.StyleId.none())) { mut v =>
+            // The font that makes the symbol fill a square of this size.
+            k.symbol(mut v, "icon", if is_stop { "stop.fill" } else { "speaker.wave.2.fill" }, keys.Font { size: icon * (if is_stop { STOP_ICON_FILL } else { SPEAKER_ICON_FILL }) }, ink)
+        }
+        k.text(mut v, "title", if is_stop { "Stop" } else { "Speak" }, keys.fonts.SPEAK_BUTTON, ink)
+        v.decorative()
+    }
+    match mode {
+        .Speak => on_up(mut v, "Speak", .Speak)
+        .Stop => on_up(mut v, "Stop speaking", .Speak)
+        .Off => v.describe_label("Speak, dimmed")
+    }
+}
+
+priv const STOP_ICON_FILL: f64 = 1.09
+priv const SPEAKER_ICON_FILL: f64 = 0.78

@@ -1,0 +1,55 @@
+/// The files in the folder of the app.
+namespace app
+
+/// What the app keeps apart from the settings and the database.
+@derive(Eq, Show, std.Json)
+pub struct SavedState {
+    /// New text of My Panel goes to the Keychain.
+    pub private_text: bool = true
+    pub places: SavedPlaces = SavedPlaces {}
+}
+
+pub struct Store {
+    pub folder: str
+    /// What the files hold, so that only a change writes a file.
+    priv settings: data.Settings
+    priv voice: speech.VoiceSettings
+    priv state: SavedState
+}
+
+/// What the files hold. A file that is missing or broken gives the defaults.
+pub fn Store.open(folder: str) -> Store needs { std.sys.Fs } {
+    let voice = std.sys.Fs.read_text("$folder/voice.json") ?? ""
+    let state = std.sys.Fs.read_text("$folder/state.json") ?? ""
+    Store {
+        folder: folder.clone()
+        settings: data.Settings.load("$folder/settings.json")
+        voice: speech.VoiceSettings.from_json(voice)
+        state: std.json.decode<SavedState>(state) catch { std.json.Bad { .. } => SavedState {} }
+    }
+}
+
+pub fn Store.settings(store: Store) -> data.Settings { store.settings }
+pub fn Store.voice(store: Store) -> speech.VoiceSettings { store.voice.clone() }
+pub fn Store.state(store: Store) -> SavedState { store.state.clone() }
+
+/// Writes each file whose content changed.
+pub fn Store.save(mut store: Store, settings: data.Settings, voice: speech.VoiceSettings, state: SavedState) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if settings != store.settings {
+        settings.save("${store.folder}/settings.json")?
+        store.settings = settings
+    }
+    if voice != store.voice {
+        store.write("voice.json", voice.to_json())?
+        store.voice = voice.clone()
+    }
+    if state != store.state {
+        store.write("state.json", std.json.encode(state))?
+        store.state = state.clone()
+    }
+}
+
+priv fn Store.write(store: Store, name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(store.folder)?
+    std.sys.Fs.write("${store.folder}/$name", std.bytes.of_str(text))?
+}

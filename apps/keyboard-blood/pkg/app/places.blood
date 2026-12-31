@@ -1,0 +1,183 @@
+/// Where the windows are. Frames count from the bottom left of the main
+/// screen, as AppKit does.
+namespace app
+
+/// The distance of the keyboard from the edges of the screen.
+pub const WINDOW_MARGIN: f64 = 24.0
+
+pub const KEYBOARD_TITLE: str = "September Keyboard"
+pub const SETTINGS_TITLE: str = "Settings"
+
+/// The places that the user chose, which the app keeps for the next start.
+@derive(Eq, Show, std.Json)
+pub struct SavedPlaces {
+    /// The bottom left corner of the keyboard window in Type mode.
+    pub keyboard: Option<mac.Point> = .None
+    /// The corner of each panel, by the name of the panel.
+    pub panels: Map<str, mac.Point> = Map.new()
+    pub settings: Option<mac.Rect> = .None
+}
+
+pub struct Places {
+    /// The scale of the keyboard window, from the key size and the width of
+    /// the screen.
+    pub scale: f64 = 1.0
+    /// The bottom left corner that the keyboard window has in Type mode. In
+    /// Talk mode the window starts further left, so the keys stay in place.
+    pub corner: keys.Point = keys.Point { x: 0.0, y: 0.0 }
+    pub panels: Map<keys.DetachedPanel, keys.Point> = Map.new()
+}
+
+/// Puts each window at its saved place, or at its first place if the saved one
+/// is on no screen.
+pub fn Places.open(s: Session, saved: SavedPlaces, screens: Vec<mac.Screen>) -> Places {
+    let p = Places {}
+    let all = [from_mac(each.visible) for each in screens]
+    let visible = active_screen(screens)
+    p.scale = fitting_scale(s, visible)
+    let sizes = panel_sizes(s)
+    let centred = if s.board.key_size.folds_away() { Map.new<keys.DetachedPanel, keys.Size>() } else { sizes }
+    let first = keys.position.type_window_origin(keys.centred_keys_origin(p.card_size(s), centred, visible, 0.0, WINDOW_MARGIN), p.scale)
+    let chosen: Option<keys.Point> = if saved.keyboard is .Some(point) { .Some(keys.Point { x: point.x, y: point.y }) } else { .None }
+    p.corner = keys.position.origin(chosen, p.keyboard_size(s), all, first)
+
+    let defaults = keys.default_panel_frames(p.card_frame(s), sizes)
+    for panel in keys.DETACHED_PANELS {
+        let .Some(frame) = defaults.lookup(panel) else { continue }
+        let corner = frame.origin()
+        if saved.panels.lookup(panel.name()) is .Some(point) {
+            let place = keys.Point { x: point.x, y: point.y }
+            if keys.Rect.at(place, frame.size()).is_on(all) { corner = place }
+        }
+        p.panels.insert(panel, corner)
+    }
+    p
+}
+
+/// The size of the keyboard window on the screen, in whole points.
+pub fn Places.keyboard_size(p: Places, s: Session) -> keys.Size {
+    let size = screen_size(s)
+    keys.Size { width: std.f64.ceil(size.width * p.scale), height: std.f64.ceil(size.height * p.scale) }
+}
+
+pub fn Places.keyboard_frame(p: Places, s: Session) -> keys.Rect {
+    keys.Rect.at(keys.position.window_origin(p.corner, s.board.mode, p.scale), p.keyboard_size(s))
+}
+
+pub fn Places.panel_frame(p: Places, s: Session, panel: keys.DetachedPanel) -> keys.Rect {
+    keys.Rect.at(p.panels.lookup(panel) ?? p.corner, panel_size(panel, s))
+}
+
+priv fn Places.card_size(p: Places, s: Session) -> keys.Size {
+    let size = keys_card_size(s)
+    keys.Size { width: size.width * p.scale, height: size.height * p.scale }
+}
+
+fn Places.card_frame(p: Places, s: Session) -> keys.Rect {
+    keys.Rect.at(keys.position.keys_origin(p.corner, .Type, p.scale), p.card_size(s))
+}
+
+/// Takes the new key size: the window keeps its corner, and moves onto the
+/// screen if it grew past an edge.
+pub fn Places.key_size_changed(mut p: Places, s: Session, screens: Vec<mac.Screen>) {
+    let screen = p.screen(s, screens)
+    p.scale = fitting_scale(s, screen)
+    let moved = keys.position.on_screen(p.keyboard_frame(s).origin(), p.keyboard_size(s), screen)
+    p.corner = keys.position.type_origin(moved, s.board.mode, p.scale)
+}
+
+/// The window is wider or higher now, for example in Talk mode.
+pub fn Places.fit(mut p: Places, s: Session, screens: Vec<mac.Screen>) { p.scale = fitting_scale(s, p.screen(s, screens)) }
+
+/// The places of the panels around the keys, where the keyboard is now.
+pub fn Places.arrange(mut p: Places, s: Session, screens: Vec<mac.Screen>) {
+    let frames = keys.arranged_panel_frames(p.card_frame(s), panel_sizes(s), p.screen(s, screens))
+    for panel in keys.DETACHED_PANELS { if frames.lookup(panel) is .Some(frame) { p.panels.insert(panel, frame.origin()) } }
+}
+
+/// The user dragged a window. It is false for a window that has no place here.
+pub fn Places.moved(mut p: Places, s: Session, title: str, frame: mac.Rect) -> bool {
+    let corner = keys.Point { x: frame.x, y: frame.y }
+    if title == KEYBOARD_TITLE {
+        p.corner = keys.position.type_origin(corner, s.board.mode, p.scale)
+        return true
+    }
+    for panel in keys.DETACHED_PANELS {
+        if panel.frame_name() == title {
+            p.panels.insert(panel, corner)
+            return true
+        }
+    }
+    false
+}
+
+/// The input bar on the screen.
+fn Places.bar_frame(p: Places, s: Session) -> keys.Rect {
+    let bar = scaled_bar(p, s)
+    let window = p.keyboard_frame(s)
+    keys.Rect { x: window.x + bar.x, y: window.max_y() - bar.max_y(), ..bar }
+}
+
+/// The input bar in the keyboard window, from the top left corner.
+priv fn scaled_bar(p: Places, s: Session) -> keys.Rect {
+    let bar = bar_frame(s)
+    keys.Rect { x: bar.x * p.scale, y: bar.y * p.scale, width: bar.width * p.scale, height: bar.height * p.scale }
+}
+
+/// The frames that a window of another app must not go under. The keyboard
+/// counts up to the top of its bar.
+pub fn Places.own_frames(p: Places, s: Session) -> Vec<keys.Rect> {
+    let frames = [keys.keyboard_frame(p.keyboard_frame(s), scaled_bar(p, s))]
+    if keys.shows_panels(s.board.mode, s.board.key_size) {
+        for panel in keys.DETACHED_PANELS { frames.push(p.panel_frame(s, panel)) }
+    }
+    frames
+}
+
+/// The part of the keyboard window that moves it, from the top left corner.
+pub fn Places.keyboard_grip(p: Places, s: Session) -> mac.Rect {
+    let card = p.card_size(s)
+    let is_talk = s.board.mode is .Talk
+    mac.Rect {
+        x: keys.position.card_inset(s.board.mode) * p.scale
+        y: std.f64.max(0.0, p.keyboard_size(s).height - card.height)
+        w: card.width
+        h: (if is_talk { keys.metrics.SURFACE_PADDING } else { keys.metrics.detached.TOP_PADDING }) * p.scale
+    }
+}
+
+/// The part of a panel that moves it.
+pub fn panel_grip(size: keys.Size) -> mac.Rect { mac.Rect { x: 0.0, y: 0.0, w: size.width, h: keys.metrics.detached.TOP_PADDING } }
+
+priv fn panel_sizes(s: Session) -> Map<keys.DetachedPanel, keys.Size> {
+    let sizes: Map<keys.DetachedPanel, keys.Size> = Map.new()
+    for panel in keys.DETACHED_PANELS { sizes.insert(panel, panel_size(panel, s)) }
+    sizes
+}
+
+/// The largest scale of the key size at which the window fits the screen.
+priv fn fitting_scale(s: Session, screen: keys.Rect) -> f64 {
+    s.settings.key_size.window_scale(screen.width - 2.0 * WINDOW_MARGIN, screen_size(s).width)
+}
+
+/// The visible part of the screen with the most of the keyboard.
+fn Places.screen(p: Places, s: Session, screens: Vec<mac.Screen>) -> keys.Rect {
+    let frame = p.keyboard_frame(s)
+    let best = active_screen(screens)
+    let most = 0.0
+    for each in screens {
+        let area = from_mac(each.frame).shared_area(frame)
+        if area > most {
+            most = area
+            best = from_mac(each.visible)
+        }
+    }
+    best
+}
+
+/// The visible part of the screen that the user looks at: the one with the
+/// pointer.
+priv fn active_screen(screens: Vec<mac.Screen>) -> keys.Rect {
+    for each in screens { if each.has_pointer { return from_mac(each.visible) } }
+    if screens.is_empty() { keys.Rect { x: 0.0, y: 0.0, width: 1440.0, height: 900.0 } } else { from_mac(screens[0].visible) }
+}

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>September Keyboard Blood</string>
+	<key>CFBundleDisplayName</key>
+	<string>September Keyboard Blood</string>
+	<key>CFBundleIdentifier</key>
+	<string>app.september.keyboard.blood</string>
+	<key>CFBundleExecutable</key>
+	<string>Keyboard</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAccessibilityUsageDescription</key>
+	<string>September Keyboard types into the app you are using, so it needs Accessibility access to send keystrokes.</string>
+	<key>InputMethodType</key>
+	<string>palette</string>
+	<key>InputMethodConnectionName</key>
+	<string>app.september.keyboard.blood_Connection</string>
+	<key>InputMethodServerControllerClass</key>
+	<string>SeptemberBloodInputController</string>
+	<key>TISInputSourceID</key>
+	<string>app.september.keyboard.blood.inputmethod</string>
+	<key>tsInputMethodCharacterRepertoireKey</key>
+	<array>
+		<string>Latn</string>
+	</array>
+	<key>ComponentInvisibleInSystemUI</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 Ravi Atluri</string>
+</dict>
+</plist>

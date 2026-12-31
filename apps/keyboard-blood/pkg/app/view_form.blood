@@ -1,0 +1,208 @@
+/// The controls of the Settings window. `ui` has no controls of macOS, so
+/// these have the sizes of a grouped form in macOS and the colours of the
+/// keyboard.
+namespace app
+
+priv const BODY: keys.Font = keys.Font { size: 13.0 }
+priv const HEADING: keys.Font = keys.Font { size: 13.0, weight: .Semibold }
+priv const NOTE: keys.Font = keys.Font { size: 11.0 }
+priv const GROUP_RADIUS: f64 = 10.0
+priv const ROW_PADDING: f64 = 10.0
+priv const ROW_HEIGHT: f64 = 40.0
+priv const CONTROL_HEIGHT: f64 = 24.0
+priv const CONTROL_RADIUS: f64 = 6.0
+priv const PAGE_PADDING: f64 = 20.0
+priv const SWITCH: keys.Size = keys.Size { width: 38.0, height: 22.0 }
+priv const KNOB: f64 = 18.0
+priv const SLIDER_WIDTH: f64 = 180.0
+priv const TRACK_HEIGHT: f64 = 4.0
+priv const DIMMED: f32 = 0.4
+
+/// Sends the action of a control of the form.
+priv fn acts(mut v: ui.View<Msg>, label: str, action: SettingsAction) {
+    v.on_click(.Settings(action.clone()))
+    v.describe_label(label)
+}
+
+/// A group of rows in a box, with a heading above and a note below.
+fn form_group(k: Ink, mut v: ui.View<Msg>, key: str, heading: str, note: str, rows: |mut ui.View<Msg>| -> ()) {
+    let inset = ui.Insets.xy(k.pt(ROW_PADDING), 0.0)
+    v.col(key, ui.Box { gap: k.pt(6.0) }) { mut v =>
+        if !heading.is_empty() {
+            v.row("heading", ui.Box { h: .Hug, pad: inset }) { mut v =>
+                k.text(mut v, "text", heading, HEADING, keys.tokens.KEY_TEXT)
+                v.describe_heading()
+            }
+        }
+        let style = v.style(k.surface(Surface { fill: keys.tokens.KEY, stroke: .Some(keys.tokens.PANEL_STROKE), radius: GROUP_RADIUS }))
+        v.col("rows", ui.Box { style }) { mut v => rows(mut v) }
+        if !note.is_empty() {
+            v.row("note", ui.Box { h: .Hug, pad: inset }) { mut v => form_text(k, mut v, "text", note, NOTE, keys.tokens.LABEL_SECONDARY) }
+        }
+    }
+}
+
+/// A text that breaks into lines.
+fn form_text(k: Ink, mut v: ui.View<Msg>, key: str, text: str, font: keys.Font, color: keys.ThemeColor) {
+    v.text_box(key, text, .Fill, .Hug, v.style(ui.Style { font: k.font(font), color: .Some(k.color(color)) }))
+}
+
+/// One row of a group. Each row after the first has a line above it.
+fn form_row(k: Ink, mut v: ui.View<Msg>, key: str, is_first: bool, body: |mut ui.View<Msg>| -> ()) {
+    if !is_first {
+        v.row("line $key", ui.Box { h: k.fixed(1.0), pad: ui.Insets.xy(k.pt(ROW_PADDING), 0.0) }) { mut v =>
+            v.rect("line", ui.Box { style: v.style(ui.Style { bg: .Some(k.color(over(keys.tokens.PANEL_STROKE, keys.tokens.KEY))), corners: .Sharp }), w: .Fill, h: .Fill })
+            v.decorative()
+        }
+    }
+    let box = ui.Box { h: .Hug, min_h: k.pt(ROW_HEIGHT), gap: k.pt(keys.metrics.speech_settings.ROW_SPACING), align: .Center, pad: ui.Insets.xy(k.pt(ROW_PADDING), k.pt(ROW_PADDING * 0.8)) }
+    v.row(key, box) { mut v => body(mut v) }
+}
+
+/// A name, with a detail under it.
+fn form_name(k: Ink, mut v: ui.View<Msg>, name: str, detail: str) {
+    v.col("names", ui.Box { h: .Hug, gap: k.pt(keys.metrics.speech_settings.DETAIL_SPACING) }) { mut v =>
+        form_text(k, mut v, "name", name, BODY, keys.tokens.KEY_TEXT)
+        if !detail.is_empty() { form_text(k, mut v, "detail", detail, keys.fonts.SETTINGS_DETAIL, keys.tokens.LABEL_SECONDARY) }
+    }
+}
+
+fn form_switch(k: Ink, mut v: ui.View<Msg>, key: str, is_first: bool, label: str, is_on: bool, action: SettingsAction) {
+    form_row(k, mut v, key, is_first) { mut v =>
+        form_name(k, mut v, label, "")
+        draw_switch(k, mut v, label, is_on, action)
+    }
+}
+
+/// A switch with no label on the screen.
+fn draw_switch(k: Ink, mut v: ui.View<Msg>, label: str, is_on: bool, action: SettingsAction) {
+    let track = v.style(ui.Style { bg: .Some(k.color(if is_on { keys.tokens.ACCENT } else { over(keys.tokens.STROKE_SPECIAL, keys.tokens.KEY_SPECIAL) })), corners: .Capsule })
+    let inset = (SWITCH.height - KNOB) / 2.0
+    let left = if is_on { SWITCH.width - KNOB - inset } else { inset }
+    v.row("switch", ui.Box { style: track, w: k.fixed(SWITCH.width), h: k.fixed(SWITCH.height), align: .Center, pad: ui.Insets { left: k.pt(left) } }) { mut v =>
+        v.rect("knob", ui.Box { style: v.style(ui.Style { bg: .Some(k.color(keys.tokens.ON_ACCENT)), corners: .Circle }), w: k.fixed(KNOB), h: k.fixed(KNOB) })
+        v.decorative()
+    }
+    acts(mut v, label, action)
+    v.describe_switch(is_on)
+}
+
+@derive(Copy, Eq)
+enum PushLook { Plain, Main, Off }
+
+fn push_button(k: Ink, mut v: ui.View<Msg>, title: str, look: PushLook, action: SettingsAction) {
+    let is_main = look is .Main
+    let style = v.style(ui.Style {
+        opacity: if look is .Off { DIMMED } else { 1.0 }
+        ..k.surface(Surface {
+            fill: if is_main { keys.tokens.ACCENT } else { keys.tokens.KEY_SPECIAL }
+            pressed_fill: .Some(if is_main { keys.tokens.ACCENT.pressed() } else { keys.tokens.KEY_SPECIAL.pressed() })
+            stroke: .Some(if is_main { keys.tokens.ACCENT } else { keys.tokens.STROKE_SPECIAL })
+            radius: CONTROL_RADIUS
+        })
+    })
+    v.row(title, ui.Box { style, w: .Hug, h: k.fixed(CONTROL_HEIGHT), align: .Center, pad: ui.Insets.xy(k.pt(ROW_PADDING), 0.0) }) { mut v =>
+        k.text(mut v, "title", title, BODY, if is_main { keys.tokens.ON_ACCENT } else { keys.tokens.KEY_TEXT })
+        v.decorative()
+    }
+    if look is .Off { v.describe_label("$title, dimmed") } else { acts(mut v, title, action) }
+}
+
+/// A row of choices, of which one is on.
+fn form_segments(k: Ink, mut v: ui.View<Msg>, key: str, titles: Vec<str>, chosen: u64, action: |u64| -> SettingsAction) {
+    let style = v.style(k.surface(Surface { fill: keys.tokens.KEY_SPECIAL, radius: CONTROL_RADIUS }))
+    v.row(key, ui.Box { style, w: .Hug, h: k.fixed(CONTROL_HEIGHT) }) { mut v =>
+        for i in 0..titles.len() {
+            let is_on = i == chosen
+            let plate = v.style(k.surface(Surface { fill: if is_on { keys.tokens.ACCENT } else { keys.tokens.KEY_SPECIAL }, radius: CONTROL_RADIUS }))
+            v.row(titles[i], ui.Box { style: plate, w: .Hug, h: .Fill, align: .Center, pad: ui.Insets.xy(k.pt(ROW_PADDING * 1.4), 0.0) }) { mut v =>
+                k.text(mut v, "title", titles[i], BODY, if is_on { keys.tokens.ON_ACCENT } else { keys.tokens.KEY_TEXT })
+                v.decorative()
+            }
+            acts(mut v, titles[i], action(i))
+            v.describe_radio(is_on)
+        }
+    }
+}
+
+/// A slider in the accent colour of the keyboard. The one of `ui.kit` has a
+/// fixed colour.
+fn form_slider(k: Ink, mut v: ui.View<Msg>, label: str, value: f32, spec: ui.kit.SliderSpec, action: |f32| -> SettingsAction) {
+    let ratio = ui.kit.slider_ratio(value, spec)
+    let left = (SLIDER_WIDTH - KNOB) * ratio.to_f64()
+    v.stack("slider", ui.Box { w: k.fixed(SLIDER_WIDTH), h: k.fixed(CONTROL_HEIGHT) }) { mut v =>
+        v.button_box("action", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() }), .Settings(action(ui.kit.slider_step_by(value, 1, spec))))
+        v.describe_label(label)
+        v.describe_u64(0, std.f32.round(ratio * 100.0).to_u64())
+        v.on_drag { event =>
+            if event.kind is .Cancel { return .None }
+            let knob = k.pt(KNOB)
+            let next = ui.kit.slider_from_ratio((event.x - event.rect.x - knob / 2.0) / (event.rect.w - knob), spec)
+            if next == value { .None } else { .Some(.Settings(action(next))) }
+        }
+        v.on_key(.Left, ui.Mods {}, .Settings(action(ui.kit.slider_step_by(value, -1, spec))))
+        v.on_key(.Right, ui.Mods {}, .Settings(action(ui.kit.slider_step_by(value, 1, spec))))
+        v.row("track", ui.Box { h: .Fill, align: .Center }) { mut v =>
+            v.rect("done", ui.Box { style: v.style(ui.Style { bg: .Some(k.color(keys.tokens.ACCENT)), corners: .Capsule }), w: k.fixed(left + KNOB / 2.0), h: k.fixed(TRACK_HEIGHT) })
+            v.rect("rest", ui.Box { style: v.style(ui.Style { bg: .Some(k.color(over(keys.tokens.STROKE_SPECIAL, keys.tokens.KEY_SPECIAL))), corners: .Capsule }), w: .Fill, h: k.fixed(TRACK_HEIGHT) })
+            v.decorative()
+        }
+        v.row("knob", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: k.pt(left) } }) { mut v =>
+            v.rect("knob", ui.Box { style: v.style(ui.Style { bg: .Some(k.color(keys.tokens.ON_ACCENT)), corners: .Circle, border_w: 1.0, border: .Some(k.color(over(keys.tokens.STROKE_SPECIAL, keys.tokens.KEY_SPECIAL))) }), w: k.fixed(KNOB), h: k.fixed(KNOB) })
+            v.decorative()
+        }
+    }
+}
+
+/// A row that picks one item of a group, with an optional Play button.
+fn form_choice(k: Ink, mut v: ui.View<Msg>, key: str, is_first: bool, name: str, detail: str, is_on: bool, pick: SettingsAction, play: Option<SettingsAction>) {
+    form_row(k, mut v, key, is_first) { mut v =>
+        v.row("choice", ui.Box { h: .Hug, align: .Center, gap: k.pt(keys.metrics.speech_settings.ROW_SPACING) }) { mut v =>
+            let side = keys.metrics.speech_settings.RADIO
+            v.col("mark", k.centred(side, side, ui.StyleId.none())) { mut v =>
+                k.symbol(mut v, "icon", if is_on { "largecircle.fill.circle" } else { "circle" }, keys.Font { size: side * 0.85 }, if is_on { keys.tokens.ACCENT } else { keys.tokens.LABEL_SECONDARY })
+            }
+            form_name(k, mut v, name, detail)
+        }
+        acts(mut v, if detail.is_empty() { name } else { "$name, $detail" }, pick)
+        v.describe_radio(is_on)
+        if play is .Some(sample) {
+            push_button(k, mut v, "Play", .Plain, sample)
+            v.describe_label("Play $name")
+        }
+    }
+}
+
+/// A text field with a border.
+fn form_field(k: Ink, mut v: ui.View<Msg>, key: str, label: str, hint: str, f: FormField, name: FieldName) {
+    let look = k.surface(Surface { fill: keys.tokens.BACKGROUND, stroke: .Some(keys.tokens.STROKE_SPECIAL), radius: CONTROL_RADIUS })
+    let style = v.style(ui.Style {
+        font: k.font(BODY)
+        color: .Some(k.color(if f.shown.value.is_empty() { keys.tokens.LABEL_SECONDARY } else { keys.tokens.KEY_TEXT }))
+        pad: ui.Insets.xy(k.pt(8.0), k.pt(4.0))
+        focus_for: v.scope_id().child(key).child("field")
+        ..look
+    })
+    v.stack(key, ui.Box { h: k.fixed(FIELD_HEIGHT) }) { mut v =>
+        // An empty field shows its label, so the hint is the label at first.
+        v.text_field("field", hint, f.shown, ui.FieldSpec { h: k.fixed(FIELD_HEIGHT), style }) { move change => .Settings(.Edit { field: name, change: move change }) }
+        v.describe_label(label)
+    }
+}
+
+priv const FIELD_HEIGHT: f64 = 28.0
+
+/// Says that a part of the app is broken, with one button that quits.
+fn draw_failure(k: Ink, why: str, mut v: ui.View<Msg>) {
+    let ground = v.style(ui.Style { bg: .Some(k.color(keys.tokens.BACKGROUND)), corners: .Sharp })
+    let pad = ui.Insets { left: k.pt(PAGE_PADDING), top: k.pt(PAGE_PADDING * 2.0), right: k.pt(PAGE_PADDING), bottom: k.pt(PAGE_PADDING) }
+    v.col("failure", ui.Box { style: ground, gap: k.pt(ROW_PADDING), pad, ..ui.Box.fill() }) { mut v =>
+        form_text(k, mut v, "title", "September Keyboard could not load its bundled files.", HEADING, keys.tokens.KEY_TEXT)
+        form_text(k, mut v, "why", why, BODY, keys.tokens.LABEL_SECONDARY)
+        v.space()
+        v.row("buttons", ui.Box { h: .Hug }) { mut v =>
+            v.space()
+            push_button(k, mut v, "Quit", .Main, .Dismiss)
+        }
+    }
+}
