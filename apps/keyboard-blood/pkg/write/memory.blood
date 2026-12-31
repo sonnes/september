@@ -1,0 +1,63 @@
+/// Write with no window and no document, for the tests.
+namespace write
+
+/// Sets what `Write.Memory` gives, and reads what the app asked of it.
+pub service WriteControl {
+    fn set_state(state: State)
+    fn send(event: Event)
+    /// The places where the app opened Write.
+    fn places() -> Vec<Place>
+    /// The typed words that the app replaced, each with its new word.
+    fn replaced() -> Vec<(str, str)>
+    fn saves() -> u64
+}
+
+priv struct Memory {
+    state: State = State {}
+    events: Vec<Event> = []
+    places: Vec<Place> = []
+    replaced: Vec<(str, str)> = []
+    frame: Option<Rect> = .Some(Rect { x: 200.0, y: 500.0, w: 595.0, h: 300.0 })
+    saves: u64 = 0
+}
+
+pub layer Write.Memory: Write, WriteControl {
+    let memory: Shared<Mutex<Memory>> = Shared.new_mutex(Memory {})
+
+    fn fd() -> i32 { -1 }
+    fn take() -> Vec<Event> { memory.with_mutex { mut m => std.mem.take(mut m.events) } }
+    fn open(folder: str) {}
+    fn show(place: Place) { memory.with_mutex { mut m => m.places.push(place.clone()) } }
+    fn state() -> State { memory.with_mutex { mut m => m.state.clone() } }
+    fn replace(typed: str, word: str) -> bool {
+        memory.with_mutex { mut m => m.replaced.push((typed.clone(), word.clone())) }
+        true
+    }
+    fn frame() -> Option<Rect> {
+        memory.with_mutex { mut m => m.frame }
+    }
+    fn set_frame(frame: Rect) -> Option<Rect> {
+        memory.with_mutex { mut m => m.frame = .Some(frame) }
+        .Some(frame)
+    }
+    fn save() { memory.with_mutex { mut m => m.saves += 1 } }
+
+    fn set_state(state: State) { memory.with_mutex { mut m => m.state = state.clone() } }
+    fn send(event: Event) { memory.with_mutex { mut m => m.events.push(event) } }
+    fn places() -> Vec<Place> { memory.with_mutex { mut m => m.places.clone() } }
+    fn replaced() -> Vec<(str, str)> { memory.with_mutex { mut m => m.replaced.clone() } }
+    fn saves() -> u64 { memory.with_mutex { mut m => m.saves } }
+}
+
+/// Write that never opens.
+pub layer Write.Null: Write {
+    fn fd() -> i32 { -1 }
+    fn take() -> Vec<Event> { [] }
+    fn open(folder: str) {}
+    fn show(place: Place) {}
+    fn state() -> State { State {} }
+    fn replace(typed: str, word: str) -> bool { false }
+    fn frame() -> Option<Rect> { .None }
+    fn set_frame(frame: Rect) -> Option<Rect> { .None }
+    fn save() {}
+}

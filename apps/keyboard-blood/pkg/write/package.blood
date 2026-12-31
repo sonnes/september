@@ -1,0 +1,21 @@
+/// The Write window of September Keyboard. The papers, the editor, and the
+/// desk are the Swift ones of `apps/keyboard`. The libraries in `vendor/lib`
+/// come from `swift/build.sh`.
+Package {
+    name: "write"
+    caps: []
+    test_caps: [.Env, .Fs]
+    ffi: Ffi {
+        symbols: ["write_*"]
+        macos: Link {
+            libs: ["writebridge", "septemberkit"]
+            lib_dirs: ["vendor/lib"]
+            frameworks: ["AppKit", "SwiftUI"]
+            ld_flags: ["-L/usr/lib/swift"]
+        }
+    }
+    test_deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true },
+    ]
+}

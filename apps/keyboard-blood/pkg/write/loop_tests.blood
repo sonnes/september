@@ -1,0 +1,78 @@
+/// The windows of `SeptemberKit` live in the event loop of `ui.app.Runner`.
+/// The Swift app runs `NSApplication.run` in its place.
+namespace write
+
+/// What a check does to Write in place of the user.
+priv extern service Probe {
+    fn type_text(text: [u8]) = "write_probe_type"
+    fn task(milliseconds: u64) = "write_probe_task"
+    fn click() = "write_probe_click"
+    fn paper() -> u64 = "write_probe_paper"
+}
+
+@derive(Copy, Eq, std.Json)
+priv struct ProbedPaper {
+    onScreen: bool
+    active: bool
+}
+
+@derive(Copy, Eq, Show)
+priv enum LoopWindow { Main }
+
+@derive(Copy, Eq, Show)
+priv enum LoopMessage { Changed }
+
+priv struct LoopState { kinds: Vec<str> = [] }
+
+/// One turn of the app, with one panel that stays hidden.
+priv fn turn(mut runner: ui.app.Runner<LoopWindow, LoopMessage>, mut state: LoopState)
+    needs { ui.WindowHost, WriteSys } {
+    let fd = WriteSys.fd()
+    let _ = runner.next(
+        mut state,
+        { _, mut shell =>
+            shell.window_with(.Main, "Loop", ui.app.WindowSpec {
+                kind: .OverlayHud { size: ui.Size { w: 100.0, h: 80.0 }, visible: false }
+            })
+            shell.fd(fd, LoopMessage.Changed)
+        },
+        { _, _, mut view => view.text("label", "", ui.StyleId.none()) },
+        { mut now, move _, mut _ => now.kinds.append_cloned(answer<Vec<str>>(WriteSys.take()) ?? []) },
+    )
+}
+
+test "a paper saves, runs its tasks, and gets its events while the loop of the app waits" {
+    provide { std.sys.Host, ui.WindowHost, WriteSys, Probe } {
+        let temp = std.r#test.TempDir.with_prefix("write-loop")?
+        defer { temp.close() catch { std.sys.IoError { .. } => assert false } }
+        let folder = "${temp.path()}/documents"
+        std.sys.Fs.make_dir_all(folder)?
+        std.sys.write_text("$folder/Note.md", "# Note\n")?
+        WriteSys.open(folder, "${temp.path()}/trash", false)
+        WriteSys.desk()
+        let runner = ui.app.Runner.open<LoopWindow, LoopMessage>()
+        defer runner.close()
+        runner.set_quit_policy(.Explicit)
+        let state = LoopState {}
+        for _ in 0..3 {
+            runner.wake_now()
+            turn(mut runner, mut state)
+        }
+
+        Probe.task(200)
+        Probe.type_text("ab")
+        Probe.click()
+        assert !(std.sys.Fs.read_text("$folder/Note.md")?).contains("ab")
+        let start = ui.WindowHost.now_ns()
+        while ui.WindowHost.now_ns() - start < 2_000_000_000 && !state.kinds.contains("task") {
+            turn(mut runner, mut state)
+        }
+        assert state.kinds.contains("task")
+        assert state.kinds.contains("caret")
+        assert state.kinds.contains("click")
+
+        assert answer<ProbedPaper>(Probe.paper()) == .Some(ProbedPaper { onScreen: false, active: false })
+        // The file has the text, though nothing asked for a save.
+        assert std.sys.Fs.read_text("$folder/Note.md")?.contains("ab")
+    }
+}

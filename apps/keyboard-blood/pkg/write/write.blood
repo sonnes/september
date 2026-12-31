@@ -1,0 +1,179 @@
+/// The papers with the Markdown editor, and the desk with the documents.
+namespace write
+
+/// The length that says "no value".
+priv const NONE: u64 = std.u64.MAX
+
+/// The screens of Write.
+@derive(Copy, Eq, Show)
+pub enum Screen { Paper, Desk, Present }
+
+/// The paragraph at the caret, or the Find query on the desk. The caret and
+/// the length of the selection are in UTF-16 units.
+@derive(Eq)
+pub struct Caret {
+    pub text: str = ""
+    pub at: u64 = 0
+    pub len: u64 = 0
+}
+
+/// What the app follows of Write.
+@derive(Eq)
+pub struct State {
+    /// A window of Write has the focus.
+    pub is_key: bool = false
+    pub screen: Screen = .Paper
+    pub caret: Caret = Caret {}
+    /// The windows that show.
+    pub windows: u64 = 0
+}
+
+/// A frame on the screen, from the bottom left of the main screen.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Rect {
+    pub x: f64
+    pub y: f64
+    pub w: f64
+    pub h: f64
+}
+
+/// Where Write opens.
+pub struct Place {
+    /// The input bar, or none when the keyboard is hidden.
+    pub bar: Option<Rect>
+    /// The top of the keyboard window.
+    pub floor: f64
+    /// The part of the screen that the menu bar and the Dock leave.
+    pub screen: Rect
+    pub margin: f64
+}
+
+/// A change in Write. The app reads the new state from `Write.state`.
+@derive(Copy, Eq, Show)
+pub enum Event {
+    /// A window of Write took the focus, or the last one lost it.
+    KeyChanged
+    /// The desk or Present opened or closed.
+    ScreenChanged
+    CaretMoved
+    /// A paper or the desk closed.
+    WindowClosed
+}
+
+pub service Write {
+    /// The end of the pipe to watch, or -1.
+    fn fd() -> i32
+    /// The changes since the last call. It empties the pipe.
+    fn take() -> Vec<Event>
+    /// Reads the documents of `folder` from now on. Call it one time, before
+    /// the other calls.
+    fn open(folder: str)
+    /// Brings Write to the front with the focus.
+    fn show(place: Place)
+    fn state() -> State
+    /// Replaces the typed word before the caret in one edit. When it is false,
+    /// the keyboard types the word.
+    fn replace(typed: str, word: str) -> bool
+    /// The frame of the window in front.
+    fn frame() -> Option<Rect>
+    /// Moves the window in front and gives its new frame.
+    fn set_frame(frame: Rect) -> Option<Rect>
+    /// Saves each open document now. Call it before the app ends.
+    fn save()
+}
+
+pub extern service WriteSys {
+    priv fn result(mut out: [u8]) -> u64 = "write_result"
+    priv fn fd() -> i32 = "write_events_fd"
+    priv fn take() -> u64 = "write_events_take"
+    priv fn open(folder: [u8], trash: [u8], shows_windows: bool) = "write_open"
+    priv fn show(
+        bar_x: f64, bar_y: f64, bar_w: f64, bar_h: f64, floor: f64, x: f64, y: f64, w: f64, h: f64, margin: f64,
+    ) = "write_show"
+    priv fn new_document() = "write_new"
+    priv fn desk() = "write_desk"
+    priv fn close() = "write_close"
+    priv fn save() = "write_save"
+    priv fn state() -> u64 = "write_state"
+    priv fn replace(typed: [u8], word: [u8]) -> bool = "write_replace"
+    priv fn frame() -> u64 = "write_frame"
+    priv fn set_frame(x: f64, y: f64, w: f64, h: f64) -> u64 = "write_set_frame"
+}
+
+/// Draws Write over a picture of the keyboard.
+pub extern service SnapshotSys {
+    priv fn snapshot(
+        path: [u8], folder: [u8], bar_x: f64, bar_y: f64, bar_w: f64, bar_h: f64, floor: f64, w: f64, h: f64, margin: f64, desk: bool, dark: bool,
+    ) -> bool = "write_snapshot"
+}
+
+/// Draws the newest document of `folder` on its paper, or the desk, over the
+/// picture of the keyboard at `path`. No window shows. The frames of `place`
+/// count from the bottom left of the picture.
+pub fn draw_over(path: str, folder: str, place: Place, screen: Screen, is_dark: bool) -> bool needs { SnapshotSys } {
+    let .Some(bar) = place.bar else { return false }
+    SnapshotSys.snapshot(path, folder, bar.x, bar.y, bar.w, bar.h, place.floor, place.screen.w, place.screen.h, place.margin, screen is .Desk, is_dark)
+}
+
+/// The value of the JSON answer with this length.
+priv fn answer<T: std.Json>(len: u64) -> Option<T> needs { WriteSys } {
+    if len == NONE { return .None }
+    let bytes: Vec<u8> = Vec.filled(len, 0u8)
+    let _ = WriteSys.result(mut bytes)
+    let value: T = std.json.decode_bytes<T>(bytes) catch { std.json.Bad { .. } => { return .None } }
+    .Some(move value)
+}
+
+@derive(std.Json)
+priv struct RawState {
+    key: bool
+    panel: str
+    text: str
+    caret: u64
+    length: u64
+    windows: u64
+}
+
+priv fn event_of(kind: str) -> Option<Event> {
+    match kind {
+        "key" => .Some(.KeyChanged)
+        "panel" => .Some(.ScreenChanged)
+        "caret" => .Some(.CaretMoved)
+        "closed" => .Some(.WindowClosed)
+        _ => .None
+    }
+}
+
+pub layer Write.Live: Write needs { WriteSys } {
+    fn fd() -> i32 { WriteSys.fd() }
+
+    fn take() -> Vec<Event> {
+        let kinds = answer<Vec<str>>(WriteSys.take()) ?? []
+        let events: Vec<Event> = []
+        for kind in kinds { if event_of(kind) is .Some(event) { events.push(event) } }
+        events
+    }
+
+    fn open(folder: str) { WriteSys.open(folder, "", true) }
+
+    fn show(place: Place) {
+        let bar = place.bar ?? Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+        let s = place.screen
+        WriteSys.show(bar.x, bar.y, bar.w, bar.h, place.floor, s.x, s.y, s.w, s.h, place.margin)
+    }
+
+    fn state() -> State {
+        let .Some(raw) = answer<RawState>(WriteSys.state()) else { return State {} }
+        State {
+            is_key: raw.key
+            screen: match raw.panel { "desk" => .Desk, "present" => .Present, _ => .Paper }
+            caret: Caret { text: raw.text.clone(), at: raw.caret, len: raw.length }
+            windows: raw.windows
+        }
+    }
+
+    fn replace(typed: str, word: str) -> bool { WriteSys.replace(typed, word) }
+    fn frame() -> Option<Rect> { answer<Rect>(WriteSys.frame()) }
+    fn set_frame(frame: Rect) -> Option<Rect> { answer<Rect>(WriteSys.set_frame(frame.x, frame.y, frame.w, frame.h)) }
+    fn save() { WriteSys.save() }
+}

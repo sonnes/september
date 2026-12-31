@@ -1,0 +1,36 @@
+/// The service `Write` over the real `WriteController`, with no window on the
+/// screen.
+namespace write
+
+test "the app opens the desk, then follows, edits, moves, and saves a paper" {
+    provide { std.sys.Host, WriteSys, Probe } {
+        provide { Write.Live } { use_write()? }
+    }
+}
+
+priv fn use_write() needs { Write, WriteSys, Probe, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let temp = std.r#test.TempDir.with_prefix("write-live")?
+    defer { temp.close() catch { std.sys.IoError { .. } => assert false } }
+    let folder = "${temp.path()}/documents"
+    WriteSys.open(folder, "${temp.path()}/trash", false)
+    let _ = Write.take()
+
+    let screen = Rect { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 }
+    let bar = Rect { x: 300.0, y: 260.0, w: 800.0, h: 48.0 }
+    Write.show(Place { bar: .Some(bar), floor: 320.0, screen, margin: 24.0 })
+    assert Write.take().contains(.ScreenChanged)
+    assert Write.state().screen == .Desk
+
+    WriteSys.new_document()
+    assert Write.state().screen == .Paper
+    Probe.type_text("I would like a cu")
+    assert Write.take().contains(.CaretMoved)
+    assert Write.state().caret == Caret { text: "I would like a cu", at: 17 }
+    assert Write.replace("cu", "cup ")
+    assert Write.state().caret == Caret { text: "I would like a cup ", at: 19 }
+
+    Write.save()
+    let files = std.sys.Fs.list(folder)?
+    assert files.len() == 1
+    assert std.sys.Fs.read_text("$folder/${files[0].name}")?.contains("I would like a cup")
+}
