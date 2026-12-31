@@ -1,0 +1,121 @@
+namespace data
+
+/// Where a row of the stack comes from.
+@derive(Copy, std.Eq, std.Show)
+pub enum Source {
+    /// A sentence that the user sent before.
+    History,
+    /// A sentence from Apple Intelligence.
+    Model,
+}
+
+/// The start of the spoken label of each tile, so that the source does not
+/// depend on color only.
+pub fn Source.spoken_name(s: Source) -> str { match s { .History => "Said before", .Model => "Suggested" } }
+
+/// The most tiles in a row.
+pub const MAX_TILES: u64 = 6
+
+/// One sentence prediction as a row of word tiles. A press on a tile types the
+/// sentence up to that word. The row hides the words that the field already
+/// holds. A partial word at the caret shows as its full tile, and a press types
+/// only the rest of it.
+@derive(std.Eq)
+pub struct PredictionStripe {
+    pub prediction: str,
+    pub source: Source,
+    pub tiles: Vec<str>,
+    /// The count of words that the field already holds.
+    pub hidden: u64,
+    /// False when the prediction does not continue the text in the field. The
+    /// tiles of such a row are not active.
+    pub matches: bool,
+    /// The typed letters of the first tile.
+    priv partial: str,
+    /// The text that goes before the first tile: a space when the field ends
+    /// with a full word.
+    priv lead: str,
+}
+
+pub fn PredictionStripe.new(prediction: str, typed: str, source: Source) -> PredictionStripe {
+    let words = split_words(prediction)
+    let field = split_words(typed)
+    let partial = if typed.is_empty() || ends_with_space(typed) { "" } else { field.pop() ?? "" }
+    let stripe = PredictionStripe { prediction: prediction.clone(), source, tiles: [], hidden: 0, matches: false, partial: "", lead: "" }
+    let .Some(overlap) = overlap_of(field, partial, words) else {
+        stripe.tiles = row_of(words, 0)
+        return stripe
+    }
+    stripe.matches = true
+    // A partial that is the whole next word is a word that the field holds.
+    if !partial.is_empty() && overlap < words.len() && same_word(words[overlap], partial) {
+        stripe.tiles = row_of(words, overlap + 1)
+        stripe.hidden = overlap + 1
+        stripe.lead = " "
+        return stripe
+    }
+    stripe.tiles = row_of(words, overlap)
+    stripe.hidden = overlap
+    stripe.partial = partial
+    stripe
+}
+
+/// The text to type for a press on the tile at `index`, with a space at the
+/// end. It is `.None` when the row does not match the field.
+pub fn PredictionStripe.text_through(s: PredictionStripe, index: u64) -> Option<str> {
+    if !s.matches || index >= s.tiles.len() { return .None }
+    let words = s.words_through(index)
+    let rest = words[char_offset(words, std.text.grapheme_count(s.partial))..].clone()
+    .Some("${s.lead}$rest ")
+}
+
+/// True when the row shows the lead-in mark before its tiles. Talk mode shows
+/// none, because the Talk bar is next to the row.
+pub fn PredictionStripe.shows_lead_in(s: PredictionStripe, mode: Mode) -> bool { mode is .Type && s.hidden > 0 }
+
+/// The words of the row up to the tile at `index`.
+pub fn PredictionStripe.words_through(s: PredictionStripe, index: u64) -> str {
+    if index >= s.tiles.len() { return "" }
+    std.text.join(s.tiles.slice(0, index + 1), " ")
+}
+
+/// The spoken label of a tile: the source, then the words up to the tile.
+pub fn PredictionStripe.spoken_label(s: PredictionStripe, index: u64) -> str {
+    "${s.source.spoken_name()}: ${s.words_through(index)}"
+}
+
+priv fn same_word(a: str, b: str) -> bool { std.text.lower(a) == std.text.lower(b) }
+
+/// The count of leading prediction words that repeat the last full words of the
+/// field. The longest overlap wins. A prediction that repeats no words matches
+/// only an empty field or a field that ends a sentence.
+priv fn overlap_of(field: [str], partial: str, words: [str]) -> Option<u64> {
+    let count = std.num.min(field.len(), words.len())
+    loop {
+        let equal = true
+        for i in 0..count { if !same_word(field[field.len() - count + i], words[i]) { equal = false } }
+        if equal {
+            if count == 0 && field.len() > 0 && !ends_sentence(field[field.len() - 1]) { return .None }
+            if partial.is_empty() { return .Some(count) }
+            if count < words.len() && std.text.lower(words[count]).starts_with(std.text.lower(partial)) { return .Some(count) }
+        }
+        if count == 0 { return .None }
+        count -= 1
+    }
+}
+
+/// The tiles of a row: up to the end of the first sentence, and no more than
+/// `MAX_TILES`.
+priv fn row_of(words: [str], start: u64) -> Vec<str> {
+    let tiles: Vec<str> = []
+    for i in start..std.num.max(start, std.num.min(words.len(), start + MAX_TILES)) {
+        tiles.push(words[i].clone())
+        if ends_sentence(words[i]) { break }
+    }
+    tiles
+}
+
+priv fn ends_sentence(word: str) -> bool {
+    let bare = drop_trailing(word) { c => is_one_of(c, "\"')\u{201D}\u{2019}") }
+    if last_char(bare) is .Some(c) { c == '.' || c == '!' || c == '?' } else { false }
+}

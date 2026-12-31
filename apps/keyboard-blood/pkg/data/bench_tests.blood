@@ -1,0 +1,56 @@
+/// The time of one word prediction. Run `blood bench` for a release build.
+namespace data
+
+/// Made-up sentences for `count` records of the history.
+priv fn made_up(count: u64) -> Vec<StoredSentence> {
+    let lines = corpus()
+    let topics = ["garden", "window", "doctor", "music", "report", "kitchen", "train", "battery", "letter", "blanket", "meeting", "picture", "river", "holiday", "budget", "camera", "ticket"]
+    let out: Vec<StoredSentence> = []
+    for i in 0..count {
+        let (text, app) = lines[i % lines.len()]
+        out.push(stored("$text about the ${topics[i % topics.len()]} number $i", 1 + i % 4, (i % 60).to_f64(), app))
+    }
+    out
+}
+
+/// The words that show after `typed`, with a history of 5,000 sentences.
+priv fn time_words(mut b: std.perf.Bencher, typed: str) -> u64 {
+    let total: u64 = 0
+    provide { SentenceSplitter.Fake } {
+        let m = PersonalModel.new(true)
+        m.reload(made_up(5000), NOW)
+        let c = at_end(typed)
+        while b.step() { total = total.wrapping_add(m.merge([], c, WORK, true, .None).len()) }
+    }
+    total
+}
+
+pub fn bench_next_word(mut b: std.perf.Bencher) -> u64 { time_words(mut b, "Please check the ") }
+
+pub fn bench_word_completion(mut b: std.perf.Bencher) -> u64 { time_words(mut b, "Please check the bat") }
+
+/// One key press through the engine: the rows of the history, the phrases,
+/// and the words.
+pub fn bench_key_press(mut b: std.perf.Bencher) -> u64 {
+    let total: u64 = 0
+    provide { std.sys.MemFs, SentenceSplitter.Fake, FakeMac(.Off) } {
+        let done = try {
+            in_memory { db =>
+                let h = SentenceHistory.load(mut db, true, SENTENCE_LIMIT)
+                for s in made_up(5000) { send(mut h, mut db, s.text, s.contexts[0].context, NOW) }
+                let e = Engine.new(mut db, h, PersonalModel.new(true), Settings {}, NOW)
+                let fields = [mirrored("Please check the b"), mirrored("Please check the ba")]
+                types(mut e, mut db, fields[0])
+                let turn: u64 = 0
+                while b.step() {
+                    turn += 1
+                    e.update(mut db, fields[turn % 2], NOW)
+                    e.words_found(e.words_id, [])
+                    total = total.wrapping_add(e.words.len())
+                }
+            }?
+        }
+        assert done is .Ok(_)
+    }
+    total
+}

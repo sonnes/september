@@ -1,0 +1,72 @@
+namespace data
+
+/// Runs `body` on a database with two sentences and two buttons.
+priv fn with_records(body: (mut Database) -> () fails E) needs { std.sys.Fs } fails { bsqlite.Error, E } {
+    in_memory { db =>
+        let sentence = "INSERT INTO sentence (text, key, first_at, last_at) VALUES (?, ?, ?, ?)"
+        db.execute(sentence, [.Text("Old one."), .Text("old one"), .Double(1.0), .Double(1.0)])?
+        db.execute(sentence, [.Text("New one."), .Text("new one"), .Double(2.0), .Double(2.0)])?
+        let button = "INSERT INTO user_button (id, position, name, action) VALUES (?, ?, ?, '{}')"
+        db.execute(button, [.Text("b"), .Int(1), .Text("Second")])?
+        db.execute(button, [.Text("a"), .Int(0), .Text("First")])?
+        body(mut db)?
+    }?
+}
+
+priv fn titles(rows: [RecordRow]) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in rows { out.push(r.title()) }
+    out
+}
+
+test "the records list each table of the schema with its count of rows" {
+    provide { std.sys.Host } {
+        with_records { db =>
+            let names: Vec<str> = []
+            let counts: Vec<u64> = []
+            for t in record_tables(mut db) {
+                names.push(t.name.clone())
+                counts.push(t.count)
+            }
+            assert names == ["sentence", "talk_line", "clip", "button_use", "user_button", "shortcut_use", "sentence_context"]
+            assert counts == [2, 0, 0, 0, 2, 0, 0]
+        }?
+    }
+}
+
+test "the rows of a table with a time come newest first, up to the limit" {
+    provide { std.sys.Host } {
+        with_records { db =>
+            let rows = record_rows(mut db, "sentence", 100)
+            assert titles(rows) == ["New one.", "Old one."]
+            let columns: Vec<str> = []
+            for c in rows[0].cells { columns.push(c.column.clone()) }
+            assert columns == ["id", "text", "key", "uses", "first_at", "last_at"]
+            assert rows[0].details() == [0, 2, 3, 4, 5]
+            assert record_rows(mut db, "sentence", 1).len() == 1
+        }?
+    }
+}
+
+test "the rows of a table with positions come in position order" {
+    provide { std.sys.Host } {
+        with_records { db => assert titles(record_rows(mut db, "user_button", 100)) == ["First", "Second"] }?
+    }
+}
+
+test "a name that is not a table gives no rows" {
+    provide { std.sys.Host } {
+        with_records { db =>
+            assert record_rows(mut db, "sentence; DROP TABLE sentence", 100).is_empty()
+            assert count(mut db, "sentence") == 2
+        }?
+    }
+}
+
+test "a time cell shows its age, and another cell shows its value" {
+
+    assert RecordCell { column: "last_at", value: .Double(NOW - 120.0) }.formatted(NOW) == "2 min"
+    assert RecordCell { column: "last_at", value: .Double(NOW - 2.0 * DAY) }.formatted(NOW) == "2 d"
+    assert RecordCell { column: "uses", value: .Int(3) }.formatted(NOW) == "3"
+    assert RecordCell { column: "weight", value: .Double(1.5) }.formatted(NOW) == "1.50"
+}

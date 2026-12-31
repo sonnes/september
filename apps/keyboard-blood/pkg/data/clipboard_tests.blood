@@ -1,0 +1,182 @@
+namespace data
+
+/// Runs `body` on a history that is on and a database in memory.
+priv fn with_clips(body: (mut ClipboardHistory, mut Database) -> () fails E) needs { std.sys.Fs } fails { bsqlite.Error, E } {
+    in_memory { db =>
+        let h = ClipboardHistory.load(mut db, true, NOW)
+        body(mut h, mut db)?
+    }?
+}
+
+test "the clipboard history keeps the newest copy first, and a copy that it has moves there" {
+    provide { std.sys.Host } {
+        with_clips { h, db =>
+            h.add(mut db, "Ward 7, bed 12", NOW)
+            h.add(mut db, "14 Elm Road", NOW)
+            assert texts(h.items) == ["14 Elm Road", "Ward 7, bed 12"]
+            h.add(mut db, "Ward 7, bed 12", NOW + 60.0)
+            assert texts(h.items) == ["Ward 7, bed 12", "14 Elm Road"]
+            assert h.items[0].date == NOW + 60.0
+        }?
+    }
+}
+
+test "the clipboard history skips empty and blank copies" {
+    provide { std.sys.Host } {
+        with_clips { h, db =>
+            h.add(mut db, "", NOW)
+            h.add(mut db, "  \n\t ", NOW)
+            assert h.items.is_empty()
+        }?
+    }
+}
+
+test "the clipboard history keeps its texts across launches" {
+    provide { std.sys.Host } {
+        with_path { path =>
+            let kept: Vec<TextLogEntry> = []
+            with_file(path) { db =>
+                let h = ClipboardHistory.load(mut db, true, NOW)
+                h.add(mut db, "Ward 7, bed 12", NOW)
+                h.add(mut db, "14 Elm Road", NOW + 60.0)
+                h.add(mut db, "Ward 7, bed 12", NOW + 120.0)
+                kept = h.items.clone()
+            }?
+            with_file(path) { db => assert ClipboardHistory.load(mut db, true, NOW + 120.0).items == kept }?
+        }?
+    }
+}
+
+test "the clipboard history drops texts older than 7 days and keeps the newest 200" {
+    provide { std.sys.Host } {
+        with_clips { h, db =>
+            h.add(mut db, "Last week", NOW - 8.0 * DAY)
+            for i in 0..205 { h.add(mut db, "Text $i", NOW + i.to_f64()) }
+            assert h.items.len() == CLIP_LIMIT
+            assert h.items[0].text == "Text 204"
+            assert !texts(h.items).contains("Last week")
+            assert count(mut db, "clip") == 200
+        }?
+    }
+}
+
+test "a text older than 7 days is gone at the next launch" {
+    provide { std.sys.Host } {
+        with_clips { h, db =>
+            h.add(mut db, "Hello", NOW)
+            assert ClipboardHistory.load(mut db, true, NOW + CLIP_MAX_AGE + 1.0).items.is_empty()
+            assert count(mut db, "clip") == 0
+        }?
+    }
+}
+
+test "clearing the clipboard history empties the list and the table" {
+    provide { std.sys.Host } {
+        with_clips { h, db =>
+            h.add(mut db, "Hello", NOW)
+            h.clear(mut db)
+            assert h.items.is_empty()
+            assert count(mut db, "clip") == 0
+        }?
+    }
+}
+
+test "turning the clipboard history off clears it and keeps no copies" {
+    provide { std.sys.Host } {
+        with_clips { h, db =>
+            h.add(mut db, "Hello", NOW)
+            h.set_enabled(mut db, false)
+            h.add(mut db, "Goodbye", NOW)
+            assert h.items.is_empty()
+            assert count(mut db, "clip") == 0
+        }?
+    }
+}
+
+test "a clipboard history that is off at launch removes the texts of the table" {
+    provide { std.sys.Host } {
+        with_clips { h, db =>
+            h.add(mut db, "Hello", NOW)
+            assert ClipboardHistory.load(mut db, false, NOW).items.is_empty()
+            assert count(mut db, "clip") == 0
+        }?
+    }
+}
+
+test "the clipboard history shows six texts on each page, newest first" {
+    provide { std.sys.Host } {
+        with_clips { h, db =>
+            assert h.page_count() == 1
+            for i in 0..13 { h.add(mut db, "Text $i", NOW) }
+            assert h.page_count() == 3
+            assert texts(h.page(0)) == ["Text 12", "Text 11", "Text 10", "Text 9", "Text 8", "Text 7"]
+            assert texts(h.page(2)) == ["Text 0"]
+            assert h.page(3).len() == 0
+        }?
+    }
+}
+
+test "a copied text shows on one line with a mark at each line break" {
+    let item = TextLogEntry { id: "A", text: "  Dear Dr Patel,\n\nThank you\r\nfor Tuesday \n", date: NOW }
+    assert item.preview() == "Dear Dr Patel, \u{21B5} Thank you \u{21B5} for Tuesday"
+}
+
+test "a dated text shows its age in the short form of the lists" {
+    let item = TextLogEntry { id: "A", text: "Hello", date: NOW }
+    assert item.age(NOW + 30.0) == "now"
+    assert item.age(NOW + 125.0) == "2 min"
+    assert item.age(NOW + 2400.0) == "40 min"
+    assert item.age(NOW + 3.0 * 3600.0) == "3 h"
+}
+
+test "a dated text never prints its text" {
+    let item = TextLogEntry { id: "A", text: "my secret address", date: NOW }
+    assert "$item" == "TextLogEntry(17 characters)"
+}
+
+const PLAIN: str = "public.utf8-plain-text"
+
+/// The text that a poll gives the history, or "" when it gives none.
+priv fn polled(mut w: ClipboardWatcher, change: i64, private: bool, kinds: [str], text: str) -> str {
+    let found = w.poll(change, private, { => kinds.to_vec() }, { => .Some(text.clone()) })
+    if found is .Copied(copied) { copied } else { "" }
+}
+
+test "the watcher gives each new copy of text one time" {
+    let w = ClipboardWatcher.new(0)
+    assert polled(mut w, 1, false, [PLAIN], "Ward 7, bed 12") == "Ward 7, bed 12"
+    assert polled(mut w, 1, false, [PLAIN], "Ward 7, bed 12") == ""
+    assert polled(mut w, 2, false, [PLAIN], "14 Elm Road") == "14 Elm Road"
+}
+
+test "the watcher does not take the text that was on the clipboard at launch" {
+    let w = ClipboardWatcher.new(5)
+    assert w.poll(5, false, { => [PLAIN] }, { => .Some("Before launch") }) is .Same
+}
+
+test "the watcher never reads a copy that a password manager marks, a file, or a private field" {
+    let w = ClipboardWatcher.new(0)
+    let reads: u64 = 0
+    let change: i64 = 0
+    for kind in SKIPPED_TYPES {
+        change += 1
+        let found = w.poll(change, false, { => [PLAIN, kind.clone()] }) { =>
+            reads += 1
+            .Some("hunter2")
+        }
+        assert found is .Skipped
+    }
+    let found = w.poll(change + 1, true, { => [PLAIN] }) { =>
+        reads += 1
+        .Some("hunter2")
+    }
+    assert found is .Skipped
+    assert reads == 0
+}
+
+test "the watcher tells the app about each change of the clipboard" {
+    let w = ClipboardWatcher.new(0)
+    assert w.poll(0, false, { => ["public.png"] }, { => .None }) is .Same
+    assert w.poll(1, false, { => ["public.png"] }, { => .None }) is .Skipped
+    assert w.poll(1, false, { => ["public.png"] }, { => .None }) is .Same
+}

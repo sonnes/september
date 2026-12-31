@@ -1,0 +1,64 @@
+/// The stand-ins and helpers that more than one test file uses.
+namespace data
+
+/// Splits after an end mark that a space and a capital follow.
+layer SentenceSplitter.Fake: SentenceSplitter {
+    fn split(text: str) -> Vec<str> { split_at_capitals(text) }
+}
+
+priv fn split_at_capitals(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let start: u64 = 0
+    let ended = false
+    let spaced = false
+    let at: u64 = 0
+    while at < text.len() {
+        let c = std.text.decode_char(text, at).c
+        if ended && spaced && !is_space(c) && (is_upper(c) || !is_letter(c)) {
+            out.push(text[start..at].clone())
+            start = at
+        }
+        if is_end_mark(c) {
+            ended = true
+            spaced = false
+        } else if is_space(c) {
+            spaced = true
+        } else if !(is_enclosing(c) || c == 0x201D || c == 0x2019) {
+            ended = false
+        }
+        at = std.text.next_grapheme(text, at)
+    }
+    if start < text.len() { out.push(text[start..].clone()) }
+    out
+}
+
+/// Runs `body` on a database in memory, and closes it.
+priv fn in_memory(body: (mut Database) -> () fails E) needs { std.sys.Fs } fails { bsqlite.Error, E } {
+    let db = Database.memory()?
+    defer { Database.close(move db) }
+    body(mut db)?
+}
+
+/// Runs `body` on the database at `path`, and closes it.
+priv fn with_file(path: str, body: (mut Database) -> () fails E) needs { std.sys.Fs } fails { bsqlite.Error, E } {
+    let db = Database.open(path)?
+    defer { Database.close(move db) }
+    body(mut db)?
+}
+
+/// Runs `body` with the path of a database file in a new folder, and removes
+/// the folder.
+priv fn with_path(body: str -> () fails E) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, E } {
+    let dir = std.r#test.TempDir.with_prefix("data")?
+    defer { std.r#test.TempDir.close_quiet(move dir) }
+    let path = dir.join("keyboard.sqlite")?
+    body(path)?
+}
+
+priv fn count(mut db: Database, table: str) -> i64 needs { std.sys.Fs } { first_int(mut db, "SELECT count(*) FROM $table") }
+
+priv fn texts(entries: [TextLogEntry]) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in entries { out.push(e.text.clone()) }
+    out
+}

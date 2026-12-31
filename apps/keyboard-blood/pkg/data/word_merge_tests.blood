@@ -1,0 +1,73 @@
+namespace data
+
+/// The first word of the row after `text`, with no word of the spell checker.
+priv fn first_word(mut m: PersonalModel, text: str, auto_capital: bool, casing: Casing) -> WordCompletion needs { SentenceSplitter } {
+    m.merge([], at_end(text), WORK, auto_capital, casing)[0].clone()
+}
+
+test "the row gives the next words with the case of the sentence and of the modifiers" {
+    provide { SentenceSplitter.Fake } {
+        let m = PersonalModel.new(false)
+        observe_times(mut m, 4, "deploy LittleWork now", WORK)
+        observe_times(mut m, 4, "run smoke checks", WORK)
+
+        let next = first_word(mut m, "please deploy ", true, .None)
+        assert next.word == "LittleWork"
+        assert next.kind == .Next
+        assert next.delete_count() == 0
+        assert next.text_to_type() == "LittleWork "
+        assert first_word(mut m, "please run ", true, .None).word == "smoke"
+        assert first_word(mut m, "please run ", true, .Capitalized).word == "Smoke"
+        assert first_word(mut m, "please deploy ", true, .Uppercased).word == "LITTLEWORK"
+
+        let capital = first_word(mut m, "Done. ", true, .None).word
+        assert capital == "Deploy" || capital == "Run"
+        let small = first_word(mut m, "Done. ", false, .None).word
+        assert small == "deploy" || small == "run"
+
+        let after_mark = first_word(mut m, "deploy,", true, .None)
+        assert after_mark.space_before
+        assert after_mark.text_to_type() == " LittleWork "
+    }
+}
+
+test "the words of the user go before the words of the spell checker" {
+    provide { SentenceSplitter.Fake } {
+        let m = PersonalModel.new(true)
+        observe_times(mut m, 5, "check SeptemberKit tests", WORK)
+        observe_times(mut m, 5, "deploy LittleWork build", WORK)
+        let base = completions_from(plains(["September", "separate"]), at_end("check sep"), .None)
+        let row = m.merge(base, at_end("check sep"), WORK, true, .None)
+        assert row[0].word == "SeptemberKit"
+        assert names(row).contains("separate")
+        assert first_word(mut m, "deploy li", true, .Capitalized).word == "LittleWork"
+        assert first_word(mut m, "deploy li", true, .Uppercased).word == "LITTLEWORK"
+    }
+}
+
+test "the corrections, the emoji, and the ends of a number of the spell checker stay" {
+    provide { SentenceSplitter.Fake } {
+        let m = PersonalModel.new(true)
+        let typo = at_end("I recieve")
+        let fixed = m.merge(completions_from(plains(["receive"]), typo, .None), typo, WORK, true, .None)
+        assert fixed[0].word == "receive"
+        assert fixed[0].kind == .Correction
+
+        let pizza = at_end("I love pizza")
+        let emoji = completions_from([WordCandidate { text: "\u{1F355}", emoji: true }], pizza, .None)
+        assert names(m.merge(emoji, pizza, CHAT, true, .None)).contains("\u{1F355}")
+
+        let wait = at_end("Wait 5")
+        m.observe("Meet at 5ish", CHAT)
+        let range: Option<TextRange> = .Some(TextRange { at: 5, len: 1 })
+        let row = m.merge(completions_from([WordCandidate { text: "5pm ", range }], wait, .None), wait, CHAT, true, .None)
+        assert names(row) == ["5pm", "5ish"]
+        assert row[0].replaced_text() == "5"
+    }
+}
+
+test "a word after an opener or a quote at the start of a sentence gets a capital" {
+    for before in ["", "Done. ", "Done.\u{201D} ", "(", "Hi\n", "Why? "] { assert starts_sentence(before, true) }
+    for before in ["and ", "and (", "and, ", "it's"] { assert !starts_sentence(before, true) }
+    assert !starts_sentence("", false)
+}

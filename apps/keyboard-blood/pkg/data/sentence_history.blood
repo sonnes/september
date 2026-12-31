@@ -1,0 +1,207 @@
+namespace data
+
+/// The uses of one sentence in one app, or in Talk mode.
+@derive(std.Eq, std.Show)
+pub struct ContextUse { pub context: str, pub uses: u64, pub last_at: f64 }
+
+/// One stored sentence. The text is private: `Show` gives only the length.
+@derive(std.Eq)
+pub struct StoredSentence { text: str, uses: u64, last_at: f64, contexts: Vec<ContextUse> }
+
+impl std.Show for StoredSentence {
+    fn show(s: StoredSentence, mut out: str) {
+        out.push("StoredSentence(${std.text.grapheme_count(s.text)} characters, uses: ${s.uses})")
+    }
+}
+
+/// The most sentences that the history keeps.
+pub const SENTENCE_LIMIT: u64 = 10_000
+/// A longer sentence is not kept. It is usually pasted text.
+pub const SENTENCE_MAX_CHARACTERS: u64 = 500
+/// A use loses half its weight in this time, in seconds.
+priv const SENTENCE_HALF_LIFE: f64 = 1_209_600.0
+/// The most rows that one search ranks.
+priv const SENTENCE_CANDIDATES: i64 = 200
+
+/// The hashes of the sentences that a field already counted. It holds no text.
+pub struct Counted { priv hashes: Set<str> }
+
+pub fn Counted.new() -> Counted { Counted { hashes: Set.new() } }
+
+/// The sentences that the user sent or spoke, in the `sentence` table. Each
+/// sentence has one row with its uses. The sentences are private: never log or
+/// print them. While the history is off, it holds no sentence and takes none.
+@derive(Copy)
+pub struct SentenceHistory { priv enabled: bool, priv limit: u64, priv count: u64 }
+
+/// `enabled` is `Settings.sentence_history`.
+pub fn SentenceHistory.load(mut db: Database, enabled: bool, limit: u64) -> SentenceHistory needs { std.sys.Fs } {
+    SentenceHistory { enabled, limit, count: sentence_count(mut db) }
+}
+
+pub fn SentenceHistory.is_enabled(h: SentenceHistory) -> bool { h.enabled }
+pub fn SentenceHistory.len(h: SentenceHistory) -> u64 { h.count }
+
+/// Turns the history on or off. Off removes every sentence.
+pub fn SentenceHistory.set_enabled(mut h: SentenceHistory, mut db: Database, on: bool) needs { std.sys.Fs } {
+    h.enabled = on
+    if !on { h.clear(mut db) }
+}
+
+pub fn SentenceHistory.clear(mut h: SentenceHistory, mut db: Database) needs { std.sys.Fs } {
+    db.execute("DELETE FROM sentence", []) ?? ()
+    h.count = sentence_count(mut db)
+}
+
+/// Splits a sent text into lines and then into sentences, and keeps each
+/// sentence that holds a letter and is not in `counted`. Adds each kept
+/// sentence to `counted`, and gives them.
+pub fn SentenceHistory.record(
+    mut h: SentenceHistory,
+    mut db: Database,
+    text: str,
+    context: str,
+    mut counted: Counted,
+    now: f64,
+) -> Vec<str> needs { SentenceSplitter, std.sys.Fs } {
+    if !h.enabled { return [] }
+    let sentences = kept_sentences(text, mut counted)
+    if sentences.is_empty() { return [] }
+    db.transaction { db =>
+        for sentence in sentences {
+            let key = sentence_key(sentence, true)
+            db.execute(
+                """
+                INSERT INTO sentence (text, key, uses, first_at, last_at) VALUES (?, ?, 1, ?, ?)
+                ON CONFLICT (key) DO UPDATE SET text = excluded.text, uses = uses + 1, last_at = excluded.last_at
+                """,
+                [.Text(sentence.clone()), .Text(key.clone()), .Double(now), .Double(now)],
+            )?
+            db.execute(
+                """
+                INSERT INTO sentence_context (sentence_id, context, uses, last_at)
+                SELECT id, ?, 1, ? FROM sentence WHERE key = ?
+                ON CONFLICT (sentence_id, context) DO UPDATE SET uses = uses + 1, last_at = excluded.last_at
+                """,
+                [.Text(context.clone()), .Double(now), .Text(key)],
+            )?
+        }
+        db.execute(
+            "DELETE FROM sentence WHERE id IN (SELECT id FROM sentence ORDER BY last_at DESC LIMIT -1 OFFSET ?)",
+            [.Int(h.limit.to_i64())],
+        )?
+    } ?? ()
+    h.count = sentence_count(mut db)
+    sentences
+}
+
+/// Each stored sentence with its uses by context, the oldest use first.
+pub fn SentenceHistory.all(h: SentenceHistory, mut db: Database) -> Vec<StoredSentence> needs { std.sys.Fs } {
+    if !h.enabled { return [] }
+    let contexts: Map<i64, Vec<ContextUse>> = Map.new()
+    let uses_sql = "SELECT sentence_id, context, uses, last_at FROM sentence_context ORDER BY last_at DESC, context ASC"
+    for row in db.query(uses_sql, []) ?? [] {
+        let .Some(id) = row[0].int() else { continue }
+        let .Some(context) = row[1].text() else { continue }
+        let .Some(uses) = row[2].int() else { continue }
+        let .Some(last_at) = row[3].double() else { continue }
+        contexts.push_entry(id, ContextUse { context, uses: uses.to_u64(), last_at })
+    }
+    let out: Vec<StoredSentence> = []
+    for row in db.query("SELECT id, text, uses, last_at FROM sentence ORDER BY last_at ASC, id ASC", []) ?? [] {
+        let .Some(id) = row[0].int() else { continue }
+        let .Some(text) = row[1].text() else { continue }
+        let .Some(uses) = row[2].int() else { continue }
+        let .Some(last_at) = row[3].double() else { continue }
+        out.push(StoredSentence { text, uses: uses.to_u64(), last_at, contexts: contexts.remove(id) ?? [] })
+    }
+    out
+}
+
+/// The sentences that continue the sentence at the end of `typed`, best first.
+/// A sentence that `typed` already holds in full is not a match.
+pub fn SentenceHistory.matches(h: SentenceHistory, mut db: Database, typed: str, limit: u64, now: f64) -> Vec<str> needs { SentenceSplitter, std.sys.Fs } {
+    if !h.enabled { return [] }
+    let .Some(fragment) = sentence_fragment(typed) else { return [] }
+    let prefix = sentence_key(fragment, false)
+    let rows = db.query(
+        "SELECT text, uses, last_at FROM sentence WHERE key >= ? AND key < ? AND key != ? ORDER BY last_at DESC LIMIT ?",
+        [.Text(prefix.clone()), .Text("$prefix\u{10FFFF}"), .Text(sentence_key(fragment, true)), .Int(SENTENCE_CANDIDATES)],
+    ) ?? []
+    let ranked: Vec<(str, f64)> = []
+    for row in rows {
+        let .Some(text) = row[0].text() else { continue }
+        let .Some(uses) = row[1].double() else { continue }
+        let .Some(last_at) = row[2].double() else { continue }
+        ranked.push((text, uses * half_life_decay(now - last_at, SENTENCE_HALF_LIFE)))
+    }
+    ranked.sort_by { a, b => highest_first(a.1, b.1) }
+    let out: Vec<str> = []
+    for r in ranked { if out.len() < limit { out.push(r.0.clone()) } }
+    out
+}
+
+priv fn sentence_count(mut db: Database) -> u64 needs { std.sys.Fs } { first_int(mut db, "SELECT count(*) FROM sentence").to_u64() }
+
+priv fn kept_sentences(text: str, mut counted: Counted) -> Vec<str> needs { SentenceSplitter } {
+    let out: Vec<str> = []
+    for line in split_lines(text) {
+        for part in SentenceSplitter.split(line) {
+            let sentence = collapsed(part)
+            if !has_letter(sentence) || std.text.grapheme_count(sentence) > SENTENCE_MAX_CHARACTERS { continue }
+            if counted.hashes.insert(std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(sentence_key(sentence, true))))) { out.push(sentence) }
+        }
+    }
+    out
+}
+
+/// The sentence that the user types at the end of `typed`, or `.None` when it
+/// holds no letter or when `typed` ends a sentence.
+priv fn sentence_fragment(typed: str) -> Option<str> needs { SentenceSplitter } {
+    // A longer sentence is never a match, so the splitter reads only the end
+    // of a long text.
+    let start = typed.len()
+    for _ in 0..SENTENCE_MAX_CHARACTERS + 1 { if start > 0 { start = std.text.prev_grapheme(typed, start) } }
+    let parts = SentenceSplitter.split(typed[start..].clone())
+    if parts.is_empty() { return .None }
+    let last = parts[parts.len() - 1].clone()
+    if !has_letter(last) { return .None }
+    let body = trim_space(last)
+    let end = drop_trailing(body) { c => c == '"' || c == '\'' || c == ')' || c == 0x201D || c == 0x2019 }
+    if last_char(end) is .Some(c) { if is_end_mark(c) { return .None } }
+    .Some(last)
+}
+
+priv fn is_end_mark(c: std.text.Char) -> bool { c == '.' || c == '!' || c == '?' || c == 0x2026 }
+
+priv fn is_enclosing(c: std.text.Char) -> bool {
+    c == '\'' || c == '"' || c == '(' || c == ')' || c == '[' || c == ']' || c == '{' || c == '}'
+}
+
+/// The form of a sentence that the search compares: NFKC, lowercase, straight
+/// quotes, one ellipsis for three dots, and one space between words. The
+/// quotes and brackets at the start go, and a full sentence also loses its end
+/// marks. A fragment keeps its end and one space there, so that "I would "
+/// does not find "I wouldn't".
+priv fn sentence_key(text: str, full: bool) -> str {
+    let lowered = std.text.lower(nfkc(text))
+    let form = ""
+    let dots: u64 = 0
+    for c in std.text.chars(lowered) {
+        if c == '.' {
+            dots += 1
+            continue
+        }
+        push_dots(mut form, dots)
+        dots = 0
+        if c == 0x2018 || c == 0x2019 { form.push("'") } else if c == 0x201C || c == 0x201D { form.push("\"") } else { std.text.push_char(mut form, c) }
+    }
+    push_dots(mut form, dots)
+    let words = drop_leading(collapsed(form)) { c => is_enclosing(c) || c == ' ' }
+    if full { return drop_trailing(words) { c => is_enclosing(c) || is_end_mark(c) || c == ' ' } }
+    if !words.is_empty() && ends_with_space(text) { "$words " } else { words }
+}
+
+priv fn push_dots(mut out: str, dots: u64) {
+    if dots >= 3 { out.push("\u{2026}") } else { for _ in 0..dots { out.push(".") } }
+}

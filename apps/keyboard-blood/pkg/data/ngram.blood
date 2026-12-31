@@ -1,0 +1,189 @@
+/// A word model of order 5 with interpolated Modified Kneser-Ney smoothing.
+namespace data
+
+/// The start of a sentence.
+priv const BOS: u32 = 0
+/// The end of a sentence.
+priv const EOS: u32 = 1
+/// A word that the vocabulary does not have.
+priv const UNKNOWN: u32 = 0xFFFF_FFFF
+/// No node.
+priv const NONE: u32 = 0xFFFF_FFFF
+
+/// The discount after one word.
+priv const DISCOUNT_2: f64 = 0.6
+/// The discount after two to four words.
+priv const DISCOUNT_3: f64 = 0.75
+
+/// The last words before a word, 1 to 4 of them, the oldest first.
+@derive(Copy, std.Eq, std.Hash)
+priv struct ContextKey { len: u32, a: u32, b: u32, c: u32, d: u32 }
+
+/// The key of the last `len` tokens of `tokens`.
+priv fn context_key(tokens: [u32], len: u64) -> ContextKey {
+    let at = tokens.len() - len
+    ContextKey {
+        len: len.to_u32(),
+        a: tokens[at],
+        b: if len > 1 { tokens[at + 1] } else { 0 },
+        c: if len > 2 { tokens[at + 2] } else { 0 },
+        d: if len > 3 { tokens[at + 3] } else { 0 },
+    }
+}
+
+/// The words that came after one context. The edges of a node are a linked
+/// list, the newest first.
+@derive(Copy)
+priv struct NgramNode { total: f64, subtracted: f64, first_edge: u32 }
+
+@derive(Copy)
+priv struct NgramEdge { token: u32, weight: f64, next: u32 }
+
+priv struct NgramTable {
+    /// The weight of each token, by ID.
+    unigrams: Vec<f64>,
+    total: f64,
+    /// The weight of the words, without the ends of the sentences.
+    content: f64,
+    /// The count of different tokens before each token, by ID.
+    left: Vec<u32>,
+    bigrams: u64,
+    ids: Map<ContextKey, u32>,
+    nodes: Vec<NgramNode>,
+    edge_ids: Map<u64, u32>,
+    edges: Vec<NgramEdge>,
+    top: Vec<u32>,
+    top_is_old: bool,
+}
+
+priv fn new_table() -> NgramTable {
+    NgramTable {
+        unigrams: [],
+        total: 0.0,
+        content: 0.0,
+        left: [],
+        bigrams: 0,
+        ids: Map.new(),
+        nodes: [],
+        edge_ids: Map.new(),
+        edges: [],
+        top: [],
+        top_is_old: false,
+    }
+}
+
+priv fn count_token(mut t: NgramTable, token: u32, weight: f64) {
+    let i = token.to_u64()
+    while t.unigrams.len() <= i {
+        t.unigrams.push(0.0)
+        t.left.push(0)
+    }
+    t.unigrams[i] += weight
+    t.total += weight
+    if token != EOS { t.content += weight }
+    t.top_is_old = true
+}
+
+/// Adds a sentence, from `BOS` to `EOS`.
+priv fn observe_tokens(mut t: NgramTable, tokens: [u32], weight: f64) {
+    if weight <= 0.0 || tokens.len() < 2 { return }
+    for i in 1..tokens.len() {
+        count_token(mut t, tokens[i], weight)
+        for len in 1..=std.num.min(4, i) { count_edge(mut t, context_key(tokens[..i], len), tokens[i], weight) }
+    }
+}
+
+priv fn count_edge(mut t: NgramTable, key: ContextKey, token: u32, weight: f64) {
+    let node = if t.ids.get_view(key) is .Some(found) { found.to_u64() } else {
+        t.nodes.push(NgramNode { total: 0.0, subtracted: 0.0, first_edge: NONE })
+        t.ids.insert(key, (t.nodes.len() - 1).to_u32())
+        t.nodes.len() - 1
+    }
+    let edge_key = node * 0x1_0000_0000 + token.to_u64()
+    let edge = if t.edge_ids.get_view(edge_key) is .Some(found) { found.to_u64() } else {
+        t.edges.push(NgramEdge { token, weight: 0.0, next: t.nodes[node].first_edge })
+        let made = t.edges.len() - 1
+        t.nodes[node].first_edge = made.to_u32()
+        t.edge_ids.insert(edge_key, made.to_u32())
+        if key.len == 1 {
+            t.left[token.to_u64()] += 1
+            t.bigrams += 1
+        }
+        made
+    }
+    let discount = discount_after(key.len)
+    let old = t.edges[edge].weight
+    t.edges[edge].weight = old + weight
+    t.nodes[node].total += weight
+    t.nodes[node].subtracted += std.f64.min(discount, 0.5 * (old + weight)) - std.f64.min(discount, 0.5 * old)
+}
+
+priv fn discount_after(len: u32) -> f64 { if len == 1 { DISCOUNT_2 } else { DISCOUNT_3 } }
+
+/// The nodes of the last 1, 2, 3, and 4 words of a context, or `NONE`.
+@derive(Copy)
+priv struct NodeChain { nodes: [u32; 4] }
+
+priv fn chain_of(t: NgramTable, context: [u32]) -> NodeChain {
+    let chain = NodeChain { nodes: [NONE, NONE, NONE, NONE] }
+    for len in 1..=std.num.min(4, context.len()) {
+        // A longer context also holds the unknown word.
+        if context[context.len() - len] == UNKNOWN { break }
+        if t.ids.get_view(context_key(context, len)) is .Some(node) { chain.nodes[len - 1] = node }
+    }
+    chain
+}
+
+/// The probability of `token` after the context of `chain`.
+priv fn probability(t: NgramTable, chain: NodeChain, token: u32) -> f64 {
+    let i = token.to_u64()
+    let known = i < t.unigrams.len()
+    let unigram = if known && t.total > 0.0 { t.unigrams[i] / t.total } else { 0.0 }
+    let p = unigram
+    if t.bigrams > 0 {
+        p = 0.02 * unigram
+        if known { p += 0.98 * t.left[i].to_f64() / t.bigrams.to_f64() }
+    }
+    for k in 0..4 {
+        if chain.nodes[k] == NONE { continue }
+        let node = chain.nodes[k].to_u64()
+        let total = t.nodes[node].total
+        let first: f64 = 0.0
+        if t.edge_ids.get_view(node * 0x1_0000_0000 + token.to_u64()) is .Some(edge) {
+            let weight = t.edges[edge.to_u64()].weight
+            first = std.f64.max(weight - std.f64.min(discount_after(k.to_u32() + 1), 0.5 * weight), 0.0) / total
+        }
+        p = first + t.nodes[node].subtracted / total * p
+    }
+    p
+}
+
+/// Adds each token that came after the context of `chain` to `out`.
+priv fn add_followers(t: NgramTable, chain: NodeChain, mut out: Set<u32>) {
+    for k in 0..4 {
+        if chain.nodes[k] == NONE { continue }
+        let edge = t.nodes[chain.nodes[k].to_u64()].first_edge
+        while edge != NONE {
+            let e = t.edges[edge.to_u64()]
+            out.insert(e.token)
+            edge = e.next
+        }
+    }
+}
+
+/// Adds the `limit` words that follow the most different words to `out`.
+priv fn add_top_words(mut t: NgramTable, limit: u64, mut out: Set<u32>) {
+    if t.top_is_old {
+        let all: Vec<u32> = []
+        for i in 2..std.num.max(2, t.unigrams.len()) { if t.unigrams[i] > 0.0 { all.push(i.to_u32()) } }
+        all.sort_by { x, y =>
+            let i = x.to_u64()
+            let j = y.to_u64()
+            if t.left[i] != t.left[j] { t.left[j].cmp(t.left[i]) } else { highest_first(t.unigrams[i], t.unigrams[j]) }
+        }
+        all.truncate(96)
+        t.top = all
+        t.top_is_old = false
+    }
+    for i in 0..std.num.min(limit, t.top.len()) { out.insert(t.top[i]) }
+}

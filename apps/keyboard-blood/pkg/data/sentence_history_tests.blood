@@ -1,0 +1,249 @@
+namespace data
+
+/// Runs `body` on a history that is on and a database in memory.
+priv fn with_history(limit: u64, body: (mut SentenceHistory, mut Database) -> () fails E) needs { std.sys.Fs } fails { bsqlite.Error, E } {
+    in_memory { db =>
+        let h = SentenceHistory.load(mut db, true, limit)
+        body(mut h, mut db)?
+    }?
+}
+
+/// Sends `text` with a new set of counted sentences.
+priv fn send(mut h: SentenceHistory, mut db: Database, text: str, context: str, now: f64) needs { SentenceSplitter, std.sys.Fs } {
+    let counted = Counted.new()
+    let _ = h.record(mut db, text, context, mut counted, now)
+}
+
+test "a sent text goes into the history one sentence at a time" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        with_history(100) { h, db =>
+            send(mut h, mut db, "Hi there. How are you? I am fine!", "", NOW)
+            assert h.len() == 3
+            assert h.matches(mut db, "How", 3, NOW) == ["How are you?"]
+            assert h.matches(mut db, "I am", 3, NOW) == ["I am fine!"]
+        }?
+    }
+}
+
+test "the search uses only the sentence at the caret" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        with_history(100) { h, db =>
+            send(mut h, mut db, "I would like a cup of tea.", "", NOW)
+            assert h.matches(mut db, "Thanks. I would", 3, NOW) == ["I would like a cup of tea."]
+            for typed in ["Thanks. ", "Thanks.", ""] { assert h.matches(mut db, typed, 3, NOW).is_empty() }
+        }?
+    }
+}
+
+test "the search ignores case, extra spaces, and the form of the apostrophe" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        with_history(100) { h, db =>
+            send(mut h, mut db, "I don't  want  tea.", "", NOW)
+            assert h.matches(mut db, "i DON\u{2019}T want t", 3, NOW) == ["I don't want tea."]
+        }?
+    }
+}
+
+test "one sentence with other case, quotes, end marks, and spaces gives one key" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        with_history(100) { h, db =>
+            for text in ["I'm fine.", "i\u{2019}m  fine!", "\u{201C}I'm fine\u{201D}", "(I'm fine...)"] {
+                send(mut h, mut db, text, "", NOW)
+            }
+            assert h.len() == 1
+            // The row keeps the last form.
+            assert h.matches(mut db, "I'm", 3, NOW) == ["(I'm fine...)"]
+        }?
+    }
+}
+
+test "the key folds compatibility forms and three dots into one ellipsis" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        with_history(100) { h, db =>
+            for text in ["Wait... what?", "Wait\u{2026} what?", "\u{FF37}ait... what?"] { send(mut h, mut db, text, "", NOW) }
+            assert h.len() == 1
+        }?
+    }
+}
+
+test "a sent text with two lines and no end mark gives two sentences" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        with_history(100) { h, db =>
+            send(mut h, mut db, "Hello there\nSee you soon", "", NOW)
+            assert h.len() == 2
+            assert h.matches(mut db, "See", 3, NOW) == ["See you soon"]
+            assert h.matches(mut db, "Hello", 3, NOW) == ["Hello there"]
+        }?
+    }
+}
+
+test "a space after a word matches only the full word" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        with_history(100) { h, db =>
+            send(mut h, mut db, "I would like tea. I wouldn't go.", "", NOW)
+            assert h.matches(mut db, "I would ", 3, NOW) == ["I would like tea."]
+        }?
+    }
+}
+
+test "a sentence that the field already holds is not a match" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        with_history(100) { h, db =>
+            send(mut h, mut db, "Yes please.", "", NOW)
+            assert h.matches(mut db, "Yes please.", 3, NOW).is_empty()
+            // The end mark is not part of the key.
+            assert h.matches(mut db, "yes please", 3, NOW).is_empty()
+            assert h.matches(mut db, "yes pl", 3, NOW) == ["Yes please."]
+        }?
+    }
+}
+
+test "a sentence that the user sends again gets one more use and keeps its last form" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        with_history(100) { h, db =>
+            send(mut h, mut db, "see you soon.", "", NOW)
+            send(mut h, mut db, "See you soon. See you later.", "", NOW + 60.0)
+            assert h.len() == 2
+            assert h.matches(mut db, "See you", 3, NOW + 60.0) == ["See you soon.", "See you later."]
+        }?
+    }
+}
+
+test "a sentence counts one time for each set of counted sentences" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        with_history(100) { h, db =>
+            let counted = Counted.new()
+            assert h.record(mut db, "See you soon.", "", mut counted, NOW) == ["See you soon."]
+            assert h.record(mut db, "See you soon. Bye now.", "", mut counted, NOW) == ["Bye now."]
+            assert h.all(mut db)[0].uses == 1
+        }?
+    }
+}
+
+test "the matches rank by uses, and old uses count less" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        with_history(100) { h, db =>
+            for _ in 0..3 { send(mut h, mut db, "Can you call me?", "", NOW) }
+            send(mut h, mut db, "Can we go now?", "", NOW)
+            assert h.matches(mut db, "Can", 3, NOW) == ["Can you call me?", "Can we go now?"]
+            let later = NOW + 60.0 * DAY
+            send(mut h, mut db, "Can we go now?", "", later)
+            send(mut h, mut db, "Can I help?", "", later)
+            // Three uses two months ago count less than one use today.
+            assert h.matches(mut db, "Can", 3, later) == ["Can we go now?", "Can I help?", "Can you call me?"]
+        }?
+    }
+}
+
+test "the matches stop at the limit" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        with_history(100) { h, db =>
+            send(mut h, mut db, "Go one. Go two. Go three. Go four.", "", NOW)
+            assert h.matches(mut db, "Go", 2, NOW).len() == 2
+        }?
+    }
+}
+
+test "the history keeps the newest sentences up to its limit" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        with_history(2) { h, db =>
+            send(mut h, mut db, "One a.", "", NOW)
+            send(mut h, mut db, "One b.", "", NOW + 1.0)
+            send(mut h, mut db, "One c.", "", NOW + 2.0)
+            assert h.len() == 2
+            assert h.matches(mut db, "One", 3, NOW + 3.0) == ["One c.", "One b."]
+        }?
+    }
+}
+
+test "a sentence with no letter or with more than 500 characters is not kept" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        with_history(100) { h, db =>
+            send(mut h, mut db, "42. :)", "", NOW)
+            let long = ""
+            for _ in 0..501 { long.push("a") }
+            send(mut h, mut db, "$long.", "", NOW)
+            assert h.len() == 0
+        }?
+    }
+}
+
+test "clear removes every sentence" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        with_history(100) { h, db =>
+            send(mut h, mut db, "Hello there.", "", NOW)
+            h.clear(mut db)
+            assert h.len() == 0
+            assert h.matches(mut db, "Hello", 3, NOW).is_empty()
+        }?
+    }
+}
+
+test "turning the history off removes every sentence, and it keeps nothing" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        with_history(100) { h, db =>
+            send(mut h, mut db, "Hello there.", "", NOW)
+            h.set_enabled(mut db, false)
+            assert count(mut db, "sentence") == 0
+            send(mut h, mut db, "Hello again.", "", NOW)
+            assert h.len() == 0
+            assert h.matches(mut db, "Hello", 3, NOW).is_empty()
+        }?
+    }
+}
+
+test "the sentences of a history file stay across launches" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        with_path { path =>
+            with_file(path) { db =>
+                let h = SentenceHistory.load(mut db, true, 100)
+                send(mut h, mut db, "Good night.", "", NOW)
+            }?
+            with_file(path) { db =>
+                let h = SentenceHistory.load(mut db, true, 100)
+                assert h.len() == 1
+                assert h.matches(mut db, "Good", 3, NOW) == ["Good night."]
+            }?
+        }?
+    }
+}
+
+test "the history records uses by context and reads all sentences with their contexts" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        with_history(100) { h, db =>
+            send(mut h, mut db, "Check status.", "com.apple.Terminal", 0.0)
+            send(mut h, mut db, "Check status.", "com.apple.Terminal", 30.0)
+            send(mut h, mut db, "Check status.", "in.littlework.app", 60.0)
+            send(mut h, mut db, "Could I have water?", "talk", 90.0)
+            send(mut h, mut db, "Plain note.", "", 120.0)
+            let stored = h.all(mut db)
+            assert stored == [
+                StoredSentence { text: "Check status.", uses: 3, last_at: 60.0, contexts: [
+                    ContextUse { context: "in.littlework.app", uses: 1, last_at: 60.0 },
+                    ContextUse { context: "com.apple.Terminal", uses: 2, last_at: 30.0 },
+                ] },
+                StoredSentence { text: "Could I have water?", uses: 1, last_at: 90.0, contexts: [
+                    ContextUse { context: "talk", uses: 1, last_at: 90.0 },
+                ] },
+                StoredSentence { text: "Plain note.", uses: 1, last_at: 120.0, contexts: [
+                    ContextUse { context: "", uses: 1, last_at: 120.0 },
+                ] },
+            ]
+            assert "${stored[0]}" == "StoredSentence(13 characters, uses: 3)"
+        }?
+    }
+}
+
+test "pruning and clearing the history also remove the rows of sentence_context" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        with_history(2) { h, db =>
+            send(mut h, mut db, "First sentence.", "com.apple.Terminal", 0.0)
+            send(mut h, mut db, "Second sentence.", "in.littlework.app", 10.0)
+            send(mut h, mut db, "Third sentence.", "talk", 20.0)
+            assert db.query("SELECT context FROM sentence_context ORDER BY last_at ASC", [])? == [[.Text("in.littlework.app")], [.Text("talk")]]
+            h.clear(mut db)
+            assert h.all(mut db).is_empty()
+            assert count(mut db, "sentence_context") == 0
+        }?
+    }
+}

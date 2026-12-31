@@ -1,0 +1,787 @@
+namespace data
+
+/// What the engine asked of macOS.
+priv struct MacLog {
+    words: Vec<u64>,
+    sentences: Vec<u64>,
+    responses: Vec<str>,
+}
+
+priv service MacProbe { fn log() -> MacLog; }
+
+/// The spell checker and Apple Intelligence. They answer nothing on their own:
+/// a test gives each answer to the engine.
+priv layer FakeMac(state: Availability): SpellChecker, SentenceModel, MacProbe {
+    let log: std.sync.Shared<std.sync.Mutex<MacLog>> = std.sync.Shared.new_mutex<MacLog>(MacLog { words: [], sentences: [], responses: [] })
+
+    fn find_words(_request: CandidateRequest, id: u64) {
+        std.sync.Shared.with_mutex<MacLog, ()>(log, |mut l: MacLog| { l.words.push(id) })
+    }
+    fn record(response: WordResponse, word: WordCompletion) {
+        let name = if response is .Accepted { "accepted" } else { "edited" }
+        std.sync.Shared.with_mutex<MacLog, ()>(log, |mut l: MacLog| { l.responses.push("$name ${word.word}") })
+    }
+    fn availability() -> Availability { state }
+    fn ask(_prompt: SuggestionPrompt, id: u64) {
+        std.sync.Shared.with_mutex<MacLog, ()>(log, |mut l: MacLog| { l.sentences.push(id) })
+    }
+    fn log() -> MacLog {
+        let out = MacLog { words: [], sentences: [], responses: [] }
+        std.sync.Shared.with_mutex<MacLog, ()>(log, |mut l: MacLog| { out = l.clone() })
+        out
+    }
+}
+
+const TEA: [str; 4] = ["I would like a cup of tea, please.", "I would like a cup of coffee now.", "I would like a custard tart.", "I would like a cushion."]
+const SENT: [str; 6] = ["I would like a cup of tea, please.", "I would like a cup of tea, please.", "I would like a cup of tea, please.", "I would like a cushion.", "I would like a cushion.", "I would like a cupcake."]
+
+/// Runs `body` on an engine whose history holds `sent`.
+priv fn with_engine(sent: [str], settings: Settings, body: (mut Engine, mut Database) -> () fails E) needs { SentenceSplitter, SentenceModel, std.sys.Fs } fails { bsqlite.Error, E } {
+    in_memory { db =>
+        let h = SentenceHistory.load(mut db, true, SENTENCE_LIMIT)
+        for s in sent { send(mut h, mut db, s, "", NOW) }
+        let e = Engine.new(mut db, h, PersonalModel.new(false), settings, NOW)
+        body(mut e, mut db)?
+    }?
+}
+
+/// A field of another app with the caret at the end.
+priv fn mirrored(text: str) -> FieldState { FieldState { input: .Mirrored { text: text.clone(), caret: utf16_len(text), selection: 0 } } }
+priv fn echo(text: str) -> FieldState { FieldState { input: .Local { text: text.clone() } } }
+priv fn talk(text: str, said: [str]) -> FieldState { FieldState { input: .Local { text: text.clone() }, mode: .Talk, said: said.to_vec() } }
+
+/// Gives an empty field, then `field`, so that the engine sees typing.
+priv fn types(mut e: Engine, mut db: Database, field: FieldState) needs { SentenceSplitter, SpellChecker, std.sys.Fs } {
+    let empty = field.clone()
+    empty.input = if field.input is .Mirrored { .. } { .Mirrored { text: "", caret: 0, selection: 0 } } else { .Local { text: "" } }
+    empty.screen = .None
+    e.update(mut db, empty, NOW)
+    e.update(mut db, field, NOW)
+}
+
+/// The spell checker answers the last request with "cup".
+priv fn finds_cup(mut e: Engine) needs { SentenceSplitter, MacProbe } {
+    let asked = MacProbe.log().words
+    if !asked.is_empty() { e.words_found(asked[asked.len() - 1], [WordCandidate { text: "cup " }]) }
+}
+
+/// The delay ends, and the model answers a request that waits.
+priv fn answers(mut e: Engine, sentences: Option<Vec<str>>) needs { SentenceModel, MacProbe } {
+    let before = MacProbe.log().sentences.len()
+    e.tick(NOW + REQUEST_DELAY)
+    let asked = MacProbe.log().sentences
+    if asked.len() > before { e.sentences_found(asked[asked.len() - 1], sentences, NOW + 1.0) }
+}
+
+priv fn requests() -> u64 needs { MacProbe } { MacProbe.log().sentences.len() }
+
+/// The context of the last request for sentences.
+priv fn asked_of(e: Engine) -> PredictionContext {
+    if e.trace is .Some(t) { t.context.clone() } else { at_end("") }
+}
+
+/// The sentence of each place, and "-" for an empty place.
+priv fn shown(rows: [Option<PredictionStripe>]) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in rows { out.push(if r is .Some(s) { s.prediction.clone() } else { "-" }) }
+    out
+}
+
+priv fn all_rows(e: Engine) -> Vec<str> {
+    let out = shown(e.history_rows)
+    for r in shown(e.model_rows) { out.push(r.clone()) }
+    out
+}
+
+priv fn first_text(rows: [Option<PredictionStripe>], tile: u64) -> str {
+    if !rows.is_empty() && rows[0] is .Some(s) { s.text_through(tile) ?? "-" } else { "-" }
+}
+
+test "the engine shows three predictions after the delay, best first" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            types(mut e, mut db, mirrored("I would like a "))
+            assert all_rows(e).is_empty()
+            assert e.due() == .Some(NOW + REQUEST_DELAY)
+            e.tick(NOW + REQUEST_DELAY / 2.0)
+            assert requests() == 0
+            answers(mut e, .Some(TEA.to_vec()))
+            assert all_rows(e) == TEA[0..3].to_vec()
+            assert first_text(e.model_rows, 2) == "cup of tea, "
+            assert e.due() is .None
+        }?
+    }
+}
+
+test "the words do not wait for the sentence delay or for typing" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            e.update(mut db, mirrored("I would like a cu"), NOW)
+            finds_cup(mut e)
+            assert names(e.words) == ["cup"]
+            assert all_rows(e).is_empty()
+        }?
+    }
+}
+
+test "while new words load, the old words that still complete the word stay" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            e.update(mut db, mirrored("I would like a cu"), NOW)
+            finds_cup(mut e)
+            e.update(mut db, echo("I would like a c"), NOW)
+            assert e.words.len() == 1
+            assert e.words[0].text_to_type() == "up "
+            // A word that no longer fits must not type wrong letters.
+            e.update(mut db, echo("I would like a cx"), NOW)
+            assert e.words.is_empty()
+        }?
+    }
+}
+
+test "a space clears the words of the last word at once" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            e.update(mut db, mirrored("I would like a cu"), NOW)
+            finds_cup(mut e)
+            e.update(mut db, echo("I would like a cu "), NOW)
+            assert e.words.is_empty()
+        }?
+    }
+}
+
+test "the answer to an old word request drops" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            e.update(mut db, mirrored("I would like a cu"), NOW)
+            let old = MacProbe.log().words[0]
+            e.update(mut db, mirrored("I would like a cus"), NOW)
+            e.words_found(old, [WordCandidate { text: "custard " }])
+            assert e.words.is_empty()
+        }?
+    }
+}
+
+test "Return records a picked word that the text still holds as accepted, one time" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            e.update(mut db, mirrored("I would like a cu"), NOW)
+            finds_cup(mut e)
+            let word = e.words[0].clone()
+            e.word_picked(word)
+            e.update(mut db, echo("I would like a cup "), NOW)
+            e.submit(mut db, true, NOW)
+            e.submit(mut db, true, NOW)
+            assert MacProbe.log().responses == ["accepted cup"]
+        }?
+    }
+}
+
+test "a picked word with a digit is accepted when the text still holds it" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            e.update(mut db, mirrored("Wait 5"), NOW)
+            let asked = MacProbe.log().words
+            // The text of a request can start with a mark, so take the caret.
+            let caret = CandidateRequest.new(at_end("Wait 5"), true).caret
+            e.words_found(asked[0], [WordCandidate { text: "5pm ", range: .Some(TextRange { at: caret - 1, len: 1 }) }])
+            assert names(e.words) == ["5pm"]
+            let word = e.words[0].clone()
+            e.word_picked(word)
+            e.update(mut db, echo("Wait 5pm "), NOW)
+            e.submit(mut db, true, NOW)
+            assert MacProbe.log().responses == ["accepted 5pm"]
+        }?
+    }
+}
+
+test "a picked word that the user changed is edited" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            e.update(mut db, mirrored("I would like a cu"), NOW)
+            finds_cup(mut e)
+            let word = e.words[0].clone()
+            e.word_picked(word)
+            e.update(mut db, echo("I would like a cupboard "), NOW)
+            e.submit(mut db, true, NOW)
+            assert MacProbe.log().responses == ["edited cup"]
+        }?
+    }
+}
+
+test "a focus move forgets the picked words" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            e.update(mut db, mirrored("I would like a cu"), NOW)
+            finds_cup(mut e)
+            let word = e.words[0].clone()
+            e.word_picked(word)
+            e.focus_moved(mut db, NOW)
+            e.submit(mut db, true, NOW)
+            assert MacProbe.log().responses.is_empty()
+        }?
+    }
+}
+
+test "private text and a password field record no picked word" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            let private = echo("I would like a cup ")
+            private.private = true
+            for field in [private, FieldState { input: .Secure }] {
+                e.update(mut db, mirrored("I would like a cu"), NOW)
+                finds_cup(mut e)
+                let word = e.words[0].clone()
+                e.word_picked(word)
+                e.update(mut db, field, NOW)
+                e.submit(mut db, true, NOW)
+            }
+            assert MacProbe.log().responses.is_empty()
+        }?
+    }
+}
+
+test "quick changes make one request, for the last text" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            let now = NOW
+            for text in ["", "Hi. ", "Hi. I am ", "Hi. I am here."] {
+                e.tick(now)
+                e.update(mut db, echo(text), now)
+                now += 0.1
+            }
+            assert requests() == 0
+            e.tick(now + REQUEST_DELAY)
+            assert requests() == 1
+            assert asked_of(e).typed() == "Hi. I am here."
+        }?
+    }
+}
+
+test "the same input makes no new request" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            types(mut e, mut db, mirrored("I would like a "))
+            answers(mut e, .Some(TEA.to_vec()))
+            e.update(mut db, mirrored("I would like a "), NOW)
+            answers(mut e, .Some(TEA.to_vec()))
+            assert requests() == 1
+        }?
+    }
+}
+
+test "a new input drops the answer of an old request" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            types(mut e, mut db, echo("old "))
+            e.tick(NOW + REQUEST_DELAY)
+            let old = MacProbe.log().sentences[0]
+            e.update(mut db, echo("new "), NOW)
+            e.sentences_found(old, .Some(["new wrong"]), NOW)
+            assert all_rows(e).is_empty()
+            answers(mut e, .Some(["new answer"]))
+            assert all_rows(e) == ["new answer"]
+            e.sentences_found(old, .Some(["old answer"]), NOW)
+            assert all_rows(e) == ["new answer"]
+        }?
+    }
+}
+
+test "old model rows that still continue the field stay until the new ones arrive" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            types(mut e, mut db, mirrored("I would like a "))
+            answers(mut e, .Some(TEA.to_vec()))
+            e.update(mut db, mirrored("I would like a cup of "), NOW)
+            e.tick(NOW + REQUEST_DELAY)
+            assert requests() == 2
+            assert shown(e.model_rows) == TEA[0..2].to_vec()
+        }?
+    }
+}
+
+test "a password field shows no predictions and sends no request" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            types(mut e, mut db, mirrored("I would like a "))
+            answers(mut e, .Some(TEA.to_vec()))
+            e.update(mut db, FieldState { input: .Secure }, NOW)
+            finds_cup(mut e)
+            answers(mut e, .Some(TEA.to_vec()))
+            assert all_rows(e).is_empty()
+            assert e.words.is_empty()
+            assert e.notice == .Some(.PasswordField)
+            assert e.trace is .None
+            assert requests() == 1
+        }?
+    }
+}
+
+test "a selection shows no predictions" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            e.update(mut db, FieldState { input: .Mirrored { text: "hello", caret: 0, selection: 5 } }, NOW)
+            assert all_rows(e).is_empty()
+            assert e.notice is .None
+        }?
+    }
+}
+
+test "with Apple Intelligence off, words still work and a notice shows" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Off) } {
+        with_engine([], Settings {}) { e, db =>
+            types(mut e, mut db, mirrored("I would like a cu"))
+            finds_cup(mut e)
+            answers(mut e, .Some(TEA.to_vec()))
+            assert all_rows(e).is_empty()
+            assert names(e.words) == ["cup"]
+            assert e.notice == .Some(.AppleIntelligence(.Off))
+            assert requests() == 0
+        }?
+    }
+}
+
+test "the switches turn off sentences and words" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine(SENT.to_vec(), Settings { sentence_predictions: false, word_predictions: false }) { e, db =>
+            types(mut e, mut db, mirrored("I would like a cu"))
+            finds_cup(mut e)
+            answers(mut e, .Some(TEA.to_vec()))
+            assert all_rows(e).is_empty()
+            assert e.words.is_empty()
+            assert e.notice is .None
+            assert requests() == 0
+        }?
+    }
+}
+
+test "turning sentences off clears the stack" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            types(mut e, mut db, mirrored("I would like a "))
+            answers(mut e, .Some(TEA.to_vec()))
+            assert !all_rows(e).is_empty()
+            e.set_sentences(mut db, false, NOW)
+            assert all_rows(e).is_empty()
+        }?
+    }
+}
+
+test "new text on screen and a new Said list make a new request" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            let field = mirrored("I would like a ")
+            field.screen = .Some(ScreenContext { app_name: .Some("Chat"), title: .None, field: .None, lines: ["Hi"] })
+            types(mut e, mut db, field)
+            answers(mut e, .Some(TEA.to_vec()))
+            field.screen = .Some(ScreenContext { app_name: .Some("Chat"), title: .None, field: .None, lines: ["Hi", "Lunch?"] })
+            e.update(mut db, field, NOW)
+            answers(mut e, .Some(TEA.to_vec()))
+            assert requests() == 2
+            assert asked_of(e).screen == field.screen
+
+            types(mut e, mut db, talk("Hi ", []))
+            answers(mut e, .Some(["Hi there"]))
+            e.update(mut db, talk("Hi ", ["Hello"]), NOW)
+            answers(mut e, .Some(["Hi there"]))
+            assert requests() == 4
+            assert asked_of(e).said == ["Hello"]
+        }?
+    }
+}
+
+test "a failed request clears the stack" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            types(mut e, mut db, echo("Hi, "))
+            answers(mut e, .Some(["fine"]))
+            assert !all_rows(e).is_empty()
+            e.update(mut db, echo("Hi, fine "), NOW)
+            answers(mut e, .None)
+            assert all_rows(e).is_empty()
+        }?
+    }
+}
+
+test "an answer that only continues the field becomes a full row" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            types(mut e, mut db, mirrored("I would like a "))
+            answers(mut e, .Some(["cup of tea, please."]))
+            assert all_rows(e) == [TEA[0]]
+            assert first_text(e.model_rows, 2) == "cup of tea, "
+        }?
+    }
+}
+
+test "a new state of Apple Intelligence asks again" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        in_memory { db =>
+            let h = SentenceHistory.load(mut db, true, SENTENCE_LIMIT)
+            let e = provide { FakeMac(.ModelNotReady) } { Engine.new(mut db, h, PersonalModel.new(false), Settings {}, NOW) }
+            provide { FakeMac(.Ready) } {
+                types(mut e, mut db, mirrored("I would like a "))
+                assert e.notice == .Some(.AppleIntelligence(.ModelNotReady))
+                e.refresh_availability(mut db, NOW)
+                assert e.notice is .None
+                answers(mut e, .Some(TEA.to_vec()))
+                assert requests() == 1
+            }
+        }?
+    }
+}
+
+test "the trace gives the answers that do not fit, and shows only counts" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            types(mut e, mut db, mirrored("I would like a "))
+            answers(mut e, .Some([TEA[0].clone(), ""]))
+            let .Some(trace) = e.trace else { assert false }
+            assert trace.sentences == [TEA[0]]
+            assert trace.dropped() == [""]
+            assert "$trace" == "PredictionTrace(2 answers, 1 sentences)"
+            let .Some(took) = trace.duration else { assert false }
+            assert took > 0.69 && took < 0.71
+        }?
+    }
+}
+
+test "letters inside a word send no request" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            for text in ["I would like a c", "I would like a cu", "I don'"] {
+                types(mut e, mut db, echo(text))
+                answers(mut e, .Some(TEA.to_vec()))
+            }
+            assert requests() == 0
+        }?
+    }
+}
+
+test "a space, a mark, or a new line sends one request after the delay" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        for text in ["I would like ", "Hello,", "See you soon.", "Hello\n"] {
+            provide { FakeMac(.Ready) } {
+                with_engine([], Settings {}) { e, db =>
+                    types(mut e, mut db, echo(text))
+                    assert requests() == 0
+                    answers(mut e, .Some(TEA.to_vec()))
+                    assert requests() == 1
+                }?
+            }
+        }
+    }
+}
+
+test "inside a word, a model row that still continues the typed text stays" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            types(mut e, mut db, mirrored("I would like a "))
+            answers(mut e, .Some(TEA.to_vec()))
+            e.update(mut db, mirrored("I would like a cu"), NOW)
+            answers(mut e, .Some(TEA.to_vec()))
+            assert all_rows(e)[0] == TEA[0]
+            assert first_text(e.model_rows, 2) == "p of tea, "
+            assert requests() == 1
+        }?
+    }
+}
+
+test "a field that gets the focus shows no sentences until the user types" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine(SENT.to_vec(), Settings {}) { e, db =>
+            e.update(mut db, mirrored("I would like a cup "), NOW)
+            answers(mut e, .Some(TEA.to_vec()))
+            assert all_rows(e).is_empty()
+            assert requests() == 0
+            e.update(mut db, mirrored("I would like a "), NOW)
+            answers(mut e, .Some(TEA.to_vec()))
+            assert !all_rows(e).is_empty()
+            assert requests() == 1
+        }?
+    }
+}
+
+test "a focus move clears the predictions until the user types again" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            types(mut e, mut db, mirrored("I would like a "))
+            answers(mut e, .Some(TEA.to_vec()))
+            e.focus_moved(mut db, NOW)
+            e.update(mut db, mirrored("Hello there"), NOW)
+            answers(mut e, .Some(TEA.to_vec()))
+            assert all_rows(e).is_empty()
+            assert requests() == 1
+        }?
+    }
+}
+
+test "a field that the keyboard starts to read, and a change of mode, are not typing" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            e.update(mut db, echo(""), NOW)
+            e.update(mut db, mirrored("I would like a "), NOW)
+            answers(mut e, .Some(TEA.to_vec()))
+            assert requests() == 0
+            types(mut e, mut db, talk("Hi ", []))
+            answers(mut e, .Some(["Hi there"]))
+            e.update(mut db, echo("I would like a "), NOW)
+            answers(mut e, .Some(TEA.to_vec()))
+            assert all_rows(e).is_empty()
+            assert requests() == 1
+        }?
+    }
+}
+
+test "text with no letter before the caret shows no sentences" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            types(mut e, mut db, mirrored("I would like a "))
+            answers(mut e, .Some(TEA.to_vec()))
+            for text in ["", "  ", "42 "] {
+                e.update(mut db, mirrored(text), NOW)
+                answers(mut e, .Some(TEA.to_vec()))
+                assert all_rows(e).is_empty()
+            }
+            e.update(mut db, talk("", ["Hello"]), NOW)
+            answers(mut e, .Some(TEA.to_vec()))
+            assert all_rows(e).is_empty()
+            assert requests() == 1
+        }?
+    }
+}
+
+test "history rows show at once, before the model answers" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine(["I would like a cupcake."], Settings {}) { e, db =>
+            types(mut e, mut db, mirrored("I would like a cu"))
+            assert all_rows(e) == ["I would like a cupcake."]
+            assert first_text(e.history_rows, 0) == "pcake. "
+        }?
+    }
+}
+
+test "up to three history rows and up to three model rows show" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        let sent: Vec<str> = ["I would like a curry."]
+        for s in SENT { sent.push(s.clone()) }
+        with_engine(sent, Settings {}) { e, db =>
+            types(mut e, mut db, echo("I would like a "))
+            answers(mut e, .Some(["I would like a scone.", "I would like a bun.", "I would like a muffin.", "I would like a roll."]))
+            assert shown(e.history_rows) == ["I would like a cup of tea, please.", "I would like a cushion.", "I would like a cupcake."]
+            assert e.model_rows.len() == 3
+        }?
+    }
+}
+
+test "a model row with the words of a history row does not show" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine(SENT.to_vec(), Settings {}) { e, db =>
+            types(mut e, mut db, echo("I would like a "))
+            answers(mut e, .Some(TEA.to_vec()))
+            assert shown(e.history_rows)[0] == TEA[0]
+            assert shown(e.model_rows) == TEA[1..3].to_vec()
+        }?
+        with_engine(["I would like a cupcake."], Settings {}) { e, db =>
+            types(mut e, mut db, echo("Thanks. I would like a "))
+            answers(mut e, .Some(["Thanks. I would like a cupcake."]))
+            assert all_rows(e).len() == 1
+        }?
+    }
+}
+
+test "the spoken label of a row starts with its source" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine(["I would like a cupcake."], Settings {}) { e, db =>
+            types(mut e, mut db, echo("I would like a "))
+            answers(mut e, .Some(TEA.to_vec()))
+            let .Some(history) = e.history_rows[0] else { assert false }
+            let .Some(model) = e.model_rows[0] else { assert false }
+            assert history.source == .History && model.source == .Model
+            assert history.spoken_label(0) == "Said before: cupcake."
+            assert model.spoken_label(1) == "Suggested: cup of"
+        }?
+    }
+}
+
+test "a history row keeps its place, and a new row fills only an empty place" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine(SENT.to_vec(), Settings {}) { e, db =>
+            types(mut e, mut db, mirrored("I would like a c"))
+            let first = ["I would like a cup of tea, please.", "I would like a cushion.", "I would like a cupcake."]
+            assert shown(e.history_rows) == first
+            for _ in 0..4 { send(mut e.history, mut db, "I would like a cup of coffee.", "", NOW) }
+            e.update(mut db, mirrored("I would like a cu"), NOW)
+            assert shown(e.history_rows) == first
+            e.update(mut db, mirrored("I would like a cup"), NOW)
+            assert shown(e.history_rows) == ["I would like a cup of tea, please.", "I would like a cup of coffee.", "I would like a cupcake."]
+        }?
+    }
+}
+
+test "a model row keeps its place while it continues the typed text" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            types(mut e, mut db, echo("I would like a "))
+            answers(mut e, .Some(TEA.to_vec()))
+            e.update(mut db, echo("I would like a cup "), NOW)
+            answers(mut e, .Some(["I would like a cup of milk.", TEA[1].clone()]))
+            assert shown(e.model_rows) == [TEA[0].clone(), TEA[1].clone(), "I would like a cup of milk."]
+        }?
+    }
+}
+
+test "history rows show in the place of the notice of Apple Intelligence" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Off) } {
+        with_engine(["I would like a cupcake."], Settings {}) { e, db =>
+            types(mut e, mut db, mirrored("I would like a cu"))
+            assert all_rows(e) == ["I would like a cupcake."]
+            assert e.notice is .None
+            e.update(mut db, mirrored("Hello"), NOW)
+            assert e.notice == .Some(.AppleIntelligence(.Off))
+        }?
+    }
+}
+
+test "a cleared or turned-off history shows no row of its old sentences" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        for turns_off in [false, true] {
+            with_engine(["See you soon."], Settings {}) { e, db =>
+                types(mut e, mut db, mirrored("See y"))
+                assert shown(e.history_rows) == ["See you soon."]
+                if turns_off { e.set_history(mut db, false, NOW) } else { e.clear_history(mut db, NOW) }
+                assert e.history_rows.is_empty()
+                assert count(mut db, "sentence") == 0
+                e.update(mut db, mirrored("See yo"), NOW)
+                assert e.history_rows.is_empty()
+            }?
+        }
+    }
+}
+
+test "submit keeps each sentence of the whole field" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            e.update(mut db, FieldState { input: .Mirrored { text: "Dear Sam.\nSee you soon. Bye now\nLater.", caret: 15, selection: 0 } }, NOW)
+            e.submit(mut db, true, NOW)
+            assert e.history.len() == 4
+            assert e.history.matches(mut db, "Bye", 3, NOW) == ["Bye now"]
+            assert e.history.matches(mut db, "Dear", 3, NOW) == ["Dear Sam."]
+        }?
+    }
+}
+
+priv fn uses_of(mut db: Database, key: str) -> i64 needs { std.sys.Fs } { first_int(mut db, "SELECT uses FROM sentence WHERE key = '$key'") }
+
+test "Return pressed two times in one field adds one use to each sentence" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            e.update(mut db, echo("Hi Sam. See you soon."), NOW)
+            e.submit(mut db, true, NOW)
+            e.update(mut db, echo("Hi Sam. See you soon. Bye."), NOW)
+            e.submit(mut db, true, NOW)
+            for key in ["bye", "hi sam", "see you soon"] { assert uses_of(mut db, key) == 1 }
+            assert e.history.len() == 3
+        }?
+    }
+}
+
+test "after a focus move or an empty field, the same sentence adds one more use" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            e.update(mut db, echo("See you soon."), NOW)
+            e.submit(mut db, true, NOW)
+            e.focus_moved(mut db, NOW)
+            e.update(mut db, echo("See you soon."), NOW)
+            e.submit(mut db, true, NOW)
+            assert uses_of(mut db, "see you soon") == 2
+            // The Talk bar empties after each Speak.
+            for _ in 0..2 {
+                e.update(mut db, talk("", []), NOW)
+                e.update(mut db, talk("See you soon.", []), NOW)
+                e.submit(mut db, true, NOW)
+            }
+            assert uses_of(mut db, "see you soon") == 4
+            assert first_int(mut db, "SELECT uses FROM sentence_context WHERE context = 'talk'") == 2
+        }?
+    }
+}
+
+test "private text, a password field, and a submit that keeps no sentences keep nothing" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        with_engine([], Settings {}) { e, db =>
+            let private = echo("My secret.")
+            private.private = true
+            e.update(mut db, private, NOW)
+            assert e.notice == .Some(.PrivateText)
+            e.submit(mut db, true, NOW)
+            e.update(mut db, FieldState { input: .Secure }, NOW)
+            e.submit(mut db, true, NOW)
+            e.update(mut db, echo("In the Write window."), NOW)
+            e.submit(mut db, false, NOW)
+            assert e.history.len() == 0
+            assert e.model.completions("Wri", "Wri", "", .Type, 5).is_empty()
+        }?
+    }
+}
+
+test "the engine learns on submit, and phrases of the model fill the history column" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Off) } {
+        in_memory { db =>
+            let h = SentenceHistory.load(mut db, true, SENTENCE_LIMIT)
+            let e = Engine.new(mut db, h, PersonalModel.new(true), Settings {}, NOW)
+            let field = mirrored("merge and clean up")
+            field.app = WORK
+            e.update(mut db, field, NOW)
+            e.submit(mut db, true, NOW)
+            e.focus_moved(mut db, NOW)
+            assert e.history.all(mut db)[0].contexts[0].context == WORK
+
+            let next = mirrored("When ready, merge ")
+            next.app = WORK
+            types(mut e, mut db, next)
+            let .Some(row) = e.history_rows[0] else { assert false }
+            assert row.tiles == ["and", "clean", "up"]
+            assert row.text_through(2) == .Some("and clean up ")
+            let asked = MacProbe.log().words
+            e.words_found(asked[asked.len() - 1], [])
+            assert e.words[0].word == "and"
+        }?
+    }
+}
+
+test "the prompt in Type mode gets the sentences of the same app, and a clear forgets them" {
+    provide { std.sys.Host, SentenceSplitter.Fake, FakeMac(.Ready) } {
+        in_memory { db =>
+            let h = SentenceHistory.load(mut db, true, SENTENCE_LIMIT)
+            send(mut h, mut db, "verify SeptemberKit migrations and tests", WORK, NOW)
+            send(mut h, mut db, "When are you coming home tonight", CHAT, NOW)
+            let e = Engine.new(mut db, h, PersonalModel.new(false), Settings {}, NOW)
+            let field = mirrored("check SeptemberKit ")
+            field.app = WORK
+            types(mut e, mut db, field)
+            answers(mut e, .Some(["verify SeptemberKit migrations now."]))
+            assert asked_of(e).said == ["verify SeptemberKit migrations and tests"]
+
+            let private = mirrored("TopSecretToken phrase")
+            private.private = true
+            private.app = WORK
+            e.focus_moved(mut db, NOW)
+            e.update(mut db, private, NOW)
+            assert e.context is .None && e.words.is_empty() && e.history_rows.is_empty()
+            e.submit(mut db, true, NOW)
+            assert e.model.completions("TopSec", "TopSec", WORK, .Type, 5).is_empty()
+
+            e.clear_history(mut db, NOW)
+            assert e.model.relevant("SeptemberKit", WORK, .Type, 6).is_empty()
+
+            e.set_history(mut db, false, NOW)
+            let off = mirrored("DisabledHistoryWord check")
+            off.app = WORK
+            e.focus_moved(mut db, NOW)
+            e.update(mut db, off, NOW)
+            e.submit(mut db, true, NOW)
+            assert e.model.completions("DisabledHis", "DisabledHis", WORK, .Type, 5).is_empty()
+        }?
+    }
+}

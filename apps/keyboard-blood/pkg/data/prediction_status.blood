@@ -1,0 +1,47 @@
+namespace data
+
+/// The state of the model that gives sentence predictions.
+@derive(Copy, std.Eq, std.Show)
+pub enum Availability {
+    Ready,
+    /// The Mac supports Apple Intelligence, but the user turned it off.
+    Off,
+    /// The Mac or the macOS version does not support Apple Intelligence.
+    NotSupported,
+    /// Apple Intelligence is on, but the model is not ready, for example during
+    /// a download.
+    ModelNotReady,
+}
+
+/// The status for the Settings page.
+pub fn Availability.status(a: Availability) -> str {
+    match a {
+        .Ready => "Ready",
+        .Off => "Off. Turn on Apple Intelligence in System Settings.",
+        .NotSupported => "Not supported on this Mac",
+        .ModelNotReady => "Not ready. macOS is getting the model.",
+    }
+}
+
+/// The Apple Intelligence & Siri page of System Settings.
+pub const INTELLIGENCE_SETTINGS_URL: str = "x-apple.systempreferences:com.apple.Siri-Settings.extension"
+
+/// Why the prediction stack shows a message in place of predictions.
+@derive(Copy, std.Eq, std.Show)
+pub enum Notice { AppleIntelligence(Availability), PasswordField, PrivateText }
+
+pub fn Notice.message(n: Notice) -> str {
+    match n {
+        .AppleIntelligence(.ModelNotReady) => "Apple Intelligence is getting ready. Sentence predictions start when it is ready.",
+        .AppleIntelligence(.NotSupported) => "Sentence predictions need Apple Intelligence, and this Mac does not support it. Word completions and Speak still work.",
+        .AppleIntelligence(_) => "Sentence predictions need Apple Intelligence. Word completions and Speak still work.",
+        .PasswordField => "No predictions in a password field. Speak is off.",
+        .PrivateText => "No predictions while private text is in this field.",
+    }
+}
+
+/// True when the notice shows the Open System Settings action.
+pub fn Notice.opens_system_settings(n: Notice) -> bool { n is .AppleIntelligence(.Off) }
+
+/// True for the notices of the warning color. The others are calm.
+pub fn Notice.is_warning(n: Notice) -> bool { n is .AppleIntelligence(_) }

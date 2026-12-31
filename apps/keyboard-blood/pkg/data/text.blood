@@ -1,0 +1,188 @@
+/// The rules for characters that the Swift keyboard takes from `Character`
+/// and Foundation. A character is a grapheme cluster, and its first scalar
+/// decides its kind.
+namespace data
+
+priv fn first_scalar(s: str) -> std.text.Char { std.text.decode_char(s, 0).c }
+
+/// Runs `f` on the start, the end, and the first scalar of each character.
+@inline
+priv fn each_char(s: str, f: (u64, u64, std.text.Char) -> ()) {
+    let at: u64 = 0
+    while at < s.len() {
+        let end = std.text.next_grapheme(s, at)
+        f(at, end, std.text.decode_char(s, at).c)
+        at = end
+    }
+}
+
+priv fn is_letter(c: std.text.Char) -> bool { std.text.is_alphabetic(c) }
+priv fn is_number(c: std.text.Char) -> bool { std.text.is_alphanumeric(c) && !std.text.is_alphabetic(c) }
+priv fn is_space(c: std.text.Char) -> bool { std.text.is_whitespace(c) }
+priv fn is_upper(c: std.text.Char) -> bool { std.text.lower_char(c) != c }
+priv fn is_lower(c: std.text.Char) -> bool { std.text.upper_char(c) != c }
+
+priv fn is_newline(c: std.text.Char) -> bool {
+    (c >= 10 && c <= 13) || c == 0x85 || c == 0x2028 || c == 0x2029
+}
+
+/// The apostrophe of a word: straight, or a single curly quote.
+priv fn is_apostrophe(c: std.text.Char) -> bool { c == '\'' || c == 0x2019 || c == 0x2018 }
+
+/// True when `fits` holds for a character of `s`.
+@inline
+priv fn has_char(s: str, fits: (std.text.Char) -> bool) -> bool {
+    let at: u64 = 0
+    while at < s.len() {
+        if fits(std.text.decode_char(s, at).c) { return true }
+        at = std.text.next_grapheme(s, at)
+    }
+    false
+}
+
+priv fn has_letter(s: str) -> bool { has_char(s) { c => is_letter(c) } }
+priv fn has_letter_or_number(s: str) -> bool { has_char(s) { c => std.text.is_alphanumeric(c) } }
+
+/// The first scalar of the last character, or `.None` for an empty text.
+priv fn last_char(s: str) -> Option<std.text.Char> {
+    if s.is_empty() { return .None }
+    .Some(std.text.decode_char(s, std.text.prev_grapheme(s, s.len())).c)
+}
+
+priv fn ends_with_space(s: str) -> bool {
+    if last_char(s) is .Some(c) { is_space(c) } else { false }
+}
+
+/// The byte offset after the first `count` characters of `s`.
+priv fn char_offset(s: str, count: u64) -> u64 {
+    let at: u64 = 0
+    for _ in 0..count {
+        if at >= s.len() { break }
+        at = std.text.next_grapheme(s, at)
+    }
+    at
+}
+
+/// `s` without its last `count` characters.
+priv fn drop_last(s: str, count: u64) -> str {
+    let end = s.len()
+    for _ in 0..count {
+        if end == 0 { break }
+        end = std.text.prev_grapheme(s, end)
+    }
+    s[..end].clone()
+}
+
+/// `s` without the leading characters that `fits` accepts.
+@inline
+priv fn drop_leading(s: str, fits: (std.text.Char) -> bool) -> str {
+    let at: u64 = 0
+    while at < s.len() && fits(std.text.decode_char(s, at).c) { at = std.text.next_grapheme(s, at) }
+    s[at..].clone()
+}
+
+/// `s` without the trailing characters that `fits` accepts.
+@inline
+priv fn drop_trailing(s: str, fits: (std.text.Char) -> bool) -> str {
+    let end = s.len()
+    while end > 0 {
+        let start = std.text.prev_grapheme(s, end)
+        if !fits(std.text.decode_char(s, start).c) { break }
+        end = start
+    }
+    s[..end].clone()
+}
+
+priv fn trim_space(s: str) -> str {
+    drop_trailing(drop_leading(s) { c => is_space(c) }) { c => is_space(c) }
+}
+
+/// The runs of characters between the characters that `cut` accepts.
+@inline
+priv fn split_on(s: str, cut: (std.text.Char) -> bool) -> Vec<str> {
+    let out: Vec<str> = []
+    let start: u64 = 0
+    let at: u64 = 0
+    while at < s.len() {
+        let end = std.text.next_grapheme(s, at)
+        if cut(std.text.decode_char(s, at).c) {
+            if at > start { out.push(s[start..at].clone()) }
+            start = end
+        }
+        at = end
+    }
+    if start < s.len() { out.push(s[start..].clone()) }
+    out
+}
+
+priv fn split_words(s: str) -> Vec<str> { split_on(s) { c => is_space(c) } }
+priv fn split_lines(s: str) -> Vec<str> { split_on(s) { c => is_newline(c) } }
+
+/// The text with one space between words and no space at the ends.
+priv fn collapsed(s: str) -> str { std.text.join(split_words(s), " ") }
+
+/// The first letter in uppercase, and the rest as it is.
+priv fn capitalize_initial(s: str) -> str {
+    if s.is_empty() { return "" }
+    let end = std.text.next_grapheme(s, 0)
+    let out = std.text.upper(s[..end])
+    out.push(s[end..])
+    out
+}
+
+/// The count of UTF-16 units, the unit of the accessibility API.
+priv fn utf16_len(s: str) -> u64 {
+    let n: u64 = 0
+    for c in std.text.chars(s) { n += if c > 0xFFFF { 2 } else { 1 } }
+    n
+}
+
+/// The byte offset of a UTF-16 offset, or `.None` past the end or between
+/// the halves of a surrogate pair.
+priv fn byte_of_utf16(s: str, offset: u64) -> Option<u64> {
+    let units: u64 = 0
+    let at: u64 = 0
+    while units < offset {
+        if at >= s.len() { return .None }
+        let d = std.text.decode_char(s, at)
+        units += if d.c > 0xFFFF { 2 } else { 1 }
+        at += d.len
+    }
+    if units == offset { .Some(at) } else { .None }
+}
+
+/// Punctuation of Unicode, the categories P*.
+priv fn is_punctuation(c: std.text.Char) -> bool {
+    let lo: u64 = 0
+    let hi = PUNCTUATION.len() / 2
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if PUNCTUATION[mid * 2 + 1] < c { lo = mid + 1 } else { hi = mid }
+    }
+    lo < PUNCTUATION.len() / 2 && PUNCTUATION[lo * 2] <= c
+}
+
+/// The scalars in `set`, written as one text.
+priv fn is_one_of(c: std.text.Char, set: str) -> bool {
+    for x in std.text.chars(set) { if x == c { return true } }
+    false
+}
+
+/// `word` in capitals.
+priv fn uppercased(word: str) -> str { std.text.upper(word) }
+
+/// The first letter of each part of `word` in uppercase. A letter after a
+/// digit or an apostrophe is not a first letter.
+priv fn capitalized(word: str) -> str {
+    let out = ""
+    let inside = false
+    let at: u64 = 0
+    while at < word.len() {
+        let end = std.text.next_grapheme(word, at)
+        let c = std.text.decode_char(word, at).c
+        if inside { out.push(word[at..end]) } else { out.push(std.text.upper(word[at..end])) }
+        inside = std.text.is_alphanumeric(c) || is_apostrophe(c)
+        at = end
+    }
+    out
+}

@@ -1,0 +1,17 @@
+namespace data
+
+test "nfkc folds the compatibility forms and composes the marks" {
+    assert nfkc("\u{FF37}ait") == "Wait"
+    assert nfkc("\u{FB01}ne \u{BD} \u{2460}") == "fine 1\u{2044}2 1"
+    assert nfkc("Wait\u{2026}") == "Wait..."
+    assert nfkc("e\u{301}te\u{301}") == "\u{E9}t\u{E9}"
+    assert nfkc("a\u{301}\u{323}") == "\u{1EA1}\u{301}"
+    assert nfkc("\u{1112}\u{1161}\u{11AB}") == "\u{D55C}"
+}
+
+test "a UTF-16 offset inside a surrogate pair has no byte offset" {
+    assert byte_of_utf16("\u{1F642} hi", 2) == .Some(4)
+    assert byte_of_utf16("\u{1F642} hi", 1) is .None
+    assert byte_of_utf16("hi", 3) is .None
+    assert utf16_len("\u{1F642} hi") == 5
+}

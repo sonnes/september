@@ -1,0 +1,8 @@
+/// What the keyboard keeps and learns, and the suggestions that it gives.
+/// See README.md.
+Package {
+    name: "data"
+    deps: [Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }]
+    caps: [.Clock, .Fs, .Random, .Stdio]
+    test_caps: [.Env]
+}

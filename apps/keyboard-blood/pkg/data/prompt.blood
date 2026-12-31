@@ -1,0 +1,129 @@
+/// The instructions and the prompt for one request to Apple Intelligence. The
+/// text is the text of `SuggestionPrompt.swift`.
+namespace data
+
+/// The count of predictions in one answer, and the rows of the stack.
+pub const PREDICTION_COUNT: u64 = 3
+/// The most characters of the field that go to the model.
+pub const MAX_TYPED_CHARACTERS: u64 = 500
+/// The most Said lines that go to the model.
+priv const MAX_SAID_LINES: u64 = 10
+
+@derive(std.Eq)
+pub struct SuggestionPrompt {
+    pub instructions: str,
+    pub prompt: str,
+    /// The end of the text before the caret, as the model sees it.
+    pub typed: str,
+}
+
+pub fn SuggestionPrompt.new(c: PredictionContext) -> SuggestionPrompt {
+    let typed = prompt_tail(c.typed())
+    let completes = !trim_space(typed).is_empty()
+    let parts: Vec<str> = []
+    let has_screen = false
+    if c.mode is .Type && c.screen is .Some(screen) {
+        has_screen = true
+        parts.push(screen_part(screen))
+    }
+    if completes { parts.push("Current input: \"$typed\"") }
+    let lines: Vec<str> = ["Conversation:"]
+    let first = if c.said.len() > MAX_SAID_LINES { c.said.len() - MAX_SAID_LINES } else { 0 }
+    for i in first..c.said.len() { lines.push("Me: ${c.said[i]}") }
+    // The part ends with a new line when there are no Said lines.
+    if lines.len() == 1 { lines.push("") }
+    parts.push(std.text.join(lines, "\n"))
+    let instructions = if completes { completion_rules(c.mode, has_screen) } else { opening_rules(c.mode, has_screen) }
+    SuggestionPrompt { instructions, prompt: std.text.join(parts, "\n\n"), typed }
+}
+
+/// The last characters of the text, from the start of a word.
+priv fn prompt_tail(text: str) -> str {
+    let count = std.text.grapheme_count(text)
+    if count <= MAX_TYPED_CHARACTERS { return text.clone() }
+    let at = char_offset(text, count - MAX_TYPED_CHARACTERS)
+    let start = at
+    while at < text.len() {
+        let end = std.text.next_grapheme(text, at)
+        if is_space(std.text.decode_char(text, at).c) { return text[end..].clone() }
+        at = end
+    }
+    text[start..].clone()
+}
+
+priv fn screen_part(s: ScreenContext) -> str {
+    let lines: Vec<str> = ["Screen:"]
+    if s.app_name is .Some(app) { lines.push("App: $app") }
+    if s.title is .Some(title) { lines.push("Title: $title") }
+    if s.field is .Some(field) { lines.push("Field: $field") }
+    if !s.lines.is_empty() {
+        lines.push("Text near the field, oldest first:")
+        for line in s.lines { lines.push("- $line") }
+    }
+    std.text.join(lines, "\n")
+}
+
+priv const SCREEN_LINE: str = "- The \"Screen\" part is the app, the window, and the text near the field, such as the messages of a chat or the email that the User answers. It can hold the words of other people"
+
+priv fn intro_line(mode: Mode) -> str {
+    match mode {
+        .Talk => "The User is using a communication app to speak out loud",
+        .Type => "The User is typing into an app on their Mac, such as a message, a note, or an email",
+    }
+}
+
+priv fn length_rule(mode: Mode) -> str {
+    match mode {
+        .Talk => "Keep suggestions speakable and natural, 5-7 words each. This is spoken conversation, not written text.",
+        .Type => "Keep suggestions natural, 5-10 words each. This is written text.",
+    }
+}
+
+priv fn opening_rules(mode: Mode, screen: bool) -> str {
+    let intro = intro_line(mode)
+    let other_side = if screen { "$SCREEN_LINE. If the last message is from another person, the User often answers it" } else { "- The other side of the conversation is usually invisible, so DO NOT assume the User is answering a question. Assume they are driving the conversation forward and need help saying their NEXT thing" }
+    """
+    Generate $PREDICTION_COUNT possible NEXT things the User might WANT TO SAY.
+
+    <context>
+    - $intro
+    - The "Me:" lines below are things the User has already said through the app
+    $other_side
+    - Think of suggestions as "what would this person most plausibly want to say next to keep this conversation going?"
+    </context>
+
+    <rules>
+    - Suggestions must be things the User (Me) would say next, never replies FROM the other person
+    - Do NOT generate answers to a question the User just asked
+    - Prefer natural continuations of the User's own thread: follow-up questions, additional things they might add, new related topics, closers, clarifications, or small talk that fits the moment
+    - ${length_rule(mode)}
+    - Offer variety across the $PREDICTION_COUNT suggestions (e.g. one question, one statement, one topic shift) so the User has real choices
+    - Do NOT write a suggestion about needs, care, health, or thanks unless the history raises it. The User is a person with a life, not a list of requests.
+    - STRICTLY maintain the same language as the conversation
+    - Put the best suggestion first
+    </rules>
+    """
+}
+
+priv fn completion_rules(mode: Mode, screen: bool) -> str {
+    let intro = intro_line(mode)
+    let screen_line = if screen { "\n$SCREEN_LINE. Use it to understand what the User writes about" } else { "" }
+    """
+    Continue the User's partial input into $PREDICTION_COUNT full sentences.
+
+    <context>
+    - $intro
+    - The "current input" below is what they have typed so far. It may end with a phrase or a sentence
+    - The "Me:" lines are the recent conversation history for context$screen_line
+    </context>
+
+    <rules>
+    - Give only the words that come after the current input. Do NOT repeat the current input
+    - Continue the sentence naturally in the same language as the typed input
+    - ${length_rule(mode)}
+    - Make the $PREDICTION_COUNT completions different from each other
+    - Do NOT complete into needs, care, health, or thanks unless the input or the history raises it
+    - Put the best completion first
+    </rules>
+    """
+}

@@ -1,0 +1,49 @@
+namespace data
+
+/// The most lines that the Said list keeps.
+pub const SAID_LIMIT: u64 = 1000
+/// The longest time that the Said list keeps a line, in seconds.
+pub const SAID_MAX_AGE: f64 = 2_592_000.0
+/// The sentence predictions get the lines that are this new or newer.
+priv const SAID_CONTEXT_WINDOW: f64 = 3600.0
+
+/// The lines that the user said in Talk mode, newest first, in the
+/// `talk_line` table.
+pub struct SaidList {
+    pub lines: Vec<TextLogEntry>,
+    /// The line that the keyboard spoke last.
+    pub current: Option<str>,
+}
+
+priv fn said_log() -> TextLog {
+    TextLog { table: "talk_line", date_column: "said_at", limit: SAID_LIMIT.to_i64(), max_age: SAID_MAX_AGE }
+}
+
+pub fn SaidList.load(mut db: Database, now: f64) -> SaidList needs { std.sys.Fs } {
+    SaidList { lines: log_entries(said_log(), mut db, now), current: .None }
+}
+
+/// Adds a line that the user said at `date`.
+pub fn SaidList.add(mut l: SaidList, mut db: Database, text: str, date: f64, now: f64) needs { std.sys.Fs, std.sys.Random } {
+    l.current = log_add(said_log(), mut db, text, date)
+    l.lines = log_entries(said_log(), mut db, now)
+}
+
+/// A replay marks the line but does not move it. The rows stay in place for a
+/// user who points with a switch or a head pointer.
+pub fn SaidList.mark_current(mut l: SaidList, id: str) { l.current = .Some(id.clone()) }
+
+pub fn SaidList.clear(mut l: SaidList, mut db: Database) needs { std.sys.Fs } {
+    l.lines = []
+    l.current = .None
+    log_clear(said_log(), mut db)
+}
+
+/// The texts of the last hour, oldest first, for the sentence predictions of
+/// Talk mode.
+pub fn SaidList.recent_texts(l: SaidList, now: f64) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in l.lines { if line.date >= now - SAID_CONTEXT_WINDOW { out.push(line.text.clone()) } }
+    out.reverse()
+    out
+}

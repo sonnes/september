@@ -1,0 +1,135 @@
+namespace data
+
+/// The mode of the keyboard. In Type mode the user writes into the app in
+/// front. In Talk mode the user types in the keyboard and speaks the text.
+@derive(Copy, std.Eq, std.Show)
+pub enum Mode { Type, Talk }
+
+/// The input bar. The offsets are in UTF-16 units, the unit of the
+/// accessibility API.
+@derive(std.Eq)
+pub enum Input {
+    /// The echo of the typed text, when the app gives no text.
+    Local { text: str },
+    /// The text of the focused field.
+    Mirrored { text: str, caret: u64, selection: u64 },
+    /// A password field. It gives no text.
+    Secure,
+}
+
+/// The text of the bar, or "" for a password field.
+priv fn input_text(input: Input) -> str {
+    match input {
+        .Local { text } => text.clone(),
+        .Mirrored { text, .. } => text.clone(),
+        .Secure => "",
+    }
+}
+
+/// The app, the window, and the text near the focused field. The text is
+/// private: `Show` gives only the count of lines.
+@derive(std.Eq)
+pub struct ScreenContext {
+    pub app_name: Option<str>,
+    /// The name of the chat or the title of the window.
+    pub title: Option<str>,
+    /// The label or the placeholder of the focused field.
+    pub field: Option<str>,
+    /// The text near the field, oldest first.
+    pub lines: Vec<str>,
+}
+
+impl std.Show for ScreenContext {
+    fn show(s: ScreenContext, mut out: str) { out.push("ScreenContext(${s.lines.len()} lines)") }
+}
+
+/// The input of one prediction.
+@derive(std.Eq)
+pub struct PredictionContext {
+    pub text: str,
+    /// The caret in UTF-16 units.
+    pub caret: u64,
+    pub mode: Mode,
+    /// The sentences that the user spoke, or the sentences that the user wrote
+    /// before in the same app.
+    pub said: Vec<str>,
+    /// Only Type mode sends it to the model.
+    pub screen: Option<ScreenContext>,
+    /// The caret in bytes.
+    priv at: u64,
+}
+
+pub fn PredictionContext.new(text: str, caret: u64, mode: Mode) -> PredictionContext {
+    let units = std.num.min(caret, utf16_len(text))
+    // A caret between the halves of an emoji gives no split.
+    let at = byte_of_utf16(text, units) ?? text.len()
+    PredictionContext { text: text.clone(), caret: units, mode, said: [], screen: .None, at }
+}
+
+/// The context of the input bar, or `.None` when the keyboard must not predict.
+/// A selection gives `.None`, because a press would replace it.
+pub fn PredictionContext.of(input: Input, mode: Mode) -> Option<PredictionContext> {
+    match input {
+        .Mirrored { text, caret, selection } => if selection == 0 { .Some(PredictionContext.new(text, caret, mode)) } else { .None },
+        .Local { text } => .Some(PredictionContext.new(text, utf16_len(text), mode)),
+        .Secure => .None,
+    }
+}
+
+/// The text before the caret.
+pub fn PredictionContext.typed(c: PredictionContext) -> str { c.text[..c.at].clone() }
+
+/// The text after the caret.
+pub fn PredictionContext.following(c: PredictionContext) -> str { c.text[c.at..].clone() }
+
+priv fn is_typed_apostrophe(c: std.text.Char) -> bool { c == '\'' || c == 0x2019 }
+priv fn is_word_char(c: std.text.Char) -> bool { std.text.is_alphanumeric(c) || is_typed_apostrophe(c) }
+
+/// The characters of the word that ends at the caret. It is empty after a space
+/// or a mark, and inside a word.
+pub fn PredictionContext.partial_word(c: PredictionContext) -> str {
+    if c.touches_next_word() { return "" }
+    let typed = c.typed()
+    let start = typed.len()
+    while start > 0 {
+        let before = std.text.prev_grapheme(typed, start)
+        if !is_word_char(std.text.decode_char(typed, before).c) { break }
+        start = before
+    }
+    drop_leading(typed[start..]) { x => is_typed_apostrophe(x) }
+}
+
+/// True when the next word can come at the caret.
+pub fn PredictionContext.is_between_words(c: PredictionContext) -> bool {
+    if c.touches_next_word() { return false }
+    if last_char(c.typed()) is .Some(last) { !is_word_char(last) } else { true }
+}
+
+/// True when the text before the caret ends a word. Only then does the model
+/// get a request.
+pub fn PredictionContext.ends_word(c: PredictionContext) -> bool {
+    if last_char(c.typed()) is .Some(last) { is_space(last) || (is_punctuation(last) && !is_typed_apostrophe(last)) } else { false }
+}
+
+priv fn PredictionContext.touches_next_word(c: PredictionContext) -> bool {
+    c.at < c.text.len() && is_word_char(std.text.decode_char(c.text, c.at).c)
+}
+
+/// The full sentence of an answer of the model, or `.None` when the answer does
+/// not fit the field. The model either repeats the typed words and continues
+/// them, or gives only the words that come next. In the second form, the first
+/// word must complete the partial word at the caret.
+pub fn PredictionContext.sentence_from(c: PredictionContext, raw: str) -> Option<str> {
+    let answer = trim_space(raw)
+    if answer.is_empty() { return .None }
+    let base = prompt_tail(c.typed())
+    let repeated = PredictionStripe.new(answer, base, .Model)
+    if repeated.matches && repeated.hidden > 0 { return .Some(answer) }
+    let partial = c.partial_word()
+    if !partial.is_empty() {
+        if !std.text.lower(answer).starts_with(std.text.lower(partial)) { return .None }
+        let kept = drop_last(base, std.text.grapheme_count(partial))
+        return .Some("$kept$answer")
+    }
+    if base.is_empty() || ends_with_space(base) { .Some("$base$answer") } else { .Some("$base $answer") }
+}

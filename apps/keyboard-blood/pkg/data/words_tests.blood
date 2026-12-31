@@ -1,0 +1,195 @@
+namespace data
+
+priv fn plain(text: str) -> WordCandidate { WordCandidate { text: text.clone() } }
+
+priv fn plains(texts: [str]) -> Vec<WordCandidate> {
+    let out: Vec<WordCandidate> = []
+    for t in texts { out.push(plain(t)) }
+    out
+}
+
+priv fn names(words: [WordCompletion]) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in words { out.push(w.word.clone()) }
+    out
+}
+
+priv fn completed(word: str, partial: str) -> WordCompletion {
+    WordCompletion.completing(word, partial, false) ?? WordCompletion { word: "", partial: "", space_before: false, kind: .Next }
+}
+
+test "a next word types the word and a space, and a space first after a mark" {
+    let .Some(there) = WordCompletion.next("there", false) else { assert false }
+    assert there.text_to_type() == "there "
+    let .Some(i) = WordCompletion.next("I", true) else { assert false }
+    assert i.text_to_type() == " I "
+    assert i.word == "I"
+    assert WordCompletion.next("", false) is .None
+}
+
+test "a completion types the rest of the word and a space, and keeps the case that the user typed" {
+    let cup = completed("cup", "cu")
+    assert cup.text_to_type() == "p "
+    assert cup.word == "cup"
+    assert cup.delete_count() == 0
+    assert completed("cup", "Cu").word == "Cup"
+}
+
+test "a word that does not start with the partial, or equals it, is not a completion" {
+    assert WordCompletion.completing("cat", "cu", false) is .None
+    assert WordCompletion.completing("cu", "cu", false) is .None
+}
+
+test "the candidates become completions of the partial word, without repeats" {
+    let found = completions_from(plains(["cu ", "cup ", "Cup ", "cut ", "cute ", "custom "]), at_end("Cu"), .None)
+    assert names(found) == ["Cup", "Cut", "Cute", "Custom"]
+    for w in found { assert w.kind == .Completion }
+}
+
+test "a candidate that does not start with the typed letters corrects the whole word" {
+    let found = completions_from(plains(["recieve", "receive", "relieve"]), at_end("I recieve"), .None)
+    assert names(found) == ["receive", "relieve"]
+    assert found[0].kind == .Correction
+    assert found[0].delete_count() == 7
+    assert found[0].text_to_type() == "receive "
+}
+
+test "a correction says that it corrects the word, and another word says only the word" {
+    let .Some(fix) = WordCompletion.replacing("recieve", "receive", false) else { assert false }
+    assert fix.spoken_label() == "Correct to receive"
+    assert completed("cup", "cu").spoken_label() == "cup"
+    let .Some(pizza) = WordCompletion.replacing("pizza", "\u{1F355}", true) else { assert false }
+    assert pizza.spoken_label() == "\u{1F355}"
+}
+
+test "an emoji candidate replaces the typed word with the emoji" {
+    let candidates = plains(["pizza", "pizzas"])
+    candidates.push(WordCandidate { text: "\u{1F355}", emoji: true })
+    let found = completions_from(candidates, at_end("I love pizza"), .None)
+    assert names(found) == ["pizzas", "\u{1F355}"]
+    assert found[1].kind == .Emoji
+    assert found[1].delete_count() == 5
+    assert found[1].text_to_type() == "\u{1F355} "
+}
+
+test "the request sends the paragraph of the caret, and maps the candidate ranges back" {
+    let c = PredictionContext.new("Dear Sam,\nI love piz now\nBye", 20, .Type)
+    let request = CandidateRequest.new(c, true)
+    assert request.text == "I love piz now"
+    assert request.caret == 10
+    assert request.context_range(TextRange { at: 7, len: 3 }) == TextRange { at: 17, len: 3 }
+
+    let marked = CandidateRequest.new(c, false)
+    assert marked.text == "\u{200B}I love piz now"
+    assert marked.caret == 11
+    assert marked.context_range(TextRange { at: 8, len: 3 }) == TextRange { at: 17, len: 3 }
+    assert marked.context_range(TextRange { at: 1, len: 1 }) == TextRange { at: 10, len: 1 }
+    assert marked.context_range(TextRange { at: 0, len: 1 }) == TextRange { at: 10, len: 1 }
+}
+
+test "ranged candidates replace the exact digit or word instead of doubling the digit" {
+    let range: Option<TextRange> = .Some(TextRange { at: 5, len: 1 })
+    let found = completions_from(
+        [
+            WordCandidate { text: "5 ", range },
+            WordCandidate { text: "5pm ", range },
+            WordCandidate { text: "5th ", range },
+            WordCandidate { text: "five ", range, correction: true },
+        ],
+        at_end("Wait 5"),
+        .None,
+    )
+    assert names(found) == ["5pm", "5th", "five"]
+    assert found[0].kind == .Completion
+    assert found[0].replaced_text() == "5"
+    assert found[0].replacement_text() == "5pm "
+    assert found[0].delete_count() == 0
+    assert found[0].text_to_type() == "pm "
+    assert found[2].kind == .Correction
+    assert found[2].replaced_text() == "5"
+    assert found[2].replacement_text() == "five "
+    assert found[2].delete_count() == 1
+    assert found[2].text_to_type() == "five "
+
+    let monday = WordCandidate { text: "Monday ", range: .Some(TextRange { at: 3, len: 6 }), correction: true }
+    let fixed = completions_from([monday], at_end("on monday"), .None)
+    assert names(fixed) == ["Monday"]
+    assert fixed[0].kind == .Correction
+    assert fixed[0].delete_count() == 6
+}
+
+test "a candidate with a range that does not reach the caret is dropped" {
+    let early = WordCandidate { text: "weight ", range: .Some(TextRange { at: 0, len: 4 }), correction: true }
+    assert completions_from([early], at_end("Wait 5"), .None).is_empty()
+}
+
+test "the casing capitalizes under Shift, and uppercases under Caps Lock or in a word of capitals" {
+    let candidates = plains(["cu ", "cup ", "cut "])
+    let shifted = completions_from(candidates, at_end("I would like a cu"), .Capitalized)
+    assert names(shifted) == ["Cup", "Cut"]
+    assert shifted[0].replaced_text() == "cu"
+    assert shifted[0].replacement_text() == "Cup "
+    assert shifted[0].delete_count() == 2
+    assert shifted[0].text_to_type() == "Cup "
+
+    let caps = completions_from(candidates, at_end("I would like a cu"), .Uppercased)
+    assert names(caps) == ["CUP", "CUT"]
+    assert caps[0].delete_count() == 2
+    assert caps[0].text_to_type() == "CUP "
+
+    let all_caps = completions_from(candidates, at_end("I would like a CU"), .None)
+    assert names(all_caps) == ["CUP", "CUT"]
+    assert all_caps[0].delete_count() == 0
+    assert all_caps[0].text_to_type() == "P "
+
+    let next = completions_from([plain("there ")], at_end("Hi. "), .Capitalized)
+    assert names(next) == ["There"]
+    assert next[0].text_to_type() == "There "
+}
+
+test "a capitalized word keeps its letters after a digit or an apostrophe" {
+    for c in [("follow-up", "Follow-Up"), ("5pm", "5pm"), ("don't", "Don't"), ("o\u{2019}clock", "O\u{2019}clock")] {
+        assert cased(c.0, .Capitalized) == c.1
+    }
+    assert cased("iPhone", .Capitalized) == "IPhone"
+}
+
+test "between words, the candidates become next words with the space they ask for" {
+    let found = completions_from(plains([" I ", " I\u{2019}m ", " I ", " we "]), at_end("Hello,"), .None)
+    assert found.len() == 3
+    assert found[0].text_to_type() == " I "
+    assert found[1].text_to_type() == " I\u{2019}m "
+    assert found[2].text_to_type() == " we "
+}
+
+test "the word row gives each word its own width and leaves the rest empty" {
+    let fit = WordRowFit.new(["cup", "customer", "cut"], 400.0) { word, _ => word.len().to_f64() * 10.0 }
+    assert fit.indices == [0, 1, 2]
+    assert fit.widths == [58.0, 108.0, 58.0]
+    assert fit.empty_width == .Some(400.0 - 224.0 - 18.0)
+}
+
+test "a word that does not fit is left out, a shorter one after it can fit, and a full row fills its width" {
+    let fit = WordRowFit.new(["cup", "customer", "currently", "cut"], 260.0) { word, _ => word.len().to_f64() * 10.0 }
+    assert fit.indices == [0, 1, 3]
+    assert fit.empty_width is .None
+    let total = 2.0 * WORD_SPACING
+    for w in fit.widths { total += w }
+    assert total == 260.0
+}
+
+test "a short word keeps the least width, and the best word is measured in its own font" {
+    let flags: Vec<bool> = []
+    let fit = WordRowFit.new(["a", "I"], 400.0) { _, best =>
+        flags.push(best)
+        8.0
+    }
+    assert fit.widths == [WORD_MIN_WIDTH, WORD_MIN_WIDTH]
+    assert flags == [true, false]
+}
+
+test "a row with no words is one empty slot" {
+    let fit = WordRowFit.new([], 400.0) { _, _ => 0.0 }
+    assert fit.indices.is_empty()
+    assert fit.empty_width == .Some(400.0)
+}

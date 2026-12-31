@@ -1,0 +1,248 @@
+namespace data
+
+/// How the active modifiers shape the case of the words.
+@derive(Copy, std.Eq, std.Show)
+pub enum Casing { None, Capitalized, Uppercased }
+
+/// The modifiers that change the case.
+@derive(Copy, std.Eq)
+pub struct CaseKeys { pub caps_lock: bool = false, pub shift: bool = false }
+
+pub fn Casing.of(keys: CaseKeys) -> Casing {
+    if keys.caps_lock { .Uppercased } else if keys.shift { .Capitalized } else { .None }
+}
+
+/// What a press on a word does to the typed word.
+@derive(Copy, std.Eq, std.Show)
+pub enum WordKind {
+    /// Types the rest of the word.
+    Completion,
+    /// Replaces the typed word with another word, such as "recieve" with
+    /// "receive".
+    Correction,
+    /// Replaces the typed word with an emoji.
+    Emoji,
+    /// Types the word that comes next.
+    Next,
+}
+
+/// One completion of the word at the caret, or the next word when the caret is
+/// between words.
+@derive(std.Eq)
+pub struct WordCompletion {
+    /// The full word. The letters that the user typed keep their case.
+    pub word: str,
+    /// The characters that the field already holds. Empty for a next word.
+    pub partial: str,
+    /// True when a space goes before the word, as after a mark with no space.
+    pub space_before: bool,
+    pub kind: WordKind,
+}
+
+/// A completion, or `.None` when the word does not continue the partial.
+pub fn WordCompletion.completing(word: str, partial: str, keeps_case: bool) -> Option<WordCompletion> {
+    let typed = std.text.grapheme_count(partial)
+    if partial.is_empty() || std.text.grapheme_count(word) <= typed { return .None }
+    if !std.text.lower(word).starts_with(std.text.lower(partial)) { return .None }
+    .Some(WordCompletion {
+        word: if keeps_case { word.clone() } else { with_typed_case(word, partial) },
+        partial: partial.clone(),
+        space_before: false,
+        kind: .Completion,
+    })
+}
+
+/// `word` with each capital that the user typed at its start.
+priv fn with_typed_case(word: str, partial: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    let from: u64 = 0
+    while from < partial.len() && at < word.len() {
+        let typed_end = std.text.next_grapheme(partial, from)
+        let end = std.text.next_grapheme(word, at)
+        if is_upper(std.text.decode_char(partial, from).c) { out.push(partial[from..typed_end]) } else { out.push(word[at..end]) }
+        from = typed_end
+        at = end
+    }
+    out.push(word[at..])
+    out
+}
+
+/// A word or an emoji that replaces the whole typed word, or `.None` when it is
+/// the typed word.
+pub fn WordCompletion.replacing(partial: str, word: str, emoji: bool) -> Option<WordCompletion> {
+    if partial.is_empty() || word.is_empty() || word == partial { return .None }
+    let kind: WordKind = if emoji { .Emoji } else { .Correction }
+    .Some(WordCompletion { word: word.clone(), partial: partial.clone(), space_before: false, kind })
+}
+
+/// The word that comes next, or `.None` when `word` has no letter.
+pub fn WordCompletion.next(word: str, space_before: bool) -> Option<WordCompletion> {
+    if !has_letter(word) { return .None }
+    .Some(WordCompletion { word: word.clone(), partial: "", space_before, kind: .Next })
+}
+
+/// The characters of the typed word to delete before `text_to_type`.
+pub fn WordCompletion.delete_count(w: WordCompletion) -> u64 {
+    let replaces = match w.kind {
+        .Correction | .Emoji => true,
+        .Completion => !w.word.starts_with(w.partial),
+        .Next => false,
+    }
+    if replaces { std.text.grapheme_count(w.partial) } else { 0 }
+}
+
+/// The typed text that a press replaces in one edit.
+pub fn WordCompletion.replaced_text(w: WordCompletion) -> str { if w.kind is .Next { "" } else { w.partial.clone() } }
+
+/// The text that takes the place of `replaced_text`: the word and a space.
+pub fn WordCompletion.replacement_text(w: WordCompletion) -> str { if w.space_before { " ${w.word} " } else { "${w.word} " } }
+
+/// The label that VoiceOver and Switch Control speak.
+pub fn WordCompletion.spoken_label(w: WordCompletion) -> str {
+    if w.kind is .Correction { "Correct to ${w.word}" } else { w.word.clone() }
+}
+
+/// The text to type after the deletes: the rest of the word and a space.
+pub fn WordCompletion.text_to_type(w: WordCompletion) -> str {
+    let kept = if w.delete_count() > 0 { 0 } else { std.text.grapheme_count(w.partial) }
+    let rest = w.word[char_offset(w.word, kept)..].clone()
+    if w.space_before { " $rest " } else { "$rest " }
+}
+
+/// What the user did with a word that they picked, at the end of the text.
+@derive(Copy, std.Eq, std.Show)
+pub enum WordResponse {
+    /// The text still holds the word.
+    Accepted,
+    /// The user changed the word after the pick.
+    Edited,
+}
+
+/// A range of a text, in UTF-16 units.
+@derive(Copy, std.Eq, std.Show)
+pub struct TextRange { pub at: u64, pub len: u64 }
+
+/// One candidate of the spell checker.
+pub struct WordCandidate {
+    pub text: str,
+    pub emoji: bool = false,
+    /// The part of the text of the request that the candidate replaces.
+    pub range: Option<TextRange> = .None,
+    /// True for an explicit correction.
+    pub correction: bool = false,
+}
+
+/// The text and the caret that go to the spell checker: the paragraph of the
+/// caret. The words after the caret help the candidates.
+@derive(std.Eq)
+pub struct CandidateRequest {
+    pub text: str,
+    pub caret: u64,
+    priv offset: u64,
+    /// The zero-width space at the start stops the spell checker from
+    /// capitalizing the first word.
+    priv marked: bool,
+}
+
+pub fn CandidateRequest.new(c: PredictionContext, auto_capital: bool) -> CandidateRequest {
+    let typed = c.typed()
+    let start = typed.len()
+    while start > 0 {
+        let before = std.text.prev_grapheme(typed, start)
+        if is_paragraph_end(std.text.decode_char(typed, before).c) { break }
+        start = before
+    }
+    let end = typed.len()
+    while end < c.text.len() && !is_paragraph_end(std.text.decode_char(c.text, end).c) { end = std.text.next_grapheme(c.text, end) }
+    let line = c.text[start..end].clone()
+    let offset = utf16_len(c.text[..start])
+    let caret = c.caret - offset
+    if auto_capital {
+        CandidateRequest { text: line, caret, offset, marked: false }
+    } else {
+        CandidateRequest { text: "\u{200B}$line", caret: caret + 1, offset, marked: true }
+    }
+}
+
+priv fn is_paragraph_end(c: std.text.Char) -> bool { c == '\n' || c == '\r' || c == 0x2029 }
+
+/// The range of the whole text of the field for a range of the request.
+pub fn CandidateRequest.context_range(r: CandidateRequest, range: TextRange) -> TextRange {
+    let at = if r.marked && range.at > 0 { range.at - 1 } else { range.at }
+    TextRange { at: at + r.offset, len: range.len }
+}
+
+/// The most words that the word row asks for. The row shows the words that fit.
+pub const WORD_LIMIT: u64 = 20
+
+/// Adds each word one time, by its lowercase form.
+priv struct WordList { words: Vec<WordCompletion>, seen: Set<str> }
+
+priv fn new_word_list() -> WordList { WordList { words: [], seen: Set.new() } }
+
+priv fn add_word(mut l: WordList, w: WordCompletion) {
+    if l.seen.insert(std.text.lower(w.word)) && l.words.len() < WORD_LIMIT { l.words.push(w.clone()) }
+}
+
+/// The completions of `candidates`, best first, with no repeats. A candidate
+/// with a range replaces that range up to the caret. Another candidate replaces
+/// the partial word. The ranges are ranges of the text of `c`.
+pub fn completions_from(candidates: [WordCandidate], c: PredictionContext, casing: Casing) -> Vec<WordCompletion> {
+    let list = new_word_list()
+    for candidate in candidates { if completion_of(candidate, c, casing) is .Some(w) { add_word(mut list, w) } }
+    list.words
+}
+
+priv fn completion_of(candidate: WordCandidate, c: PredictionContext, casing: Casing) -> Option<WordCompletion> {
+    let raw = trim_space(candidate.text)
+    if raw.is_empty() { return .None }
+    let replaced = c.partial_word()
+    if candidate.range is .Some(range) {
+        let .Some(slice) = replaced_slice(c, range) else { return .None }
+        replaced = slice
+    }
+    if replaced.is_empty() {
+        let word = if candidate.emoji { raw } else { cased(raw, casing) }
+        return WordCompletion.next(word, candidate.text.starts_with(" "))
+    }
+    if candidate.emoji { return WordCompletion.replacing(replaced, raw, true) }
+    if !candidate.correction && same_word(raw, replaced) { return .None }
+    let effective: Casing = if is_all_caps(replaced) { .Uppercased } else { casing }
+    let word = cased(raw, effective)
+    if !candidate.correction && WordCompletion.completing(word, replaced, !(effective is .None)) is .Some(w) { return .Some(w) }
+    WordCompletion.replacing(replaced, word, false)
+}
+
+priv fn replaced_slice(c: PredictionContext, range: TextRange) -> Option<str> {
+    let end = range.at + range.len
+    if range.at > c.caret || end < c.caret || end > utf16_len(c.text) { return .None }
+    let typed = c.typed()
+    let .Some(start) = byte_of_utf16(typed, range.at) else { return .None }
+    .Some(typed[start..].clone())
+}
+
+/// True for a word of two or more letters that are all capitals.
+priv fn is_all_caps(text: str) -> bool {
+    let letters: u64 = 0
+    let lower = false
+    each_char(text) { _, _, c =>
+        if is_letter(c) { letters += 1 }
+        if is_letter(c) && is_lower(c) { lower = true }
+    }
+    letters >= 2 && !lower && text == uppercased(text)
+}
+
+/// True when a character after the first is a capital, as in "LittleWork".
+priv fn has_inner_capital(word: str) -> bool {
+    if word.is_empty() { return false }
+    has_char(word[std.text.next_grapheme(word, 0)..]) { c => is_upper(c) }
+}
+
+priv fn cased(word: str, casing: Casing) -> str {
+    match casing {
+        .None => word.clone(),
+        .Capitalized => if has_inner_capital(word) { capitalize_initial(word) } else { capitalized(word) },
+        .Uppercased => uppercased(word),
+    }
+}

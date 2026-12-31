@@ -1,0 +1,92 @@
+namespace data
+
+/// 2027-01-15, the date of most tests.
+const NOW: f64 = 1_800_000_000.0
+const DAY: f64 = 86_400.0
+
+priv fn add_hello(mut db: Database) needs { std.sys.Fs } fails { bsqlite.Error } {
+    db.execute(
+        "INSERT INTO sentence (text, key, first_at, last_at) VALUES (?, ?, ?, ?)",
+        [.Text("Hello."), .Text("hello."), .Double(1.0), .Double(1.0)],
+    )?
+}
+
+priv fn mode(path: str) -> u32 needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.stat(path)?.mode.to_u32() & 0o777
+}
+
+test "a new database has the latest schema version" {
+    provide { std.sys.Host } {
+        let db = Database.memory()?
+        defer { Database.close(move db) }
+        assert db.version() == SCHEMA_VERSION
+    }
+}
+
+test "the database keeps its rows across opens, in files that only the user can read" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("data")?
+        defer { std.r#test.TempDir.close_quiet(move dir) }
+        let path = dir.join("made/by/the/open/keyboard.sqlite")?
+        with_file(path) { db =>
+            add_hello(mut db)?
+            for suffix in ["", "-wal", "-shm"] { assert mode("$path$suffix")? == 0o600 }
+        }?
+        with_file(path) { db => assert db.query("SELECT text FROM sentence", [])? == [[.Text("Hello.")]] }?
+        assert mode(path)? == 0o600
+    }
+}
+
+test "an old database that others can read becomes readable only by the user" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("data")?
+        defer { std.r#test.TempDir.close_quiet(move dir) }
+        let path = dir.join("keyboard.sqlite")?
+        with_file(path) { db =>
+            add_hello(mut db)?
+            for suffix in ["", "-wal", "-shm"] {
+                let fd = std.sys.Fs.open("$path$suffix", .Read)?
+                defer { std.sys.Fs.close_quiet(move fd) }
+                std.sys.set_file_mode(fd, 0o644)?
+            }
+            with_file(path) { _ => for suffix in ["", "-wal", "-shm"] { assert mode("$path$suffix")? == 0o600 } }?
+        }?
+    }
+}
+
+test "a file that is not a database moves aside, and a new database opens" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("data")?
+        defer { std.r#test.TempDir.close_quiet(move dir) }
+        let path = dir.join("keyboard.sqlite")?
+        std.sys.Fs.write(path, Vec.filled<u8>(4096, 7))?
+        let db = Database.open(path)?
+        defer { Database.close(move db) }
+        assert db.version() == SCHEMA_VERSION
+        assert std.sys.Fs.exists(dir.join("keyboard.broken.sqlite")?)?
+        assert std.sys.Fs.exists(path)?
+    }
+}
+
+test "a query gives back each kind of value" {
+    provide { std.sys.Host } {
+        let db = Database.memory()?
+        defer { Database.close(move db) }
+        let rows = db.query("SELECT ?, ?, ?, ?", [.Int(42), .Double(1.5), .Text("tea"), .Null])?
+        assert rows == [[.Int(42), .Double(1.5), .Text("tea"), .Null]]
+        assert "${rows[0][2]}" == "text(3 characters)"
+    }
+}
+
+test "a failed transaction keeps no change" {
+    provide { std.sys.Host } {
+        let db = Database.memory()?
+        defer { Database.close(move db) }
+        let stopped: Option<()> = try db.transaction { db =>
+            add_hello(mut db)?
+            fail std.NotFound {}
+        }
+        assert stopped.is_none()
+        assert count(mut db, "sentence") == 0
+    }
+}

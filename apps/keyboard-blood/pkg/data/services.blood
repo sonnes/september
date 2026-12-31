@@ -1,0 +1,25 @@
+/// The parts of macOS that the package asks for. The app gives the live
+/// layers, and a test gives a fake.
+namespace data
+
+/// The sentences of a text, in order. The tokens join to the whole text, so a
+/// sentence keeps the space after it.
+pub service SentenceSplitter { fn split(text: str) -> Vec<str>; }
+
+/// The spell checker of macOS. Both calls return at once.
+pub service SpellChecker {
+    /// Asks for the candidates at the caret of `request`. The app gives them to
+    /// `Engine.words_found` with the same `id`.
+    fn find_words(request: CandidateRequest, id: u64);
+    /// Tells macOS what the user did with a word that they picked.
+    fn record(response: WordResponse, word: WordCompletion);
+}
+
+/// Apple Intelligence on this Mac. `ask` returns at once.
+pub service SentenceModel {
+    fn availability() -> Availability;
+    /// Asks for `PREDICTION_COUNT` sentences. The app gives them to
+    /// `Engine.sentences_found` with the same `id`. A new request replaces an
+    /// old one, so the layer can cancel the old one.
+    fn ask(prompt: SuggestionPrompt, id: u64);
+}

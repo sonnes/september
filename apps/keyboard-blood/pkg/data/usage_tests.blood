@@ -1,0 +1,45 @@
+namespace data
+
+test "a press loses half its weight in 14 days, and the counts survive a restart" {
+    provide { std.sys.Host } {
+        with_path { path =>
+            let later = NOW + USAGE_HALF_LIFE
+            with_file(path) { db =>
+                let usage = UsageStore.load(mut db, .Buttons, NOW)
+                for _ in 0..4 { usage.record(mut db, "save", NOW) }
+                assert usage.uses("save", NOW) == 4
+                assert usage.uses("other", NOW) == 0
+                assert usage.uses("save", later) == 2
+                usage.record(mut db, "save", later)
+            }?
+            with_file(path) { db =>
+                assert UsageStore.load(mut db, .Buttons, later).uses("save", later) == 3
+                assert count(mut db, "button_use") == 1
+            }?
+        }?
+    }
+}
+
+test "the counts of the shortcuts are apart from the counts of My Panel" {
+    provide { std.sys.Host } {
+        in_memory { db =>
+            let id = "com.apple.Notes command+l"
+            let usage = UsageStore.load(mut db, .Shortcuts, NOW)
+            usage.record(mut db, id, NOW)
+            assert UsageStore.load(mut db, .Shortcuts, NOW).uses(id, NOW) == 1
+            assert UsageStore.load(mut db, .Buttons, NOW).uses(id, NOW) == 0
+        }?
+    }
+}
+
+test "a count that has decayed below 0.01 is removed at launch" {
+    provide { std.sys.Host } {
+        in_memory { db =>
+            let usage = UsageStore.load(mut db, .Buttons, NOW)
+            usage.record(mut db, "save", NOW)
+            let later = NOW + 7.0 * USAGE_HALF_LIFE
+            assert UsageStore.load(mut db, .Buttons, later).uses("save", later) == 0
+            assert count(mut db, "button_use") == 0
+        }?
+    }
+}

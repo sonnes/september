@@ -1,0 +1,78 @@
+namespace data
+
+test "the settings start at the defaults of the Swift app" {
+    provide { std.sys.Host } {
+        with_path { path =>
+            assert Settings.load(path) == Settings {
+                style: .Rainbow,
+                key_size: .Regular,
+                return_speaks_in_talk: true,
+                sticky_repeat: false,
+                auto_capital: true,
+                auto_space: true,
+                smart_quotes: true,
+                sentence_predictions: true,
+                word_predictions: true,
+                screen_context: false,
+                sentence_history: true,
+                clipboard_history: true,
+            }
+        }?
+    }
+}
+
+test "the settings persist in a file that only the user can read" {
+    provide { std.sys.Host } {
+        with_path { path =>
+            let changed = Settings {
+                style: .Mono,
+                key_size: .ExtraLarge,
+                return_speaks_in_talk: false,
+                sticky_repeat: true,
+                auto_capital: false,
+                auto_space: false,
+                smart_quotes: false,
+                sentence_predictions: false,
+                word_predictions: false,
+                screen_context: true,
+                sentence_history: false,
+                clipboard_history: false,
+            }
+            changed.save(path)?
+            assert Settings.load(path) == changed
+            assert mode(path)? == 0o600
+        }?
+    }
+}
+
+test "a settings file with missing, unknown, or broken values gives the defaults" {
+    provide { std.sys.Host } {
+        with_path { path =>
+            std.sys.write_text(path, "{\"style\":\"plaid\",\"key_size\":50,\"auto_space\":false,\"later\":[1]}")?
+            assert Settings.load(path) == Settings { auto_space: false }
+            std.sys.write_text(path, "{ not json")?
+            assert Settings.load(path) == Settings {}
+        }?
+    }
+}
+
+test "a key is the chosen size, or the largest size that fits the screen" {
+    assert KeySize.Large.points_fitting(2000.0, 1000.0) == 64.0
+    assert KeySize.Regular.points_fitting(1000.0, 1000.0) == 48.0
+    // At 48 points the keys are 1000 wide, so 1500 fits 72 points.
+    assert KeySize.ExtraLarge.points_fitting(1500.0, 1000.0) == 72.0
+    assert KeySize.Regular.points_fitting(900.0, 1000.0) == 43.0
+}
+
+test "the keyboard window scales by the key size over 48 points" {
+    assert KeySize.Regular.window_scale(3000.0, 1000.0) == 1.0
+    assert KeySize.Large.window_scale(3000.0, 1000.0) == 64.0 / 48.0
+    assert KeySize.ExtraLarge.window_scale(3000.0, 1000.0) == 88.0 / 48.0
+    assert KeySize.ExtraLarge.window_scale(1500.0, 1000.0) == 1.5
+}
+
+test "each Settings page is in one group of the sidebar" {
+    let titles: Set<str> = Set.new()
+    for g in SETTINGS_GROUPS { for p in g.pages() { assert titles.insert(p.title()) } }
+    assert titles.len() == 8
+}

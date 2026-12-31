@@ -48,6 +48,12 @@ tests give the stores a database in memory (`":memory:"`).
 `~/Library/Application Support/September Keyboard/`. `KeyboardDatabase.defaultURL`
 is `keyboard.sqlite` in this folder.
 
+The Blood build of the keyboard (`apps/keyboard-blood/pkg/data`) has the same
+schema, so each build opens a copy of the file of the other. A new step in
+`KeyboardDatabase.migrations` also goes at the end of the steps in
+`database.blood`. The Blood build uses its own folder,
+`~/Library/Application Support/September Keyboard Blood/`.
+
 The stores that own the database run on the main actor. A search reads one
 index and returns in less than one millisecond.
 

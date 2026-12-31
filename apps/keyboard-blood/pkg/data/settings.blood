@@ -1,0 +1,162 @@
+/// The settings of the user, saved as JSON in the folder of the app.
+namespace data
+
+@derive(Copy, std.Eq, std.Show)
+pub enum KeyboardStyle { Rainbow, Mono }
+
+/// The size of a key. At `ExtraLarge` the number row, the function row, and
+/// the floating panels fold away, so the keys that stay can be large.
+@derive(Copy, std.Eq, std.Show)
+pub enum KeySize { Regular, Large, ExtraLarge }
+
+/// The height of a standard key, in points.
+pub fn KeySize.points(k: KeySize) -> u64 { match k { .Regular => 48, .Large => 64, .ExtraLarge => 88 } }
+
+/// True when the number row, the function row, and the panels fold away.
+pub fn KeySize.folds_away(k: KeySize) -> bool { k is .ExtraLarge }
+
+/// The size of a key on a screen: the chosen size, or the largest size that
+/// fits `available`, in whole points. `base_width` is the width of the keys at
+/// the regular size.
+pub fn KeySize.points_fitting(k: KeySize, available: f64, base_width: f64) -> f64 {
+    let chosen = k.points().to_f64()
+    if base_width <= 0.0 { return chosen }
+    std.f64.min(chosen, std.f64.floor(48.0 * available / base_width))
+}
+
+/// The scale of the whole keyboard window, which draws at the regular size.
+pub fn KeySize.window_scale(k: KeySize, available: f64, base_width: f64) -> f64 {
+    k.points_fitting(available, base_width) / 48.0
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub struct Settings {
+    pub style: KeyboardStyle = .Rainbow,
+    pub key_size: KeySize = .Regular,
+    /// In Talk mode, the Return key speaks the bar.
+    pub return_speaks_in_talk: bool = true,
+    /// A tap on a key that repeats starts the repeat, and the next tap stops it.
+    pub sticky_repeat: bool = false,
+    /// A letter at the start of a sentence becomes a capital.
+    pub auto_capital: bool = true,
+    /// A space follows a mark, and goes away before the next mark.
+    pub auto_space: bool = true,
+    /// Straight quotes become smart quotes.
+    pub smart_quotes: bool = true,
+    pub sentence_predictions: bool = true,
+    pub word_predictions: bool = true,
+    /// The predictions read the text on screen near the field.
+    pub screen_context: bool = false,
+    pub sentence_history: bool = true,
+    pub clipboard_history: bool = true,
+}
+
+/// The file. A key that is missing has the default value, so a file from an
+/// older build opens.
+@derive(std.Json)
+priv struct SettingsFile {
+    @std.Json(default: true) style: Option<str>,
+    @std.Json(default: true) key_size: Option<u64>,
+    @std.Json(default: true) return_speaks_in_talk: Option<bool>,
+    @std.Json(default: true) sticky_repeat: Option<bool>,
+    @std.Json(default: true) auto_capital: Option<bool>,
+    @std.Json(default: true) auto_space: Option<bool>,
+    @std.Json(default: true) smart_quotes: Option<bool>,
+    @std.Json(default: true) sentence_predictions: Option<bool>,
+    @std.Json(default: true) word_predictions: Option<bool>,
+    @std.Json(default: true) screen_context: Option<bool>,
+    @std.Json(default: true) sentence_history: Option<bool>,
+    @std.Json(default: true) clipboard_history: Option<bool>,
+}
+
+/// Reads the settings at `path`. A file that is missing or broken gives the
+/// defaults, and a value that is not known gives the default of its key.
+pub fn Settings.load(path: str) -> Settings needs { std.sys.Fs } {
+    let base = Settings {}
+    let text = std.sys.Fs.read_text(path) ?? ""
+    let decoded: Option<SettingsFile> = try std.json.decode<SettingsFile>(text)
+    let .Some(f) = decoded else { return base }
+    let style: KeyboardStyle = if f.style is .Some(name) { if name == "mono" { .Mono } else { .Rainbow } } else { .Rainbow }
+    let key_size: KeySize = match f.key_size { .Some(64) => .Large, .Some(88) => .ExtraLarge, _ => .Regular }
+    Settings {
+        style,
+        key_size,
+        return_speaks_in_talk: f.return_speaks_in_talk ?? base.return_speaks_in_talk,
+        sticky_repeat: f.sticky_repeat ?? base.sticky_repeat,
+        auto_capital: f.auto_capital ?? base.auto_capital,
+        auto_space: f.auto_space ?? base.auto_space,
+        smart_quotes: f.smart_quotes ?? base.smart_quotes,
+        sentence_predictions: f.sentence_predictions ?? base.sentence_predictions,
+        word_predictions: f.word_predictions ?? base.word_predictions,
+        screen_context: f.screen_context ?? base.screen_context,
+        sentence_history: f.sentence_history ?? base.sentence_history,
+        clipboard_history: f.clipboard_history ?? base.clipboard_history,
+    }
+}
+
+/// Writes the settings to `path` in one step, so a crash leaves a full file.
+pub fn Settings.save(s: Settings, path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = SettingsFile {
+        style: .Some(if s.style is .Mono { "mono" } else { "rainbow" }),
+        key_size: .Some(s.key_size.points()),
+        return_speaks_in_talk: .Some(s.return_speaks_in_talk),
+        sticky_repeat: .Some(s.sticky_repeat),
+        auto_capital: .Some(s.auto_capital),
+        auto_space: .Some(s.auto_space),
+        smart_quotes: .Some(s.smart_quotes),
+        sentence_predictions: .Some(s.sentence_predictions),
+        word_predictions: .Some(s.word_predictions),
+        screen_context: .Some(s.screen_context),
+        sentence_history: .Some(s.sentence_history),
+        clipboard_history: .Some(s.clipboard_history),
+    }
+    if (try std.path.parent(path)) is .Ok(folder) { std.sys.Fs.make_dir_all(folder)? }
+    std.sys.Fs.write(path, std.bytes.of_str(std.json.encode(file)))?
+}
+
+/// A page of the Settings window.
+@derive(Copy, std.Eq, std.Show)
+pub enum SettingsPage { Voice, Speech, Predictions, Clipboard, MyPanel, Typing, Look, Accessibility }
+
+pub fn SettingsPage.title(p: SettingsPage) -> str {
+    match p {
+        .Voice => "Voice",
+        .Speech => "Speech",
+        .Predictions => "Predictions",
+        .Clipboard => "Clipboard",
+        .MyPanel => "My Panel",
+        .Typing => "Typing",
+        .Look => "Look",
+        .Accessibility => "Accessibility",
+    }
+}
+
+/// The SF Symbol in the sidebar.
+pub fn SettingsPage.symbol(p: SettingsPage) -> str {
+    match p {
+        .Voice => "person.wave.2.fill",
+        .Speech => "waveform",
+        .Predictions => "sparkles",
+        .Clipboard => "doc.on.clipboard",
+        .MyPanel => "star.fill",
+        .Typing => "keyboard",
+        .Look => "paintpalette.fill",
+        .Accessibility => "accessibility",
+    }
+}
+
+/// A group of pages in the sidebar of the Settings window.
+@derive(Copy, std.Eq, std.Show)
+pub enum SettingsGroup { Speak, Type, Keyboard }
+
+pub const SETTINGS_GROUPS: [SettingsGroup; 3] = [.Speak, .Type, .Keyboard]
+
+pub fn SettingsGroup.title(g: SettingsGroup) -> str { match g { .Speak => "Speak", .Type => "Type", .Keyboard => "Keyboard" } }
+
+pub fn SettingsGroup.pages(g: SettingsGroup) -> Vec<SettingsPage> {
+    match g {
+        .Speak => [.Voice, .Speech],
+        .Type => [.Predictions, .Clipboard, .MyPanel],
+        .Keyboard => [.Typing, .Look, .Accessibility],
+    }
+}

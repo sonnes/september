@@ -1,0 +1,230 @@
+/// The SQLite database of the keyboard, `keyboard.sqlite`. It has the schema
+/// of `KeyboardDatabase.swift`, so a copy of a Swift database opens here.
+namespace data
+
+/// A value in a row of the database, or a value for a `?` in a statement.
+@derive(std.Eq)
+pub enum Value { Null, Int(i64), Double(f64), Text(str) }
+
+pub fn Value.int(v: Value) -> Option<i64> { if v is .Int(n) { .Some(n) } else { .None } }
+
+pub fn Value.double(v: Value) -> Option<f64> {
+    match v {
+        .Double(x) => .Some(x),
+        .Int(n) => .Some(n.to_f64()),
+        _ => .None,
+    }
+}
+
+pub fn Value.text(v: Value) -> Option<str> { if v is .Text(s) { .Some(s.clone()) } else { .None } }
+
+/// A text value shows only its length, so a log or a test failure never
+/// prints the text of the user.
+impl std.Show for Value {
+    fn show(v: Value, mut out: str) {
+        match v {
+            .Null => out.push("null"),
+            .Int(n) => out.push("int($n)"),
+            .Double(x) => out.push("double($x)"),
+            .Text(s) => out.push("text(${std.text.grapheme_count(s)} characters)"),
+        }
+    }
+}
+
+/// The schema steps. Step `n` moves the version from `n` to `n + 1`. Add a new
+/// step at the end, and never change an old one.
+priv const MIGRATIONS: [str; 7] = [
+    """
+    CREATE TABLE sentence (
+      id        INTEGER PRIMARY KEY,
+      text      TEXT    NOT NULL,
+      key       TEXT    NOT NULL UNIQUE,
+      uses      INTEGER NOT NULL DEFAULT 1,
+      first_at  REAL    NOT NULL,
+      last_at   REAL    NOT NULL
+    );
+    CREATE INDEX sentence_last_at ON sentence(last_at);
+    """,
+    """
+    CREATE TABLE talk_line (
+      id       TEXT PRIMARY KEY,
+      text     TEXT NOT NULL,
+      said_at  REAL NOT NULL
+    );
+    CREATE INDEX talk_line_said_at ON talk_line(said_at);
+    """,
+    """
+    CREATE TABLE clip (
+      id         TEXT PRIMARY KEY,
+      text       TEXT NOT NULL UNIQUE,
+      copied_at  REAL NOT NULL
+    );
+    CREATE INDEX clip_copied_at ON clip(copied_at);
+    """,
+    """
+    CREATE TABLE button_use (
+      button_id   TEXT PRIMARY KEY,
+      weight      REAL NOT NULL,
+      updated_at  REAL NOT NULL
+    ) WITHOUT ROWID;
+    """,
+    """
+    CREATE TABLE user_button (
+      id        TEXT PRIMARY KEY,
+      position  INTEGER NOT NULL UNIQUE,
+      name      TEXT NOT NULL,
+      action    TEXT NOT NULL
+    );
+    """,
+    """
+    CREATE TABLE shortcut_use (
+      shortcut_id  TEXT PRIMARY KEY,
+      weight       REAL NOT NULL,
+      updated_at   REAL NOT NULL
+    ) WITHOUT ROWID;
+    """,
+    """
+    CREATE TABLE sentence_context (
+      sentence_id INTEGER NOT NULL REFERENCES sentence(id) ON DELETE CASCADE,
+      context     TEXT    NOT NULL,
+      uses        INTEGER NOT NULL DEFAULT 1,
+      last_at     REAL    NOT NULL,
+      PRIMARY KEY (sentence_id, context)
+    );
+    CREATE INDEX sentence_context_lookup ON sentence_context(context, last_at DESC);
+    """,
+]
+
+/// The newest version of the schema.
+pub const SCHEMA_VERSION: u64 = 7
+
+/// An open database. The stores borrow it for each call, and `close` ends it.
+pub linear struct Database { priv file: bsqlite.Database }
+
+/// Opens a database that is not saved.
+pub fn Database.memory() -> Database needs { std.sys.Fs } fails { bsqlite.Error } {
+    ready(bsqlite.Database.open_memory_rw()?, false)?
+}
+
+/// Opens the database file at `path`, readable only by the user. If the file
+/// is broken, it moves to `<name>.broken.sqlite`, and a new file opens. If no
+/// file opens, the database stays in memory. A file that another process has
+/// locked stays in place.
+pub fn Database.open(path: str) -> Database needs { std.sys.Fs } fails { bsqlite.Error } {
+    if (try std.path.parent(path)) is .Ok(folder) { std.sys.Fs.make_dir_all(folder) ?? () }
+    match move try open_file(path) {
+        .Ok(db) => return db,
+        .Err(e) => if e is .Busy { return Database.memory()? },
+    }
+    let stem = if path.ends_with(".sqlite") { path[..path.len() - 7] } else { path }
+    std.sys.Fs.rename(path, "$stem.broken.sqlite") ?? ()
+    for suffix in ["-wal", "-shm"] { std.sys.Fs.remove("$path$suffix") ?? () }
+    match move try open_file(path) {
+        .Ok(db) => db,
+        .Err(_) => Database.memory()?,
+    }
+}
+
+pub fn Database.close(move db: Database) needs { std.sys.Fs } {
+    let Database { file } = move db
+    bsqlite.Database.close(move file)
+}
+
+pub fn Database.version(mut db: Database) -> u64 needs { std.sys.Fs } {
+    first_int(mut db, "PRAGMA user_version").to_u64()
+}
+
+pub fn Database.execute(mut db: Database, sql: str, values: [Value]) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = db.file.exec_params(sql, bound(values))?
+}
+
+pub fn Database.query(mut db: Database, sql: str, values: [Value]) -> Vec<Vec<Value>> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let found = db.file.query_params(sql, bound(values))?
+    let rows: Vec<Vec<Value>> = Vec.with_capacity(found.len())
+    for row in found.rows {
+        let cells: Vec<Value> = Vec.with_capacity(row.vals.len())
+        for cell in row.vals { cells.push(read(cell)) }
+        rows.push(cells)
+    }
+    rows
+}
+
+/// Runs `body` in one transaction. If `body` fails, no change stays.
+pub fn Database.transaction(mut db: Database, body: (mut Database) -> () fails E) needs { std.sys.Fs } fails { bsqlite.Error, E } {
+    db.execute("BEGIN IMMEDIATE", [])?
+    errdefer { db.execute("ROLLBACK", []) ?? () }
+    body(mut db)?
+    db.execute("COMMIT", [])?
+}
+
+/// The first value of the first row as a number, or 0.
+priv fn first_int(mut db: Database, sql: str) -> i64 needs { std.sys.Fs } {
+    let rows = db.query(sql, []) ?? []
+    if rows.is_empty() || rows[0].is_empty() { return 0 }
+    rows[0][0].int() ?? 0
+}
+
+priv fn bound(values: [Value]) -> Vec<bsqlite.OwnedVal> {
+    let out: Vec<bsqlite.OwnedVal> = Vec.with_capacity(values.len())
+    for v in values {
+        out.push(match v {
+            .Null => bsqlite.OwnedVal.Null,
+            .Int(n) => bsqlite.OwnedVal.Int(n),
+            .Double(x) => bsqlite.OwnedVal.Real(x),
+            .Text(s) => bsqlite.OwnedVal.text(s),
+        })
+    }
+    out
+}
+
+priv fn read(cell: bsqlite.OwnedVal) -> Value {
+    match cell {
+        .Int(n) => .Int(n),
+        .Real(x) => .Double(x),
+        .Text(_) => if cell.as_str() is .Some(s) { .Text(s) } else { .Null },
+        _ => .Null,
+    }
+}
+
+/// The database file is 0600 before it opens, so that no other user can read
+/// it at any time. A file from an older build can have wider files next to
+/// it, so each file gets 0600.
+priv fn open_file(path: str) -> Database needs { std.sys.Fs } fails { bsqlite.Error } {
+    try { restrict_all(path)? } catch { _ => fail .Io }
+    ready(bsqlite.Database.open_rw(path)?, true)?
+}
+
+priv fn restrict_all(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(path)? {
+        restrict(path)?
+    } else {
+        let fd = std.sys.Fs.open(path, .CreateNew)?
+        defer { std.sys.Fs.close_quiet(move fd) }
+        std.sys.set_file_mode(fd, 0o600)?
+    }
+    for suffix in ["-wal", "-shm"] {
+        if std.sys.Fs.exists("$path$suffix")? { restrict("$path$suffix")? }
+    }
+}
+
+priv fn restrict(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer { std.sys.Fs.close_quiet(move fd) }
+    std.sys.set_file_mode(fd, 0o600)?
+}
+
+/// Sets the pragmas and moves the schema to the newest version.
+priv fn ready(move file: bsqlite.Database, saved: bool) -> Database needs { std.sys.Fs } fails { bsqlite.Error } {
+    let db = Database { file: move file }
+    errdefer { Database.close(move db) }
+    db.execute("PRAGMA foreign_keys = ON", [])?
+    if saved { db.query("PRAGMA journal_mode = WAL", [])? }
+    db.query("PRAGMA user_version", [])?
+    for step in db.version()..SCHEMA_VERSION {
+        db.transaction { db =>
+            db.file.exec(MIGRATIONS[step])?
+            db.execute("PRAGMA user_version = ${step + 1}", [])?
+        }?
+    }
+    db
+}

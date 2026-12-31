@@ -1,0 +1,71 @@
+namespace data
+
+/// One text with its ID and its date, in seconds since 1970. The text is
+/// private: `Show` gives only the length.
+@derive(std.Eq)
+pub struct TextLogEntry { pub id: str, pub text: str, pub date: f64 }
+
+impl std.Show for TextLogEntry {
+    fn show(e: TextLogEntry, mut out: str) {
+        out.push("TextLogEntry(${std.text.grapheme_count(e.text)} characters)")
+    }
+}
+
+/// The time since the date of the entry, in the short form of the lists:
+/// "now", "2 min", "1 h".
+pub fn TextLogEntry.age(e: TextLogEntry, now: f64) -> str {
+    let minutes = ((now - e.date) / 60.0).to_i64()
+    if minutes < 1 { "now" } else if minutes < 60 { "$minutes min" } else { "${minutes / 60} h" }
+}
+
+/// The text on one line, with a return mark at each line break.
+pub fn TextLogEntry.preview(e: TextLogEntry) -> str {
+    let lines: Vec<str> = []
+    for line in split_lines(e.text) {
+        let kept = trim_space(line)
+        if !kept.is_empty() { lines.push(kept) }
+    }
+    std.text.join(lines, " \u{21B5} ")
+}
+
+/// A table that keeps dated texts for `max_age` seconds, and the newest
+/// `limit` of them.
+priv struct TextLog { table: str, date_column: str, limit: i64, max_age: f64 }
+
+/// Adds a text. If the table has a row with the same unique key, the new row
+/// replaces it. A failed write keeps no text. Gives the ID of the row.
+priv fn log_add(l: TextLog, mut db: Database, text: str, date: f64) -> Option<str> needs { std.sys.Fs, std.sys.Random } {
+    let made: Option<std.Uuid> = try std.Uuid.v4()
+    let .Some(uuid) = made else { return .None }
+    let id = std.text.upper(uuid.text())
+    db.execute(
+        "INSERT OR REPLACE INTO ${l.table} (id, text, ${l.date_column}) VALUES (?, ?, ?)",
+        [.Text(id.clone()), .Text(text.clone()), .Double(date)],
+    ) ?? ()
+    .Some(id)
+}
+
+/// Removes the texts that are too old or too many. Then gives the texts that
+/// stay, newest first.
+priv fn log_entries(l: TextLog, mut db: Database, now: f64) -> Vec<TextLogEntry> needs { std.sys.Fs } {
+    let table = l.table.clone()
+    let at = l.date_column.clone()
+    db.transaction { db =>
+        db.execute("DELETE FROM $table WHERE $at < ?", [.Double(now - l.max_age)])?
+        db.execute(
+            "DELETE FROM $table WHERE rowid IN (SELECT rowid FROM $table ORDER BY $at DESC, rowid DESC LIMIT -1 OFFSET ?)",
+            [.Int(l.limit)],
+        )?
+    } ?? ()
+    let rows = db.query("SELECT id, text, $at FROM $table ORDER BY $at DESC, rowid DESC LIMIT ?", [.Int(l.limit)]) ?? []
+    let out: Vec<TextLogEntry> = Vec.with_capacity(rows.len())
+    for row in rows {
+        let .Some(id) = row[0].text() else { continue }
+        let .Some(text) = row[1].text() else { continue }
+        let .Some(date) = row[2].double() else { continue }
+        out.push(TextLogEntry { id, text, date })
+    }
+    out
+}
+
+priv fn log_clear(l: TextLog, mut db: Database) needs { std.sys.Fs } { db.execute("DELETE FROM ${l.table}", []) ?? () }

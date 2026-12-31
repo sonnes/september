@@ -1,0 +1,88 @@
+namespace data
+
+test "the Said list keeps its lines across launches" {
+    provide { std.sys.Host } {
+        with_path { path =>
+            let kept: Vec<TextLogEntry> = []
+            with_file(path) { db =>
+                let said = SaidList.load(mut db, NOW)
+                said.add(mut db, "Good morning", NOW - 60.0, NOW)
+                said.add(mut db, "Can you open the window?", NOW, NOW)
+                assert texts(said.lines) == ["Can you open the window?", "Good morning"]
+                kept = said.lines.clone()
+            }?
+            with_file(path) { db => assert SaidList.load(mut db, NOW).lines == kept }?
+        }?
+    }
+}
+
+test "the Said list drops lines older than 30 days and keeps the newest 1,000" {
+    provide { std.sys.Host } {
+        in_memory { db =>
+            let said = SaidList.load(mut db, NOW)
+            said.add(mut db, "Last month", NOW - 31.0 * DAY, NOW)
+            assert said.lines.is_empty()
+            db.transaction { db =>
+                for i in 0..1004 {
+                    db.execute("INSERT INTO talk_line VALUES (?, ?, ?)", [.Text("id $i"), .Text("Line $i"), .Double(NOW - 1005.0 + i.to_f64())])?
+                }
+            }?
+            said.add(mut db, "Line 1004", NOW - 1.0, NOW)
+            assert said.lines.len() == SAID_LIMIT
+            assert said.lines[0].text == "Line 1004"
+            assert said.lines[999].text == "Line 5"
+            assert count(mut db, "talk_line") == 1000
+        }?
+    }
+}
+
+test "a line older than 30 days is gone at the next launch" {
+    provide { std.sys.Host } {
+        in_memory { db =>
+            let said = SaidList.load(mut db, NOW)
+            said.add(mut db, "Hello", NOW, NOW)
+            assert SaidList.load(mut db, NOW + SAID_MAX_AGE + 1.0).lines.is_empty()
+            assert count(mut db, "talk_line") == 0
+        }?
+    }
+}
+
+test "clearing the Said list empties the list and the table" {
+    provide { std.sys.Host } {
+        in_memory { db =>
+            let said = SaidList.load(mut db, NOW)
+            said.add(mut db, "Hello", NOW, NOW)
+            said.clear(mut db)
+            assert said.lines.is_empty()
+            assert said.current is .None
+            assert count(mut db, "talk_line") == 0
+        }?
+    }
+}
+
+test "a replay marks a line and does not move it" {
+    provide { std.sys.Host } {
+        in_memory { db =>
+            let said = SaidList.load(mut db, NOW)
+            said.add(mut db, "a", NOW, NOW)
+            said.add(mut db, "s", NOW, NOW)
+            assert said.current == .Some(said.lines[0].id.clone())
+            let old = said.lines[1].id.clone()
+            said.mark_current(old)
+            assert texts(said.lines) == ["s", "a"]
+            assert said.current == .Some(old.clone())
+        }?
+    }
+}
+
+test "the predictions get only the lines of the last hour, oldest first" {
+    provide { std.sys.Host } {
+        in_memory { db =>
+            let said = SaidList.load(mut db, NOW)
+            said.add(mut db, "This morning", NOW - 3.0 * 3600.0, NOW)
+            said.add(mut db, "A while ago", NOW - 50.0 * 60.0, NOW)
+            said.add(mut db, "Just now", NOW, NOW)
+            assert said.recent_texts(NOW) == ["A while ago", "Just now"]
+        }?
+    }
+}

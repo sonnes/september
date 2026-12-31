@@ -1,0 +1,90 @@
+namespace data
+
+/// The marks that end a sentence, as macOS has them for the automatic Shift.
+priv const SENTENCE_ENDERS: str = ".!?\u{589}\u{6D4}\u{964}\u{1362}\u{166E}\u{203C}\u{203D}\u{2048}\u{2049}\u{3002}\u{FF01}\u{FF0E}\u{FF1F}\u{FF61}"
+/// The marks with no space after them.
+priv const OPENERS: str = "([{\u{201C}\u{2018}-/"
+priv const CLOSING_QUOTES: str = "\"'\u{201D}\u{2019}"
+
+/// A word of the seed with this score or more goes before the words of macOS.
+priv const STRONG_SCORE: f64 = 0.04
+
+/// The word row: the words of the model with `base`, the words of the spell
+/// checker. The corrections, the emoji, and the ends of a number of `base`
+/// stay.
+pub fn PersonalModel.merge(
+    mut m: PersonalModel,
+    base: [WordCompletion],
+    c: PredictionContext,
+    context: str,
+    auto_capital: bool,
+    casing: Casing,
+) -> Vec<WordCompletion> needs { SentenceSplitter } {
+    let typed = c.typed()
+    let partial = c.partial_word()
+    if partial.is_empty() && (!c.is_between_words() || !has_letter_or_number(typed)) { return base.to_vec() }
+    let list = new_word_list()
+
+    if partial.is_empty() {
+        let space_before = if last_char(typed) is .Some(last) { !is_space(last) && !is_one_of(last, OPENERS) && last != '"' && last != '\'' } else { false }
+        let starts = starts_sentence(typed, auto_capital)
+        for w in m.next_words(typed, context, c.mode, WORD_LIMIT) {
+            let word = match casing {
+                .Uppercased => uppercased(w.word),
+                .Capitalized => capitalize_initial(w.word),
+                .None => if starts { capitalize_initial(w.word) } else { w.word.clone() },
+            }
+            if WordCompletion.next(word, space_before) is .Some(next) { add_word(mut list, next) }
+        }
+        for w in base { add_word(mut list, w) }
+        return list.words
+    }
+
+    let ranked = m.completions(typed, partial, context, c.mode, WORD_LIMIT)
+    // In a number such as "5", the "5pm" of macOS goes first.
+    if !has_letter(partial) {
+        for w in base { add_word(mut list, w) }
+        for w in ranked { if w.is_personal { if personal_completion(w.word, partial, casing, false) is .Some(done) { add_word(mut list, done) } } }
+        return list.words
+    }
+
+    let starts = starts_sentence(without_partial(typed, partial), auto_capital)
+    let effective: Casing = if is_all_caps(partial) { .Uppercased } else { casing }
+    let strong: Vec<WordCompletion> = []
+    let weak: Vec<WordCompletion> = []
+    let has_personal = false
+    for w in ranked {
+        let .Some(done) = personal_completion(w.word, partial, effective, starts) else { continue }
+        if w.is_personal { has_personal = true }
+        if w.is_personal || w.score >= STRONG_SCORE { strong.push(done) } else { weak.push(done) }
+    }
+    if !has_personal {
+        // With no word of the user, a correction of macOS goes first.
+        for w in base {
+            if w.kind != .Correction { break }
+            add_word(mut list, w)
+        }
+    }
+    for w in strong { add_word(mut list, w) }
+    for w in base { add_word(mut list, w) }
+    for w in weak { add_word(mut list, w) }
+    list.words
+}
+
+priv fn personal_completion(word: str, partial: str, casing: Casing, starts: bool) -> Option<WordCompletion> {
+    match casing {
+        .Uppercased => WordCompletion.completing(uppercased(word), partial, true),
+        .Capitalized => WordCompletion.completing(capitalize_initial(word), partial, true),
+        .None => WordCompletion.completing(if starts { capitalize_initial(word) } else { word.clone() }, partial, false),
+    }
+}
+
+/// True when the word after `before` is the first word of a sentence.
+priv fn starts_sentence(before: str, auto_capital: bool) -> bool {
+    if !auto_capital { return false }
+    if last_char(before) is .Some(last) { if is_newline(last) { return true } }
+    let rest = drop_trailing(drop_trailing(before) { c => is_space(c) }) { c => is_one_of(c, CLOSING_QUOTES) }
+    let .Some(last) = last_char(rest) else { return true }
+    if is_one_of(last, OPENERS) { return std.text.grapheme_count(rest) == 1 }
+    is_one_of(last, SENTENCE_ENDERS)
+}

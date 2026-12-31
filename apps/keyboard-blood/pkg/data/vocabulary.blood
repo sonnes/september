@@ -1,0 +1,165 @@
+namespace data
+
+/// The words that start with the same one or two characters. The order is by
+/// weight, the highest first.
+priv struct PrefixBucket { ids: Vec<u32>, is_old: bool }
+
+/// The words of the model. `BOS` and `EOS` have the first two IDs.
+priv struct Vocabulary {
+    norms: Vec<str>,
+    /// The form of each word that the row shows.
+    surfaces: Vec<str>,
+    letters: Vec<bool>,
+    personal: Vec<f64>,
+    seed: Vec<f64>,
+    /// The weight of each form of a word that the user wrote.
+    forms: Vec<Vec<(str, f64)>>,
+    ids: Map<str, u32>,
+    buckets: Map<str, PrefixBucket>,
+}
+
+priv fn new_vocabulary() -> Vocabulary {
+    let v = Vocabulary { norms: [], surfaces: [], letters: [], personal: [], seed: [], forms: [], ids: Map.new(), buckets: Map.new() }
+    for mark in ["<s>", "</s>"] { let _ = add_norm(mut v, mark, mark) }
+    for i in 0..2 { v.letters[i] = false }
+    v
+}
+
+priv fn add_norm(mut v: Vocabulary, norm: str, surface: str) -> u32 {
+    let id = v.norms.len().to_u32()
+    v.norms.push(norm.clone())
+    v.surfaces.push(surface.clone())
+    v.letters.push(has_letter(norm))
+    v.personal.push(0.0)
+    v.seed.push(0.0)
+    v.forms.push([])
+    v.ids.insert(norm.clone(), id)
+    id
+}
+
+/// The English pronoun "I" is always a capital.
+priv fn pronoun(norm: str) -> Option<str> {
+    match norm {
+        "i" => .Some("I"),
+        "i'm" => .Some("I'm"),
+        "i'll" => .Some("I'll"),
+        "i've" => .Some("I've"),
+        "i'd" => .Some("I'd"),
+        _ => .None,
+    }
+}
+
+/// The ID of a word, with its weights added. `is_user` is true for a word that
+/// the user wrote, which can change the form that the row shows.
+priv fn intern(mut v: Vocabulary, norm: str, surface: str, personal: f64, seed: f64, is_user: bool) -> u32 {
+    let is_new = false
+    let id = if v.ids.get_view(norm) is .Some(found) { found } else {
+        is_new = true
+        add_norm(mut v, norm, pronoun(norm) ?? norm.clone())
+    }
+    let i = id.to_u64()
+    v.personal[i] += personal
+    v.seed[i] += seed
+    let weight = std.f64.max(personal, seed)
+    if is_user && weight > 0.0 && pronoun(norm) is .None {
+        // A capital at the start of a word can come from the start of a
+        // sentence, so only an inner capital is a form of the user.
+        let form = if has_inner_capital(surface) { surface.clone() } else { norm.clone() }
+        add_form(mut v, i, form, weight)
+    }
+    let one = std.text.next_grapheme(norm, 0)
+    mark_bucket(mut v, norm[..one].clone(), id, is_new)
+    if one < norm.len() { mark_bucket(mut v, norm[..std.text.next_grapheme(norm, one)].clone(), id, is_new) }
+    id
+}
+
+/// Adds a use of a form, and shows the form with the most weight. In a tie, the
+/// form with a capital shows.
+priv fn add_form(mut v: Vocabulary, i: u64, form: str, weight: f64) {
+    let found = false
+    for k in 0..v.forms[i].len() {
+        if v.forms[i][k].0 == form {
+            v.forms[i][k].1 += weight
+            found = true
+        }
+    }
+    if !found { v.forms[i].push((form.clone(), weight)) }
+    let best: u64 = 0
+    for k in 1..v.forms[i].len() {
+        let more = v.forms[i][k].1 - v.forms[i][best].1
+        if more > TIE || (more >= -TIE && v.forms[i][best].0 == v.norms[i]) { best = k }
+    }
+    v.surfaces[i] = v.forms[i][best].0.clone()
+}
+
+priv fn mark_bucket(mut v: Vocabulary, prefix: str, id: u32, is_new: bool) {
+    let _ = v.buckets.update_or_insert(prefix.clone(), { => PrefixBucket { ids: [id], is_old: true } }) { b =>
+        b.is_old = true
+        if is_new { b.ids.push(id) }
+    }
+}
+
+/// Two scores that are this close are equal.
+priv const TIE: f64 = 0.000000000001
+
+/// Up to `limit` words with the first two characters of `prefix`, the highest
+/// weight first. The caller checks the rest of the prefix.
+priv fn words_with_prefix(mut v: Vocabulary, prefix: str, limit: u64) -> Vec<u32> {
+    let key = prefix[..char_offset(prefix, 2)].clone()
+    let .Some(bucket) = v.buckets.get_view(key) else { return [] }
+    if bucket.is_old {
+        let ids = bucket.ids.clone()
+        ids.sort_by { a, b =>
+            let i = a.to_u64()
+            let j = b.to_u64()
+            let x = v.personal[i] * 2.5 + v.seed[i]
+            let y = v.personal[j] * 2.5 + v.seed[j]
+            if std.f64.abs(x - y) > TIE { highest_first(x, y) } else { v.norms[i].cmp(v.norms[j]) }
+        }
+        v.buckets.insert(key.clone(), PrefixBucket { ids, is_old: false })
+    }
+    let out: Vec<u32> = []
+    if v.buckets.get_view(key) is .Some(sorted) {
+        for i in 0..std.num.min(limit, sorted.ids.len()) { out.push(sorted.ids[i]) }
+    }
+    out
+}
+
+/// A word of a text: the form that the model compares, and the form as written.
+priv struct Token { norm: str, surface: str }
+
+priv fn tokens_of(text: str) -> Vec<Token> {
+    let out: Vec<Token> = []
+    for raw in split_on(text, { c => !(std.text.is_alphanumeric(c) || is_apostrophe(c)) }) {
+        let surface = without_quotes(raw) { c => is_apostrophe(c) }
+        let norm = normalized_token(surface)
+        if !norm.is_empty() { out.push(Token { norm, surface }) }
+    }
+    out
+}
+
+/// The norms of `tokens` with spaces, the key of a sentence of the model.
+priv fn norms_key(tokens: [Token]) -> str {
+    let out = ""
+    for t in tokens {
+        if !out.is_empty() { out.push(" ") }
+        out.push(t.norm)
+    }
+    out
+}
+
+/// NFKC, lowercase, and straight apostrophes, with no apostrophe at the start.
+/// It is empty for a text with no letter and no number.
+priv fn normalized_token(raw: str) -> str {
+    let form = std.text.lower(nfkc(raw)).replace("\u{2018}", "'").replace("\u{2019}", "'")
+    let norm = without_quotes(form) { c => c == '\'' }
+    if has_letter_or_number(norm) { norm } else { "" }
+}
+
+/// A word that starts with a quote loses its quotes at both ends. Another word
+/// keeps an apostrophe at its end.
+@inline
+priv fn without_quotes(word: str, quote: (std.text.Char) -> bool) -> str {
+    if word.is_empty() || !quote(first_scalar(word)) { return word.clone() }
+    drop_trailing(drop_leading(word, quote), quote)
+}

@@ -1,0 +1,167 @@
+/// Replays a made-up day-to-day use of the keyboard, and counts the presses
+/// that the predictions save.
+namespace data
+
+/// The sentences in time order, each with its app.
+priv fn corpus() -> Vec<(str, str)> {
+    [
+        ("Could I have a sip of water please", TALK_CONTEXT),
+        ("Please adjust the pillow behind my back", TALK_CONTEXT),
+        ("git status --short --branch", TERMINAL),
+        ("swift build --package-path apps/keyboard", TERMINAL),
+        ("make -C apps/keyboard test", TERMINAL),
+        ("check SeptemberKit tests and build the app bundle", WORK),
+        ("show me a prototype first before changing code", WORK),
+        ("merge and clean up the worktree", WORK),
+        ("can you send me the location when you reach", CHAT),
+        ("sounds good, see you this evening", CHAT),
+        ("One second, I am still typing my reply", TALK_CONTEXT),
+        ("My throat is dry, could I have a sip of water please", TALK_CONTEXT),
+        ("Thank you so much for your help today", TALK_CONTEXT),
+        ("git pull --rebase origin main", TERMINAL),
+        ("run make -C apps/keyboard test", TERMINAL),
+        ("now run swift build --package-path apps/keyboard", TERMINAL),
+        ("When ready, merge and clean up the worktree", WORK),
+        ("Please check SeptemberKit tests and build the app bundle", WORK),
+        ("For this module, show me a prototype first before changing code", WORK),
+        ("deploy LittleWork to staging and verify the logs", WORK),
+        ("Hey, can you send me the location when you reach", CHAT),
+        ("I will check and let you know in ten minutes", CHAT),
+        ("That works, sounds good, see you this evening", CHAT),
+        ("Could you please move the screen a little closer", TALK_CONTEXT),
+        ("Before bed, please adjust the pillow behind my back", TALK_CONTEXT),
+        ("git status --short --branch", TERMINAL),
+        ("git merge --ff-only history-prediction-model", TERMINAL),
+        ("first run make -C apps/keyboard test", TERMINAL),
+        ("also run swift build --package-path apps/keyboard", TERMINAL),
+        ("Once checks pass, merge and clean up the worktree", WORK),
+        ("Next, deploy LittleWork to staging and verify the logs", WORK),
+        ("Also check auto capitalization and caret logic in SeptemberKit", WORK),
+        ("Keep git history linear and make no merge commits", WORK),
+        ("Remember to show me a prototype first before changing code", WORK),
+        ("Sure, I will check and let you know in ten minutes", CHAT),
+        ("Are we still meeting for dinner this evening", CHAT),
+        ("Please send me the location when you reach", CHAT),
+        ("Hold on, one second, I am still typing my reply", TALK_CONTEXT),
+        ("Whenever you are free, could I have a sip of water please", TALK_CONTEXT),
+        ("Can you please move the screen a little closer", TALK_CONTEXT),
+        ("I would like to sit up for a few minutes", TALK_CONTEXT),
+        ("git pull --rebase origin main", TERMINAL),
+        ("then git merge --ff-only history-prediction-model", TERMINAL),
+        ("verify with make -C apps/keyboard test", TERMINAL),
+        ("After review, deploy LittleWork to staging and verify the logs", WORK),
+        ("Always keep git history linear and make no merge commits", WORK),
+        ("Can you check auto capitalization and caret logic in SeptemberKit", WORK),
+        ("If all tests pass, merge and clean up the worktree", WORK),
+        ("Update the concept docs for keyboard storage and keyboard session", WORK),
+        ("Let me check and let you know in ten minutes", CHAT),
+        ("Great, sounds good, see you this evening", CHAT),
+        ("Did you have your lunch yet today", CHAT),
+        ("I am feeling a little tired and would like to rest", TALK_CONTEXT),
+        ("Right now I would like to sit up for a few minutes", TALK_CONTEXT),
+        ("Again, thank you so much for your help today", TALK_CONTEXT),
+        ("Please turn down the volume a little", TALK_CONTEXT),
+        ("check git status --short --branch", TERMINAL),
+        ("and swift build --package-path apps/keyboard", TERMINAL),
+        ("Also update the concept docs for keyboard storage and keyboard session", WORK),
+        ("First check SeptemberKit tests and build the app bundle", WORK),
+        ("As usual, show me a prototype first before changing code", WORK),
+        ("When you reach, send me the location when you reach", CHAT),
+        ("Could you turn down the volume a little", TALK_CONTEXT),
+        ("Now please adjust the pillow behind my back", TALK_CONTEXT),
+        ("Finally, merge and clean up the worktree", WORK),
+        ("We noticed a regression in the accessibility focus watcher on external displays", WORK),
+        ("The electrician arrives tomorrow afternoon around three thirty", CHAT),
+        ("Ready to deploy LittleWork to staging and verify the logs", WORK),
+        ("Could we open the balcony window for ten minutes of fresh breeze", TALK_CONTEXT),
+        ("Remember: keep git history linear and make no merge commits", WORK),
+        ("git log --oneline -n 5", TERMINAL),
+        ("Please update the concept docs for keyboard storage and keyboard session", WORK),
+        ("make -C apps/keyboard test", TERMINAL),
+        ("swift build --package-path apps/keyboard", TERMINAL),
+        ("The pharmacy delivered the eye drops and vitamin tablets", CHAT),
+        ("Could I have a sip of water please", TALK_CONTEXT),
+        ("No rush, one second, I am still typing my reply", TALK_CONTEXT),
+        ("Before you go, could I have a sip of water please", TALK_CONTEXT),
+        ("Did the courier drop off the parcel at reception", CHAT),
+        ("Okay, I will check and let you know in ten minutes", CHAT),
+        ("sounds good, see you this evening", CHAT),
+        ("Perfect, sounds good, see you this evening", CHAT),
+        ("The battery on the wireless trackpad is down to twelve percent", TALK_CONTEXT),
+        ("merge and clean up the worktree", WORK),
+        ("All green, merge and clean up the worktree", WORK),
+    ]
+}
+
+/// The position after `core` goes in at the end of `written`, or 0 when the
+/// target does not continue so, or when `core` ends inside a word.
+priv fn after_tile(target: str, written: str, core: str) -> u64 {
+    let next = written.clone()
+    next.push(core)
+    if next.len() > target.len() || !std.text.lower(target).starts_with(std.text.lower(next)) { return 0 }
+    if next.len() == target.len() { return next.len() }
+    let mark = target.byte(next.len())
+    if mark == ' ' { return next.len() + 1 }
+    if ",.!?;:)]}".contains(target[next.len()..next.len() + 1]) { next.len() } else { 0 }
+}
+
+/// The share of the presses that the predictions save. A press takes the
+/// prediction that goes furthest, or types one character. The model learns
+/// each sentence after it is written.
+priv fn replay(uses_model: bool, uses_phrases: bool) -> f64 needs { SentenceSplitter, std.sys.Fs } fails { bsqlite.Error } {
+    let characters: u64 = 0
+    let presses: u64 = 0
+    in_memory { db =>
+        let h = SentenceHistory.load(mut db, true, SENTENCE_LIMIT)
+        let m = PersonalModel.new(true)
+        for (target, app) in corpus() {
+            let mode: Mode = if app == TALK_CONTEXT { .Talk } else { .Type }
+            characters += target.len()
+            let at: u64 = 0
+            while at < target.len() {
+                let written = target[0..at].clone()
+                let c = PredictionContext.new(written, at, mode)
+                let best = at + 1
+                let rows = h.matches(mut db, written, 6, NOW)
+                if uses_model && uses_phrases { for p in m.phrases(c, app, 6) { rows.push(p.clone()) } }
+                let seen: Set<str> = Set.new()
+                for text in rows {
+                    if seen.len() == PREDICTION_COUNT { break }
+                    let stripe = PredictionStripe.new(text, written, .History)
+                    if !stripe.matches || stripe.tiles.is_empty() { continue }
+                    if !seen.insert(std.text.lower(std.text.join(stripe.tiles, " "))) { continue }
+                    for i in 0..stripe.tiles.len() {
+                        let .Some(typed) = stripe.text_through(i) else { continue }
+                        let core = if typed.ends_with(" ") { typed[0..typed.len() - 1].clone() } else { typed }
+                        if !core.is_empty() { best = std.num.max(best, after_tile(target, written, core)) }
+                    }
+                }
+                if uses_model {
+                    let words = m.merge([], c, app, true, .None)
+                    for i in 0..std.num.min(words.len(), 6) {
+                        let replaced = words[i].replaced_text().len()
+                        if replaced > at { continue }
+                        let core = if words[i].space_before { " ${words[i].word}" } else { words[i].word.clone() }
+                        best = std.num.max(best, after_tile(target, target[0..at - replaced], core))
+                    }
+                }
+                presses += 1
+                at = best
+            }
+            send(mut h, mut db, target, app, NOW)
+            if uses_model { m.observe(target, app) }
+        }
+    }?
+    1.0 - presses.to_f64() / characters.to_f64()
+}
+
+test "the predictions save 35 % of the presses, and 20 points more than the history alone" {
+    provide { std.sys.Host, SentenceSplitter.Fake } {
+        let history = replay(false, false)?
+        let words = replay(true, false)?
+        let all = replay(true, true)?
+        assert all >= 0.35
+        assert all - history >= 0.20
+        assert all > words
+    }
+}

@@ -1,0 +1,73 @@
+namespace data
+
+priv fn stripe(prediction: str, typed: str) -> PredictionStripe { PredictionStripe.new(prediction, typed, .Model) }
+
+test "a press on a tile types the rest of the word and the words up to the tile" {
+    let s = stripe("I would like a cup of tea, please.", "I would like a cu")
+    assert s.tiles == ["cup", "of", "tea,", "please."]
+    assert s.hidden == 4
+    assert s.text_through(2) == .Some("p of tea, ")
+    assert s.text_through(0) == .Some("p ")
+}
+
+test "the lead-in mark shows in Type mode only" {
+    let s = stripe("Can we go to the garden?", "Can we go")
+    assert s.hidden == 3
+    assert s.shows_lead_in(.Type)
+    assert !s.shows_lead_in(.Talk)
+    assert !stripe("How was your day?", "").shows_lead_in(.Type)
+}
+
+test "a field that ends with a space continues with the next word" {
+    let s = stripe("I would like a cup", "I would like ")
+    assert s.tiles == ["a", "cup"]
+    assert s.text_through(1) == .Some("a cup ")
+}
+
+test "a field that ends with a full word gets a space first" {
+    let s = stripe("I would like a cup", "I would like")
+    assert s.tiles == ["a", "cup"]
+    assert s.text_through(0) == .Some(" a ")
+}
+
+test "an empty field takes the prediction from its first word" {
+    let s = stripe("How was your day?", "")
+    assert s.hidden == 0
+    assert s.tiles == ["How", "was", "your", "day?"]
+    assert s.text_through(3) == .Some("How was your day? ")
+}
+
+test "the match of a row ignores case" {
+    let s = stripe("I would like tea", "i would LIKE t")
+    assert s.tiles == ["tea"]
+    assert s.text_through(0) == .Some("ea ")
+}
+
+test "a prediction that repeats only the last words of the field still matches" {
+    let s = stripe("Can we meet at noon?", "Thanks for the note. Can we me")
+    assert s.tiles == ["meet", "at", "noon?"]
+    assert s.text_through(2) == .Some("et at noon? ")
+}
+
+test "a new sentence can follow the end of the last one" {
+    let s = stripe("See you soon.", "Thanks. ")
+    assert s.tiles == ["See", "you", "soon."]
+    assert s.matches
+}
+
+test "a prediction that does not continue the field is not active" {
+    let s = stripe("Coffee would be nice.", "I would like a cup of t")
+    assert !s.matches
+    assert s.text_through(0) is .None
+}
+
+test "a tile index past the row types nothing" { assert stripe("Yes please", "").text_through(5) is .None }
+
+test "a row stops at the end of a sentence, and shows six words or fewer" {
+    assert stripe("Yes. I would like that.", "").tiles == ["Yes."]
+    assert stripe("one two three four five six seven eight", "").tiles.len() == MAX_TILES
+}
+
+test "a prediction that the field already holds has no tiles" {
+    assert stripe("Hello there", "Hello there ").tiles.is_empty()
+}

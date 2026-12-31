@@ -1,0 +1,65 @@
+namespace data
+
+/// A context with the caret at the end of `text`.
+priv fn at_end(text: str) -> PredictionContext { PredictionContext.new(text, utf16_len(text), .Type) }
+
+test "a mirrored field gives the text before the caret, in UTF-16 units" {
+    let .Some(tea) = PredictionContext.of(.Mirrored { text: "I like tea a lot", caret: 10, selection: 0 }, .Type) else { assert false }
+    assert tea.typed() == "I like tea"
+    assert tea.following() == " a lot"
+    let .Some(face) = PredictionContext.of(.Mirrored { text: "\u{1F642} hi there", caret: 5, selection: 0 }, .Type) else { assert false }
+    assert face.typed() == "\u{1F642} hi"
+}
+
+test "the echo puts the caret at the end" {
+    let .Some(c) = PredictionContext.of(.Local { text: "hello" }, .Talk) else { assert false }
+    assert c.typed() == "hello"
+    assert c.mode == .Talk
+}
+
+test "a password field and a selection give no context" {
+    assert PredictionContext.of(.Secure, .Type) is .None
+    assert PredictionContext.of(.Mirrored { text: "hello", caret: 1, selection: 2 }, .Type) is .None
+}
+
+test "the word at the caret includes letters, digits, and apostrophes" {
+    assert at_end("I would like a cu").partial_word() == "cu"
+    assert at_end("I would like a ").partial_word() == ""
+    assert at_end("").partial_word() == ""
+    assert at_end("Hello, wor").partial_word() == "wor"
+    assert at_end("I don").partial_word() == "don"
+    assert at_end("I don'").partial_word() == "don'"
+    assert at_end("Wait 5").partial_word() == "5"
+    assert at_end("Wait 5pm").partial_word() == "5pm"
+    // A caret inside a word has no word to complete.
+    assert PredictionContext.new("Wait 5pm", 6, .Type).partial_word() == ""
+    assert PredictionContext.new("hello", 2, .Type).partial_word() == ""
+}
+
+test "the next word can come at the start, after a space, and after a mark" {
+    for text in ["", "Hello ", "Hello,", "Are you ok?\n", "Wait "] { assert at_end(text).is_between_words() }
+    assert !at_end("Hel").is_between_words()
+    assert !at_end("Wait 5").is_between_words()
+    assert !PredictionContext.new("Hello", 2, .Type).is_between_words()
+    assert !PredictionContext.new("Hello world", 6, .Type).is_between_words()
+    assert !PredictionContext.new("Hello 5pm", 6, .Type).is_between_words()
+}
+
+test "a space, a mark, or a new line ends a word, and an apostrophe does not" {
+    for text in ["Hi ", "Hi,", "Hi\n", "Hi\u{2014}", "Hi\u{964}"] { assert at_end(text).ends_word() }
+    for text in ["", "Hi", "don'", "Hi \u{1F642}", "5$"] { assert !at_end(text).ends_word() }
+}
+
+test "an answer becomes the full sentence, repeated or continued" {
+    let cases: Vec<(str, str, str)> = [
+        ("I would like a cu", "cup of tea.", "I would like a cup of tea."),
+        ("I would like a cu", "I would like a cup of tea.", "I would like a cup of tea."),
+        ("I would like ", "a cup", "I would like a cup"),
+        ("Hello,", "how are you?", "Hello, how are you?"),
+        ("", "How was your day?", "How was your day?"),
+        ("Thanks. ", "See you soon.", "Thanks. See you soon."),
+    ]
+    for c in cases { assert at_end(c.0).sentence_from(c.1) == .Some(c.2.clone()) }
+    assert at_end("I would like a cu").sentence_from("puppy to play with") is .None
+    assert at_end("I would like").sentence_from("  ") is .None
+}

@@ -1,0 +1,54 @@
+namespace data
+
+/// The empty space at each side of a word, in points.
+pub const WORD_PADDING: f64 = 14.0
+/// The least width of a word button.
+pub const WORD_MIN_WIDTH: f64 = 52.0
+/// The space between two word buttons.
+pub const WORD_SPACING: f64 = 6.0
+
+/// The words that fit in the word row, and the width of each button.
+///
+/// The words go in their order, best first. A word that does not fit is left
+/// out, and a shorter word after it can take its place. When a word was left
+/// out, or the space at the end is too small for a button, the buttons share
+/// that space and the row is full. Otherwise one empty slot fills the end.
+pub struct WordRowFit {
+    /// The positions in `words` of the words that show.
+    pub indices: Vec<u64>,
+    /// The width of the button of each word that shows.
+    pub widths: Vec<f64>,
+    /// The width of the empty slot at the end, or `.None` when the row is full.
+    pub empty_width: Option<f64>,
+}
+
+/// `measure` gives the width of a word, in the font of the best word when the
+/// flag is true.
+pub fn WordRowFit.new(words: [str], width: f64, measure: (str, bool) -> f64) -> WordRowFit {
+    let fit = WordRowFit { indices: [], widths: [], empty_width: .None }
+    let used: f64 = 0.0
+    let left_out = false
+    for i in 0..words.len() {
+        let ideal = std.f64.max(WORD_MIN_WIDTH, std.f64.ceil(measure(words[i], i == 0) + WORD_PADDING * 2.0))
+        let needed = if fit.indices.is_empty() { ideal } else { ideal + WORD_SPACING }
+        if used + needed > width {
+            left_out = true
+            continue
+        }
+        fit.indices.push(i)
+        fit.widths.push(ideal)
+        used += needed
+    }
+    if fit.indices.is_empty() {
+        fit.empty_width = .Some(std.f64.max(0.0, width))
+        return fit
+    }
+    let slot = width - used - WORD_SPACING
+    if !left_out && slot >= WORD_MIN_WIDTH {
+        fit.empty_width = .Some(slot)
+        return fit
+    }
+    let share = (width - used) / fit.widths.len().to_f64()
+    for i in 0..fit.widths.len() { fit.widths[i] += share }
+    fit
+}

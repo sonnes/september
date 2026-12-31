@@ -1,0 +1,28 @@
+/// What the Debug panel shows of a request for sentences.
+namespace data
+
+/// The last request for sentences, for the Debug panel. It holds the text of
+/// the field, so it stays in memory, and `Show` gives only counts.
+pub struct PredictionTrace {
+    pub context: PredictionContext,
+    pub prompt: SuggestionPrompt,
+    /// Each answer of the model. It is empty until the model answers.
+    pub answers: Vec<str>,
+    /// The full sentences of the answers that fit the field.
+    pub sentences: Vec<str>,
+    /// The seconds from the request to the answer.
+    pub duration: Option<f64>,
+}
+
+impl std.Show for PredictionTrace {
+    fn show(t: PredictionTrace, mut out: str) {
+        out.push("PredictionTrace(${t.answers.len()} answers, ${t.sentences.len()} sentences)")
+    }
+}
+
+/// The answers that do not fit the field.
+pub fn PredictionTrace.dropped(t: PredictionTrace) -> Vec<str> {
+    let out: Vec<str> = []
+    for a in t.answers { if t.context.sentence_from(a) is .None { out.push(a.clone()) } }
+    out
+}

@@ -1,0 +1,44 @@
+namespace data
+
+test "an empty field asks for an opening, and a typed field asks for a completion" {
+    let opening = SuggestionPrompt.new(at_end(""))
+    let completion = SuggestionPrompt.new(at_end("I would like a cu"))
+    assert opening.instructions != completion.instructions
+    assert !opening.prompt.contains("Current input")
+    assert completion.prompt.contains("\"I would like a cu\"")
+}
+
+test "the last ten Said lines go in the prompt as the lines of the user" {
+    let c = at_end("")
+    for i in 0..12 { c.said.push("Line $i") }
+    let prompt = SuggestionPrompt.new(c).prompt
+    assert prompt.starts_with("Conversation:\nMe: Line 2\nMe: Line 3")
+    assert prompt.ends_with("Me: Line 11")
+}
+
+test "Talk mode and Type mode ask for different text, and only Type mode sends the screen" {
+    let c = at_end("Hi")
+    c.screen = .Some(ScreenContext { app_name: .Some("Chat"), title: .Some("Sam"), field: .None, lines: ["Lunch?"] })
+    let typed = SuggestionPrompt.new(c)
+    c.mode = .Talk
+    let talk = SuggestionPrompt.new(c)
+    assert typed.instructions != talk.instructions
+    assert typed.prompt.starts_with("Screen:\nApp: Chat\nTitle: Sam\nText near the field, oldest first:\n- Lunch?\n\nCurrent input: \"Hi\"")
+    assert !talk.prompt.contains("Lunch?")
+}
+
+test "a long field sends only its last words" {
+    let long = ""
+    for _ in 0..400 { long.push("word ") }
+    let typed = SuggestionPrompt.new(at_end("${long}last wor")).typed
+    assert std.text.grapheme_count(typed) <= MAX_TYPED_CHARACTERS
+    assert typed.starts_with("word ")
+    assert typed.ends_with("last wor")
+}
+
+test "only the Off state offers System Settings" {
+    assert Notice.AppleIntelligence(.Off).opens_system_settings()
+    assert !Notice.AppleIntelligence(.NotSupported).opens_system_settings()
+    assert !Notice.AppleIntelligence(.ModelNotReady).opens_system_settings()
+    assert !Notice.PasswordField.opens_system_settings()
+}

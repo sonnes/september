@@ -1,0 +1,378 @@
+/// Turns the input bar into sentence predictions and word completions.
+namespace data
+
+/// The time from the last change to a request for sentences, in seconds. A
+/// paste or a fast burst of keys makes one request.
+pub const REQUEST_DELAY: f64 = 0.3
+
+/// The input bar and what the keyboard knows about its field.
+@derive(std.Eq)
+pub struct FieldState {
+    pub input: Input,
+    pub mode: Mode = .Type,
+    /// The lines that the user said in the last hour, oldest first.
+    pub said: Vec<str> = [],
+    /// True while private text is in the field.
+    pub private: bool = false,
+    pub screen: Option<ScreenContext> = .None,
+    pub auto_capital: bool = true,
+    pub casing: Casing = .None,
+    /// The bundle ID of the app in front, or "".
+    pub app: str = "",
+}
+
+/// The state of the predictions. The app calls `update` on each change of the
+/// input bar and `tick` at the time that `due` gives, and it draws the public
+/// fields.
+///
+/// The model gets a request only at the end of a word. Sentence predictions
+/// show only after the user types: the first input after a focus move, a change
+/// of mode, or a change of the kind of input is the baseline of the field, and
+/// a later input with other text is typing.
+///
+/// A row keeps its place while it continues the typed text, so a row does not
+/// move under a dwell or a switch. A new row fills only an empty place, which
+/// is `.None`.
+pub struct Engine {
+    /// The rows of the sentences that the user sent before, best first.
+    pub history_rows: Vec<Option<PredictionStripe>>,
+    /// The rows of Apple Intelligence.
+    pub model_rows: Vec<Option<PredictionStripe>>,
+    /// The words of the word row, best first.
+    pub words: Vec<WordCompletion>,
+    /// The message that the stack shows in place of predictions.
+    pub notice: Option<Notice>,
+    pub availability: Availability,
+    /// It is `.None` when the keyboard must not predict, as for a password
+    /// field or private text.
+    pub context: Option<PredictionContext>,
+    pub trace: Option<PredictionTrace>,
+    pub history: SentenceHistory,
+    pub model: PersonalModel,
+    priv sentences_on: bool,
+    priv words_on: bool,
+    priv field: FieldState,
+    /// The first field state after a focus move.
+    priv baseline: Option<FieldState>,
+    priv has_typed: bool,
+    /// The context of the current predictions.
+    priv requested: Option<PredictionContext>,
+    priv predictions: Vec<str>,
+    priv matches: Vec<str>,
+    /// The time of the next request for sentences.
+    priv due_at: Option<f64>,
+    priv asked_at: f64,
+    /// The ID of the last request, so that a late answer to an old one drops.
+    priv sentences_id: u64,
+    priv words_id: u64,
+    /// The words that the user picked since the last submit.
+    priv picked: Vec<WordCompletion>,
+    /// The sentences that the history counted for this field. A sentence adds
+    /// one use for each field.
+    priv counted: Counted,
+}
+
+/// Starts with the sentences of `history`. The switches come from `Settings`.
+pub fn Engine.new(mut db: Database, history: SentenceHistory, move model: PersonalModel, settings: Settings, now: f64) -> Engine needs { SentenceSplitter, SentenceModel, std.sys.Fs } {
+    let e = Engine {
+        history_rows: [],
+        model_rows: [],
+        words: [],
+        notice: .None,
+        availability: SentenceModel.availability(),
+        context: .None,
+        trace: .None,
+        history,
+        model: move model,
+        sentences_on: settings.sentence_predictions,
+        words_on: settings.word_predictions,
+        field: FieldState { input: .Local { text: "" } },
+        baseline: .None,
+        has_typed: false,
+        requested: .None,
+        predictions: [],
+        matches: [],
+        due_at: .None,
+        asked_at: 0.0,
+        sentences_id: 0,
+        words_id: 0,
+        picked: [],
+        counted: Counted.new(),
+    }
+    let stored = e.history.all(mut db)
+    if !stored.is_empty() { e.model.reload(stored, now) }
+    e
+}
+
+/// Takes a change of the input bar. A password field, a selection, and private
+/// text show no predictions.
+pub fn Engine.update(mut e: Engine, mut db: Database, field: FieldState, now: f64) needs { SentenceSplitter, SpellChecker, std.sys.Fs } {
+    let context: Option<PredictionContext> = .None
+    if !field.private && PredictionContext.of(field.input, field.mode) is .Some(made) {
+        let c = made
+        c.said = field.said.clone()
+        c.screen = field.screen.clone()
+        if field.mode is .Type && c.said.is_empty() && e.history.is_enabled() {
+            c.said = e.model.relevant(c.typed(), field.app, .Type, 6)
+        }
+        context = .Some(c)
+    }
+    let input_changed = field.input != e.field.input || field.mode != e.field.mode || field.private != e.field.private || field.app != e.field.app || context != e.context
+    let words_changed = field.auto_capital != e.field.auto_capital || field.casing != e.field.casing
+    if input_changed || e.baseline is .None { note_typing(mut e, field) }
+    if input_text(field.input).is_empty() { e.counted = Counted.new() }
+    e.field = field.clone()
+    if input_changed {
+        e.context = context
+        refresh(mut e, mut db, now)
+    } else if words_changed {
+        refresh_words(mut e)
+    }
+}
+
+/// The time of the next `tick`, or `.None` when no request waits.
+pub fn Engine.due(e: Engine) -> Option<f64> { e.due_at }
+
+/// Sends the request for sentences when its time comes.
+pub fn Engine.tick(mut e: Engine, now: f64) needs { SentenceModel } {
+    let .Some(at) = e.due_at else { return }
+    if now < at { return }
+    e.due_at = .None
+    e.asked_at = now
+    if e.trace is .Some(trace) { SentenceModel.ask(trace.prompt, e.sentences_id) }
+}
+
+/// Takes the answers of Apple Intelligence, or `.None` when the request failed.
+/// The answers to an old request do nothing.
+pub fn Engine.sentences_found(mut e: Engine, id: u64, answers: Option<Vec<str>>, now: f64) {
+    if id != e.sentences_id || e.due_at is .Some(_) { return }
+    let .Some(context) = e.requested.clone() else { return }
+    let found = answers.clone() ?? []
+    let sentences: Vec<str> = []
+    for a in found { if context.sentence_from(a) is .Some(s) { sentences.push(s) } }
+    e.predictions = sentences.clone()
+    let prompt = SuggestionPrompt.new(context)
+    e.trace = .Some(PredictionTrace { context, prompt, answers: found, sentences, duration: .Some(now - e.asked_at) })
+    restripe(mut e)
+}
+
+/// Takes the candidates of the spell checker, with ranges in the text of the
+/// request. The answers to an old request do nothing.
+pub fn Engine.words_found(mut e: Engine, id: u64, candidates: [WordCandidate]) needs { SentenceSplitter } {
+    if id != e.words_id || !e.words_on { return }
+    let .Some(context) = e.context.clone() else { return }
+    let request = CandidateRequest.new(context, e.field.auto_capital)
+    let placed: Vec<WordCandidate> = []
+    for c in candidates {
+        let copy = c.clone()
+        if c.range is .Some(range) { copy.range = .Some(request.context_range(range)) }
+        placed.push(copy)
+    }
+    let base = completions_from(placed, context, e.field.casing)
+    e.words = e.model.merge(base, context, e.field.app, e.field.auto_capital, e.field.casing)
+}
+
+/// Reads the state of Apple Intelligence again, for example when the keyboard
+/// comes to the front.
+pub fn Engine.refresh_availability(mut e: Engine, mut db: Database, now: f64) needs { SentenceSplitter, SpellChecker, SentenceModel, std.sys.Fs } {
+    let current = SentenceModel.availability()
+    if current == e.availability { return }
+    e.availability = current
+    e.requested = .None
+    refresh(mut e, mut db, now)
+}
+
+pub fn Engine.set_sentences(mut e: Engine, mut db: Database, on: bool, now: f64) needs { SentenceSplitter, SpellChecker, std.sys.Fs } {
+    e.sentences_on = on
+    refresh(mut e, mut db, now)
+}
+
+pub fn Engine.set_words(mut e: Engine, mut db: Database, on: bool, now: f64) needs { SentenceSplitter, SpellChecker, std.sys.Fs } {
+    e.words_on = on
+    refresh(mut e, mut db, now)
+}
+
+/// Removes each sentence of the history, its rows, and what the model learned.
+pub fn Engine.clear_history(mut e: Engine, mut db: Database, now: f64) needs { SentenceSplitter, SpellChecker, std.sys.Fs } {
+    e.history.clear(mut db)
+    e.model.clear()
+    e.history_rows = []
+    refresh(mut e, mut db, now)
+}
+
+/// Turns the sentence history on or off. Off also clears it.
+pub fn Engine.set_history(mut e: Engine, mut db: Database, on: bool, now: f64) needs { SentenceSplitter, SpellChecker, std.sys.Fs } {
+    e.history.set_enabled(mut db, on)
+    if !on { e.clear_history(mut db, now) }
+}
+
+/// The user pressed a word of the word row.
+pub fn Engine.word_picked(mut e: Engine, word: WordCompletion) { e.picked.push(word.clone()) }
+
+/// The user sent the text, with Return or with Speak in Talk mode. Each picked
+/// word that the text still holds is accepted, and each other one is edited.
+/// The sentences of the field go into the history when `keeps_sentences` is
+/// true. Private text and a password field record nothing.
+pub fn Engine.submit(mut e: Engine, mut db: Database, keeps_sentences: bool, now: f64) needs { SentenceSplitter, SpellChecker, std.sys.Fs } {
+    let picked = std.mem.take(mut e.picked)
+    if e.field.private || e.field.input is .Secure { return }
+    let text = input_text(e.field.input)
+    let held = split_on(std.text.lower(text)) { c => !is_word_char(c) }
+    for word in picked {
+        let response: WordResponse = if held.contains(std.text.lower(word.word)) { .Accepted } else { .Edited }
+        SpellChecker.record(response, word)
+    }
+    if !keeps_sentences { return }
+    let context = if e.field.mode is .Talk { TALK_CONTEXT } else { e.field.app.clone() }
+    for sentence in e.history.record(mut db, text, context, mut e.counted, now) { e.model.observe(sentence, context) }
+}
+
+/// The focus moved to another field or app. The picked words cannot be found
+/// again, so nothing records them.
+pub fn Engine.focus_moved(mut e: Engine, mut db: Database, now: f64) needs { SentenceSplitter, SpellChecker, std.sys.Fs } {
+    e.picked = []
+    e.counted = Counted.new()
+    e.baseline = .None
+    e.has_typed = false
+    refresh(mut e, mut db, now)
+}
+
+priv fn note_typing(mut e: Engine, field: FieldState) {
+    if e.baseline is .Some(base) {
+        if base.mode == field.mode && same_kind(base.input, field.input) {
+            if input_text(base.input) != input_text(field.input) { e.has_typed = true }
+            return
+        }
+    }
+    e.baseline = .Some(field.clone())
+    e.has_typed = false
+}
+
+priv fn same_kind(a: Input, b: Input) -> bool {
+    match a {
+        .Local { .. } => b is .Local { .. },
+        .Mirrored { .. } => b is .Mirrored { .. },
+        .Secure => b is .Secure,
+    }
+}
+
+priv fn refresh(mut e: Engine, mut db: Database, now: f64) needs { SentenceSplitter, SpellChecker, std.sys.Fs } {
+    refresh_words(mut e)
+    let wanted = e.context.clone()
+    let .Some(context) = wanted else {
+        clear_rows(mut e)
+        return
+    }
+    let typed = context.typed()
+    if !e.sentences_on || !e.has_typed || !has_letter(typed) {
+        clear_rows(mut e)
+        return
+    }
+    // More matches than places, so that a new match can fill a place that a
+    // kept row leaves.
+    e.matches = e.history.matches(mut db, typed, PREDICTION_COUNT * 2, now)
+    if e.history.is_enabled() { add_phrases(mut e.matches, e.model.phrases(context, e.field.app, PREDICTION_COUNT * 2), typed) }
+    if !(e.availability is .Ready) { stop_asking(mut e) }
+    restripe(mut e)
+    if e.availability is .Ready && context.ends_word() && e.requested != .Some(context.clone()) { ask(mut e, context, now) }
+}
+
+priv fn clear_rows(mut e: Engine) {
+    e.matches = []
+    e.history_rows = []
+    stop_asking(mut e)
+    restripe(mut e)
+}
+
+/// Adds the phrases whose first tile no sentence has.
+priv fn add_phrases(mut matches: Vec<str>, phrases: [str], typed: str) {
+    let firsts: Set<str> = Set.new()
+    for text in matches {
+        let stripe = PredictionStripe.new(text, typed, .History)
+        if stripe.matches && !stripe.tiles.is_empty() { firsts.insert(normalized_token(stripe.tiles[0])) }
+    }
+    for text in phrases {
+        let stripe = PredictionStripe.new(text, typed, .History)
+        if !stripe.matches || stripe.tiles.is_empty() { continue }
+        let first = normalized_token(stripe.tiles[0])
+        if first.is_empty() || firsts.insert(first) { matches.push(text.clone()) }
+    }
+}
+
+priv fn stop_asking(mut e: Engine) {
+    e.due_at = .None
+    e.sentences_id += 1
+    e.predictions = []
+    e.model_rows = []
+    e.requested = .None
+    e.trace = .None
+}
+
+priv fn ask(mut e: Engine, context: PredictionContext, now: f64) {
+    e.sentences_id += 1
+    e.due_at = .Some(now + REQUEST_DELAY)
+    e.requested = .Some(context.clone())
+    e.trace = .Some(PredictionTrace { context: context.clone(), prompt: SuggestionPrompt.new(context), answers: [], sentences: [], duration: .None })
+}
+
+priv fn refresh_words(mut e: Engine) needs { SpellChecker } {
+    e.words_id += 1
+    let old = std.mem.take(mut e.words)
+    let wanted = e.context.clone()
+    let .Some(context) = wanted else { return }
+    if !e.words_on { return }
+    let partial = context.partial_word()
+    if partial.is_empty() && !context.is_between_words() { return }
+    // Until the new words arrive, the old words that still complete the word at
+    // the caret stay, so a press never types the wrong letters.
+    let casing: Casing = if is_all_caps(partial) { .Uppercased } else { e.field.casing }
+    for w in old {
+        if partial.is_empty() { break }
+        let word = if casing is .None && !has_inner_capital(w.word) { std.text.lower(w.word) } else { cased(w.word, casing) }
+        if WordCompletion.completing(word, partial, !(casing is .None)) is .Some(kept) { e.words.push(kept) }
+    }
+    SpellChecker.find_words(CandidateRequest.new(context, e.field.auto_capital), e.words_id)
+}
+
+/// Builds the two columns, then sets the notice. A row with the same words as
+/// an earlier row does not show. The notice of Apple Intelligence does not hide
+/// history rows.
+priv fn restripe(mut e: Engine) {
+    let typed = if e.context is .Some(c) { c.typed() } else { "" }
+    let seen: Set<str> = Set.new()
+    e.history_rows = places_of(e.history_rows, e.matches, .History, typed, mut seen)
+    e.model_rows = places_of(e.model_rows, e.predictions, .Model, typed, mut seen)
+    e.notice = .None
+    if e.field.private {
+        e.notice = .Some(.PrivateText)
+    } else if e.field.input is .Secure {
+        e.notice = .Some(.PasswordField)
+    } else if e.sentences_on && !(e.availability is .Ready) && seen.len() == 0 {
+        e.notice = .Some(.AppleIntelligence(e.availability))
+    }
+}
+
+/// The places of one column. Each row that still continues the typed text stays
+/// in its place. Then each candidate fills the first empty place.
+priv fn places_of(kept: [Option<PredictionStripe>], candidates: [str], source: Source, typed: str, mut seen: Set<str>) -> Vec<Option<PredictionStripe>> {
+    let places: Vec<Option<PredictionStripe>> = []
+    for i in 0..PREDICTION_COUNT {
+        let place: Option<PredictionStripe> = .None
+        if i < kept.len() && kept[i] is .Some(old) {
+            let stripe = PredictionStripe.new(old.prediction, typed, source)
+            if shows(stripe, mut seen) { place = .Some(stripe) }
+        }
+        places.push(place)
+    }
+    for text in candidates {
+        let .Some(empty) = places.find_index({ p => p is .None }) else { break }
+        let stripe = PredictionStripe.new(text, typed, source)
+        if shows(stripe, mut seen) { places[empty] = .Some(stripe) }
+    }
+    while !places.is_empty() && places[places.len() - 1] is .None { places.truncate(places.len() - 1) }
+    places
+}
+
+priv fn shows(stripe: PredictionStripe, mut seen: Set<str>) -> bool {
+    stripe.matches && !stripe.tiles.is_empty() && seen.insert(std.text.lower(std.text.join(stripe.tiles, " ")))
+}

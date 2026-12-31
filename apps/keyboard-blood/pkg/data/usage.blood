@@ -1,0 +1,72 @@
+namespace data
+
+/// The table that holds the counts.
+@derive(Copy)
+pub enum UsageTable {
+    /// The buttons of My Panel, by button ID.
+    Buttons,
+    /// The shortcuts of the apps, by the bundle ID and the keys, such as
+    /// `com.apple.Notes command+l`.
+    Shortcuts,
+}
+
+/// A press loses half its weight in this time, in seconds.
+pub const USAGE_HALF_LIFE: f64 = 1_209_600.0
+/// A count with a weight below this value goes at launch.
+priv const USAGE_MINIMUM: f64 = 0.01
+
+/// The weight of one button at the time of its last press.
+@derive(Copy)
+priv struct UsageCount { weight: f64, updated: f64 }
+
+/// Counts the presses of each button or shortcut, to rank them. It holds IDs
+/// and weights, never typed text.
+pub struct UsageStore { priv table: UsageTable, priv counts: Map<str, UsageCount> }
+
+priv fn UsageTable.name(t: UsageTable) -> str { match t { .Buttons => "button_use", .Shortcuts => "shortcut_use" } }
+priv fn UsageTable.id_column(t: UsageTable) -> str { match t { .Buttons => "button_id", .Shortcuts => "shortcut_id" } }
+
+pub fn UsageStore.load(mut db: Database, table: UsageTable, now: f64) -> UsageStore needs { std.sys.Fs } {
+    let store = UsageStore { table, counts: Map.new() }
+    let id_column = table.id_column()
+    let faded: Vec<str> = []
+    for row in db.query("SELECT $id_column, weight, updated_at FROM ${table.name()}", []) ?? [] {
+        let .Some(id) = row[0].text() else { continue }
+        let .Some(weight) = row[1].double() else { continue }
+        let .Some(updated) = row[2].double() else { continue }
+        let count = UsageCount { weight, updated }
+        if count.at(now) < USAGE_MINIMUM { faded.push(id) } else { store.counts.insert(id, count) }
+    }
+    if !faded.is_empty() {
+        db.transaction { db =>
+            for id in faded { db.execute("DELETE FROM ${table.name()} WHERE $id_column = ?", [.Text(id.clone())])? }
+        } ?? ()
+    }
+    store
+}
+
+/// Adds one press. The counts only order the buttons, so a failed write loses
+/// a little order and nothing else.
+pub fn UsageStore.record(mut s: UsageStore, mut db: Database, id: str, now: f64) needs { std.sys.Fs } {
+    let weight = s.weight(id, now) + 1.0
+    s.counts.insert(id.clone(), UsageCount { weight, updated: now })
+    db.execute(
+        "INSERT OR REPLACE INTO ${s.table.name()} (${s.table.id_column()}, weight, updated_at) VALUES (?, ?, ?)",
+        [.Text(id.clone()), .Double(weight), .Double(now)],
+    ) ?? ()
+}
+
+/// The presses of a button, less their decay, rounded.
+pub fn UsageStore.uses(s: UsageStore, id: str, now: f64) -> u64 { std.f64.round(s.weight(id, now)).to_u64() }
+
+priv fn UsageStore.weight(s: UsageStore, id: str, now: f64) -> f64 {
+    if s.counts.get_view(id) is .Some(count) { count.at(now) } else { 0.0 }
+}
+
+priv fn UsageCount.at(c: UsageCount, now: f64) -> f64 { c.weight * half_life_decay(now - c.updated, USAGE_HALF_LIFE) }
+
+/// The order of two scores, the highest first.
+priv fn highest_first(a: f64, b: f64) -> Ordering { if a > b { .Less } else if a < b { .Greater } else { .Equal } }
+
+/// The share of a weight that is left after `age`.
+priv fn half_life_decay(age: f64, half_life: f64) -> f64 { std.f64.pow(0.5, std.f64.max(age, 0.0) / half_life) }

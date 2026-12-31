@@ -1,0 +1,92 @@
+/// Reads the tables of `keyboard.sqlite` for the Debug panel. It changes
+/// nothing.
+namespace data
+
+pub struct RecordTable { pub name: str, pub count: u64 }
+
+/// One value of a row, with the name of its column.
+pub struct RecordCell { column: str, value: Value }
+
+/// One row of a table, with its cells in the order of the columns.
+pub struct RecordRow { cells: Vec<RecordCell> }
+
+/// The value as the panel shows it. A time column (`*_at`) shows its age:
+/// "now", "2 min", "1 h", "3 d".
+pub fn RecordCell.formatted(c: RecordCell, now: f64) -> str {
+    if !c.column.ends_with("_at") { return c.value.formatted() }
+    let .Some(seconds) = c.value.double() else { return c.value.formatted() }
+    let minutes = (now - seconds).to_i64() / 60
+    if minutes < 1 { return "now" }
+    if minutes < 60 { return "$minutes min" }
+    if minutes < 24 * 60 { "${minutes / 60} h" } else { "${minutes / (24 * 60)} d" }
+}
+
+priv fn Value.formatted(v: Value) -> str {
+    match v {
+        .Null => "null",
+        .Int(n) => "$n",
+        .Double(x) => if std.f64.round(x) == x { "${x.to_i64()}" } else { std.text.fmt_f64_fixed(x, 2) },
+        .Text(s) => s.clone(),
+    }
+}
+
+/// The cell that names the row: the text or the name, or else the first cell.
+priv fn RecordRow.title_index(r: RecordRow) -> u64 {
+    for name in ["text", "name"] {
+        for i in 0..r.cells.len() { if r.cells[i].column == name { return i } }
+    }
+    0
+}
+
+pub fn RecordRow.title(r: RecordRow) -> str {
+    if r.cells.is_empty() { "" } else { r.cells[r.title_index()].value.formatted() }
+}
+
+/// The places of the cells other than the title.
+pub fn RecordRow.details(r: RecordRow) -> Vec<u64> {
+    let title = r.title_index()
+    let out: Vec<u64> = []
+    for i in 0..r.cells.len() { if i != title { out.push(i) } }
+    out
+}
+
+/// The tables of the schema, in the order that the migrations made them.
+pub fn record_tables(mut db: Database) -> Vec<RecordTable> needs { std.sys.Fs } {
+    let out: Vec<RecordTable> = []
+    for name in table_names(mut db) {
+        let count = first_int(mut db, "SELECT count(*) FROM \"$name\"").to_u64()
+        out.push(RecordTable { name: name.clone(), count })
+    }
+    out
+}
+
+/// The first `limit` rows of `table`. A table with a time column comes newest
+/// first by its last time column, and a table with positions comes in their
+/// order. A name that is not a table gives no rows.
+pub fn record_rows(mut db: Database, table: str, limit: u64) -> Vec<RecordRow> needs { std.sys.Fs } {
+    if !table_names(mut db).contains(table) { return [] }
+    let columns: Vec<str> = []
+    let order = ""
+    for row in db.query("PRAGMA table_info(\"$table\")", []) ?? [] {
+        let .Some(column) = row[1].text() else { continue }
+        if column.ends_with("_at") { order = " ORDER BY \"$column\" DESC" }
+        if column == "position" && order.is_empty() { order = " ORDER BY position" }
+        columns.push(column)
+    }
+    let out: Vec<RecordRow> = []
+    for row in db.query("SELECT * FROM \"$table\"$order LIMIT ?", [.Int(limit.to_i64())]) ?? [] {
+        let cells: Vec<RecordCell> = []
+        for i in 0..std.num.min(columns.len(), row.len()) {
+            cells.push(RecordCell { column: columns[i].clone(), value: row[i].clone() })
+        }
+        out.push(RecordRow { cells })
+    }
+    out
+}
+
+priv fn table_names(mut db: Database) -> Vec<str> needs { std.sys.Fs } {
+    let sql = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid"
+    let out: Vec<str> = []
+    for row in db.query(sql, []) ?? [] { if row[0].text() is .Some(name) { out.push(name) } }
+    out
+}

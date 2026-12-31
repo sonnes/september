@@ -1,0 +1,687 @@
+/// The words, phrases, and sentences that the keyboard learns from the user.
+namespace data
+
+/// A use of a sentence loses half its weight in this time, in seconds.
+priv const MODEL_HALF_LIFE: f64 = 2_592_000.0
+/// The least share of its weight that an old use keeps.
+priv const MODEL_MIN_DECAY: f64 = 0.05
+/// The least probability of the next word of a phrase.
+priv const BEAM_THRESHOLD: f64 = 0.24
+/// The weight of the words of an app at which the app has its full say.
+priv const APP_RAMP: f64 = 300.0
+priv const BEAM_WIDTH: u64 = 4
+
+/// The context of the sentences of Talk mode in the sentence history.
+pub const TALK_CONTEXT: str = "talk"
+
+/// A sentence of the user, with its weight in each app.
+priv struct PersonalSentence {
+    text: str,
+    key: str,
+    tokens: Vec<u32>,
+    weight: f64,
+    type_weight: f64,
+    talk_weight: f64,
+    apps: Vec<(str, f64)>,
+}
+
+/// The place of a word in a sentence.
+@derive(Copy)
+priv struct Posting { sentence: u32, at: u32 }
+
+/// Learns from the sentences of the user, in memory. It gives the next words,
+/// the ends of a word, the phrases that follow a word in any sentence, and the
+/// sentences that help Apple Intelligence.
+///
+/// It blends a word model for each of the seed, all text, the mode, and the
+/// app. The seed is spoken English and the text buttons of My Panel. The seed
+/// never goes into the database, and a clear keeps it. The model never logs or
+/// prints a text.
+pub struct PersonalModel {
+    priv spoken: bool,
+    priv vocabulary: Vocabulary,
+    priv seed: NgramTable,
+    priv global: NgramTable,
+    priv typed: NgramTable,
+    priv talk: NgramTable,
+    priv apps: Vec<NgramTable>,
+    priv app_ids: Map<str, u32>,
+    priv panel_phrases: Vec<str>,
+    priv panel_tokens: Set<u32>,
+    priv sentences: Vec<PersonalSentence>,
+    priv sentence_ids: Map<str, u32>,
+    priv postings: Map<ContextKey, Vec<Posting>>,
+    /// The count of sentences with each word.
+    priv document_counts: Map<u32, u64>,
+    priv document_words: u64,
+}
+
+/// A next word or a completion with its score, from 0 to 1.
+@derive(std.Eq)
+pub struct RankedWord {
+    pub word: str,
+    pub score: f64,
+    /// True for a word of the user or of My Panel, not only of the seed.
+    pub is_personal: bool,
+}
+
+/// `spoken` adds the spoken English of the seed.
+pub fn PersonalModel.new(spoken: bool) -> PersonalModel {
+    let m = PersonalModel {
+        spoken,
+        vocabulary: new_vocabulary(),
+        seed: new_table(),
+        global: new_table(),
+        typed: new_table(),
+        talk: new_table(),
+        apps: [],
+        app_ids: Map.new(),
+        panel_phrases: [],
+        panel_tokens: Set.new(),
+        sentences: [],
+        sentence_ids: Map.new(),
+        postings: Map.new(),
+        document_counts: Map.new(),
+        document_words: 0,
+    }
+    if spoken { add_spoken_seed(mut m) }
+    m
+}
+
+/// Replaces the text buttons of My Panel. The caller leaves out private text.
+pub fn PersonalModel.set_panel_phrases(mut m: PersonalModel, phrases: [str]) needs { SentenceSplitter } {
+    if m.panel_phrases == phrases { return }
+    m.panel_phrases = phrases.to_vec()
+    // The seed words have the first IDs of the vocabulary, so a new seed has
+    // the same IDs, and the words of the user keep theirs.
+    let base = PersonalModel.new(m.spoken)
+    for i in 0..m.vocabulary.seed.len() { m.vocabulary.seed[i] = if i < base.vocabulary.seed.len() { base.vocabulary.seed[i] } else { 0.0 } }
+    m.seed = base.seed
+    add_panel_seed(mut m)
+}
+
+/// Forgets each text of the user. The seed stays.
+pub fn PersonalModel.clear(mut m: PersonalModel) needs { SentenceSplitter } {
+    let phrases = m.panel_phrases.clone()
+    m = PersonalModel.new(m.spoken)
+    m.panel_phrases = phrases
+    add_panel_seed(mut m)
+}
+
+/// Forgets each text of the user, then learns the stored sentences.
+pub fn PersonalModel.reload(mut m: PersonalModel, sentences: [StoredSentence], now: f64) needs { SentenceSplitter } {
+    m.clear()
+    for s in sentences { learn_stored(mut m, s, now) }
+}
+
+/// Learns the Said lines of more than one sentence that the sentence history
+/// does not have.
+pub fn PersonalModel.observe_said(mut m: PersonalModel, lines: [TextLogEntry], now: f64) needs { SentenceSplitter } {
+    for line in lines {
+        let parts = split_sentences(line.text)
+        if parts.len() < 2 { continue }
+        let weight = decayed(1, line.date, now) * 0.5
+        for part in parts {
+            let tokens = tokens_of(part)
+            if m.sentence_ids.contains(norms_key(tokens)) { continue }
+            learn(mut m, tokens, collapsed(part), weight, TALK_CONTEXT)
+        }
+    }
+}
+
+/// Learns a text that the user sent now. `context` is the bundle ID of the app,
+/// `TALK_CONTEXT`, or "". The caller leaves out private text.
+pub fn PersonalModel.observe(mut m: PersonalModel, text: str, context: str) needs { SentenceSplitter } {
+    for part in split_sentences(text) { learn(mut m, tokens_of(part), collapsed(part), 1.0, context) }
+}
+
+/// The best next words after `typed`.
+pub fn PersonalModel.next_words(mut m: PersonalModel, typed: str, context: str, mode: Mode, limit: u64) -> Vec<RankedWord> needs { SentenceSplitter } {
+    let tokens = query_tokens(m, typed)
+    let blend = blend_of(m, tokens, app_of(context), mode)
+    let ids: Set<u32> = Set.new()
+    add_blend_followers(m, blend, true, mut ids)
+    if blend.app != NONE { add_top_words(mut m.apps[blend.app.to_u64()], 32, mut ids) }
+    if mode is .Talk { add_top_words(mut m.talk, 32, mut ids) } else { add_top_words(mut m.typed, 32, mut ids) }
+    add_top_words(mut m.global, 48, mut ids)
+    add_top_words(mut m.seed, 24, mut ids)
+
+    let scored: Vec<(u32, f64)> = []
+    for id in ids.items_view() {
+        if !m.vocabulary.letters[id.to_u64()] { continue }
+        let p = blended(m, blend, id, true)
+        if p > 0.0 { scored.push((id, p)) }
+    }
+    scored.sort_by { a, b =>
+        let x = m.vocabulary.personal[a.0.to_u64()]
+        let y = m.vocabulary.personal[b.0.to_u64()]
+        if std.f64.abs(a.1 - b.1) > TIE { highest_first(a.1, b.1) } else if x != y { highest_first(x, y) } else { m.vocabulary.norms[a.0.to_u64()].cmp(m.vocabulary.norms[b.0.to_u64()]) }
+    }
+    ranked_words(m, scored, limit)
+}
+
+/// The best words that start with `partial`, the word at the end of `typed`.
+pub fn PersonalModel.completions(mut m: PersonalModel, typed: str, partial: str, context: str, mode: Mode, limit: u64) -> Vec<RankedWord> needs { SentenceSplitter } {
+    let norm = normalized_token(partial)
+    if norm.is_empty() { return [] }
+    let tokens = query_tokens(m, without_partial(typed, partial))
+    let blend = blend_of(m, tokens, app_of(context), mode)
+    let ids: Set<u32> = Set.new()
+    for id in words_with_prefix(mut m.vocabulary, norm, 256) { ids.insert(id) }
+    // A word that often follows can be outside the most frequent 256.
+    add_blend_followers(m, blend, true, mut ids)
+
+    let scored: Vec<(u32, f64)> = []
+    for id in ids.items_view() {
+        if !continues(m, id, norm) { continue }
+        let weight = m.vocabulary.personal[id.to_u64()]
+        let prior = if weight > 0.0 { 0.015 * std.f64.min(1.0, std.f64.log2(1.0 + weight) / 4.0) } else if m.panel_tokens.contains(id) { 0.01 } else { 0.0 }
+        let score = std.f64.min(1.0, blended(m, blend, id, true) + prior)
+        if score > 0.0 { scored.push((id, score)) }
+    }
+    scored.sort_by { a, b =>
+        let x = is_personal(m, a.0)
+        let y = is_personal(m, b.0)
+        if std.f64.abs(a.1 - b.1) > TIE { highest_first(a.1, b.1) } else if x != y { if x { .Less } else { .Greater } } else { m.vocabulary.norms[a.0.to_u64()].cmp(m.vocabulary.norms[b.0.to_u64()]) }
+    }
+    ranked_words(m, scored, limit)
+}
+
+/// The phrases of the user that continue the sentence at the caret, each as a
+/// full sentence for a `PredictionStripe`.
+pub fn PersonalModel.phrases(mut m: PersonalModel, c: PredictionContext, context: str, limit: u64) -> Vec<str> needs { SentenceSplitter } {
+    let partial = c.partial_word()
+    if limit == 0 || (partial.is_empty() && !c.is_between_words()) || m.global.content <= 0.0 { return [] }
+    let typed = c.typed()
+    let .Some(fragment) = sentence_fragment(typed) else { return [] }
+    let norm = normalized_token(partial)
+    let before = known_tokens(m, without_partial(fragment, partial))
+    let app = app_of(context)
+    let list = PhraseList { fragment, typed, partial, limit, out: [], first: Set.new(), seen: Set.new() }
+
+    // The words that followed the last 3, 2, or 1 words in a sentence.
+    let longest = std.num.min(3, before.len())
+    for step in 0..longest {
+        if list.out.len() >= limit { break }
+        let len = longest - step
+        let scored = continuations(m, before, len, norm, app, c.mode)
+        for s in scored { add_phrase(m, mut list, s.0) }
+    }
+    if list.out.len() < limit { for beam in beam_phrases(mut m, before, norm, app, c.mode) { add_phrase(m, mut list, beam) } }
+    list.out
+}
+
+/// The sentences of the user that are near `typed`, for the prompt. With no
+/// near sentence, it gives the sentences of the same app.
+pub fn PersonalModel.relevant(mut m: PersonalModel, typed: str, context: str, mode: Mode, limit: u64) -> Vec<str> {
+    let app = app_of(context)
+    let tokens = tokens_of(typed)
+    let terms = query_terms(mut m, tokens, ends_with_space(typed))
+    let informative = false
+    for t in terms { if t.informative { informative = true } }
+    if !informative { return app_sentences(m, app, limit) }
+
+    let key = norms_key(tokens)
+    let scored: Vec<(u32, f64)> = []
+    for i in 0..m.sentences.len() {
+        if ends_with_space(typed) && m.sentences[i].key == key { continue }
+        let score = relevance(m, m.sentences[i], terms, app, mode)
+        if score > 0.0 { scored.push((i.to_u32(), score)) }
+    }
+    if scored.is_empty() { return app_sentences(m, app, limit) }
+    scored.sort_by { a, b =>
+        if std.f64.abs(a.1 - b.1) > TIE { highest_first(a.1, b.1) } else { highest_first(m.sentences[a.0.to_u64()].weight, m.sentences[b.0.to_u64()].weight) }
+    }
+    let out: Vec<str> = []
+    for s in scored { if out.len() < limit { out.push(m.sentences[s.0.to_u64()].text.clone()) } }
+    out
+}
+
+// Learning
+
+priv fn add_spoken_seed(mut m: PersonalModel) {
+    for sentence in SEED_SENTENCES { observe_seed(mut m, tokens_of(sentence), 1.0, false) }
+    let rank: u64 = 0
+    for word in split_words(SEED_WORDS) {
+        let norm = normalized_token(word)
+        let weight = 8.0 / (rank + 12).to_f64()
+        rank += 1
+        if norm.is_empty() || is_cut_contraction(norm) { continue }
+        let id = intern(mut m.vocabulary, norm, word, 0.0, weight, false)
+        count_token(mut m.seed, id, weight)
+    }
+}
+
+priv fn add_panel_seed(mut m: PersonalModel) needs { SentenceSplitter } {
+    m.panel_tokens = Set.new()
+    for phrase in m.panel_phrases.clone() {
+        for part in split_sentences(phrase) {
+            let tokens = tokens_of(part)
+            observe_seed(mut m, tokens, 3.0, true)
+            for t in tokens { if m.vocabulary.ids.get_view(t.norm) is .Some(id) { m.panel_tokens.insert(id) } }
+        }
+    }
+}
+
+priv fn observe_seed(mut m: PersonalModel, tokens: [Token], weight: f64, is_user: bool) {
+    if tokens.len() == 0 { return }
+    let ids: Vec<u32> = [BOS]
+    for t in tokens { ids.push(intern(mut m.vocabulary, t.norm, t.surface, 0.0, weight, is_user)) }
+    ids.push(EOS)
+    observe_tokens(mut m.seed, ids, weight)
+}
+
+priv fn learn_stored(mut m: PersonalModel, s: StoredSentence, now: f64) {
+    let tokens = tokens_of(s.text)
+    let text = collapsed(s.text)
+    let known: f64 = 0.0
+    for use_ in s.contexts {
+        let weight = decayed(use_.uses, use_.last_at, now)
+        known += weight
+        learn(mut m, tokens, text, weight, use_.context)
+    }
+    // A sentence from before the contexts has uses with no context.
+    let all = decayed(s.uses, s.last_at, now)
+    if all > known + 0.000001 { learn(mut m, tokens, text, all - known, "") }
+}
+
+priv fn learn(mut m: PersonalModel, tokens: [Token], text: str, weight: f64, context: str) {
+    if weight <= 0.0 || tokens.len() == 0 { return }
+    let app = app_of(context)
+    let ids: Vec<u32> = [BOS]
+    for t in tokens { ids.push(intern(mut m.vocabulary, t.norm, t.surface, weight, 0.0, true)) }
+    ids.push(EOS)
+    let is_talk = context == TALK_CONTEXT
+    observe_tokens(mut m.global, ids, weight)
+    if is_talk { observe_tokens(mut m.talk, ids, weight) } else { observe_tokens(mut m.typed, ids, weight) }
+    if !app.is_empty() {
+        if !m.app_ids.contains(app) {
+            m.app_ids.insert(app.clone(), m.apps.len().to_u32())
+            m.apps.push(new_table())
+        }
+        if m.app_ids.lookup(app) is .Some(i) { observe_tokens(mut m.apps[i.to_u64()], ids, weight) }
+    }
+
+    let key = norms_key(tokens)
+    let index = if m.sentence_ids.get_view(key) is .Some(found) { found.to_u64() } else { add_sentence(mut m, key, ids[1..ids.len() - 1]) }
+    m.sentences[index].text = text.clone()
+    m.sentences[index].weight += weight
+    if is_talk { m.sentences[index].talk_weight += weight } else { m.sentences[index].type_weight += weight }
+    if app.is_empty() { return }
+    for i in 0..m.sentences[index].apps.len() {
+        if m.sentences[index].apps[i].0 == app {
+            m.sentences[index].apps[i].1 += weight
+            return
+        }
+    }
+    m.sentences[index].apps.push((app, weight))
+}
+
+priv fn add_sentence(mut m: PersonalModel, key: str, tokens: [u32]) -> u64 {
+    let index = m.sentences.len()
+    m.sentence_ids.insert(key.clone(), index.to_u32())
+    m.sentences.push(PersonalSentence { text: "", key: key.clone(), tokens: tokens.to_vec(), weight: 0.0, type_weight: 0.0, talk_weight: 0.0, apps: [] })
+    m.document_words += tokens.len()
+    let seen: Set<u32> = Set.new()
+    for i in 0..tokens.len() {
+        if seen.insert(tokens[i]) { m.document_counts.insert(tokens[i], (m.document_counts.lookup(tokens[i]) ?? 0) + 1) }
+        for len in 1..=std.num.min(3, i) {
+            m.postings.push_entry(context_key(tokens[..i], len), Posting { sentence: index.to_u32(), at: i.to_u32() })
+        }
+    }
+    index
+}
+
+priv fn decayed(uses: u64, last_at: f64, now: f64) -> f64 {
+    std.f64.max(MODEL_MIN_DECAY, half_life_decay(now - last_at, MODEL_HALF_LIFE)) * std.num.max(1, uses).to_f64()
+}
+
+priv fn split_sentences(text: str) -> Vec<str> needs { SentenceSplitter } {
+    let out: Vec<str> = []
+    for line in split_lines(text) { for part in SentenceSplitter.split(line) { out.push(part.clone()) } }
+    out
+}
+
+/// The app of a context. Talk mode has no app.
+priv fn app_of(context: str) -> str { if context == TALK_CONTEXT { "" } else { context.clone() } }
+
+/// A part of a contraction, such as "don" of "don't".
+priv fn is_cut_contraction(norm: str) -> bool {
+    match norm {
+        "don" | "didn" | "doesn" | "isn" | "aren" | "wasn" | "weren" | "couldn" | "wouldn" | "shouldn" => true,
+        "haven" | "hasn" | "hadn" | "ain" | "ve" | "ll" | "re" | "nt" => true,
+        _ => false,
+    }
+}
+
+// Words
+
+/// The nodes of one context in each table, and the say of each table.
+priv struct Blend {
+    mode: Mode,
+    /// The place of the table of the app, or `NONE`.
+    app: u32,
+    app_say: f64,
+    seed_nodes: NodeChain,
+    global_nodes: NodeChain,
+    mode_nodes: NodeChain,
+    app_nodes: NodeChain,
+}
+
+priv fn blend_of(m: PersonalModel, tokens: [u32], app: str, mode: Mode) -> Blend {
+    let id = m.app_ids.lookup(app) ?? NONE
+    let blend = Blend {
+        mode,
+        app: id,
+        app_say: 0.0,
+        seed_nodes: chain_of(m.seed, tokens),
+        global_nodes: chain_of(m.global, tokens),
+        mode_nodes: if mode is .Talk { chain_of(m.talk, tokens) } else { chain_of(m.typed, tokens) },
+        app_nodes: NodeChain { nodes: [NONE, NONE, NONE, NONE] },
+    }
+    if id != NONE {
+        blend.app_nodes = chain_of(m.apps[id.to_u64()], tokens)
+        blend.app_say = 3.5 * std.f64.min(1.0, m.apps[id.to_u64()].content / APP_RAMP)
+    }
+    blend
+}
+
+/// The probability of `token` in all the tables that hold a text.
+priv fn blended(m: PersonalModel, b: Blend, token: u32, with_seed: bool) -> f64 {
+    let sum: f64 = 0.0
+    let say: f64 = 0.0
+    if with_seed && m.seed.total > 0.0 {
+        sum += probability(m.seed, b.seed_nodes, token)
+        say += 1.0
+    }
+    if m.global.total > 0.0 {
+        sum += 2.5 * probability(m.global, b.global_nodes, token)
+        say += 2.5
+    }
+    if b.mode is .Talk && m.talk.total > 0.0 {
+        sum += 2.0 * probability(m.talk, b.mode_nodes, token)
+        say += 2.0
+    }
+    if b.mode is .Type && m.typed.total > 0.0 {
+        sum += 2.0 * probability(m.typed, b.mode_nodes, token)
+        say += 2.0
+    }
+    if b.app != NONE {
+        sum += b.app_say * probability(m.apps[b.app.to_u64()], b.app_nodes, token)
+        say += b.app_say
+    }
+    if say > 0.0 { sum / say } else { 0.0 }
+}
+
+priv fn add_blend_followers(m: PersonalModel, b: Blend, with_seed: bool, mut out: Set<u32>) {
+    if b.app != NONE { add_followers(m.apps[b.app.to_u64()], b.app_nodes, mut out) }
+    if b.mode is .Talk { add_followers(m.talk, b.mode_nodes, mut out) } else { add_followers(m.typed, b.mode_nodes, mut out) }
+    add_followers(m.global, b.global_nodes, mut out)
+    if with_seed { add_followers(m.seed, b.seed_nodes, mut out) }
+}
+
+priv fn ranked_words(m: PersonalModel, scored: [(u32, f64)], limit: u64) -> Vec<RankedWord> {
+    let out: Vec<RankedWord> = []
+    for i in 0..std.num.min(limit, scored.len()) {
+        let id = scored[i].0
+        out.push(RankedWord { word: m.vocabulary.surfaces[id.to_u64()].clone(), score: scored[i].1, is_personal: is_personal(m, id) })
+    }
+    out
+}
+
+priv fn is_personal(m: PersonalModel, id: u32) -> bool { m.vocabulary.personal[id.to_u64()] > 0.0 || m.panel_tokens.contains(id) }
+
+/// True when the word is longer than `norm` and starts with it.
+priv fn continues(m: PersonalModel, id: u32, norm: str) -> bool {
+    if id == BOS || id == EOS { return false }
+    let i = id.to_u64()
+    m.vocabulary.norms[i].len() > norm.len() && m.vocabulary.norms[i].starts_with(norm)
+}
+
+/// The tokens of the sentence at the end of `typed`.
+priv fn query_tokens(m: PersonalModel, typed: str) -> Vec<u32> needs { SentenceSplitter } {
+    let ids: Vec<u32> = [BOS]
+    if sentence_fragment(typed) is .Some(fragment) { for id in known_tokens(m, fragment) { ids.push(id) } }
+    ids
+}
+
+priv fn known_tokens(m: PersonalModel, text: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for t in tokens_of(text) { out.push(m.vocabulary.ids.lookup(t.norm) ?? UNKNOWN) }
+    out
+}
+
+priv fn without_partial(typed: str, partial: str) -> str {
+    if typed.ends_with(partial) { typed[..typed.len() - partial.len()].clone() } else { typed.clone() }
+}
+
+// Phrases
+
+priv struct PhraseList {
+    fragment: str,
+    typed: str,
+    partial: str,
+    limit: u64,
+    out: Vec<str>,
+    /// The first words of the phrases. Two rows with the same first tile do not
+    /// help the user.
+    first: Set<u32>,
+    seen: Set<str>,
+}
+
+priv fn add_phrase(m: PersonalModel, mut l: PhraseList, tokens: [u32]) {
+    if l.out.len() >= l.limit || tokens.len() < 2 || !l.first.insert(tokens[0]) { return }
+    let words: Vec<str> = []
+    for t in tokens { words.push(m.vocabulary.surfaces[t.to_u64()].clone()) }
+    if std.text.grapheme_count(words[0]) >= std.text.grapheme_count(l.partial) { words[0] = with_typed_case(words[0], l.partial) }
+    if !l.seen.insert(std.text.lower(std.text.join(words, " "))) { return }
+    // The mark right before the partial word, as in "(mer", stays in the tile.
+    let before = split_words(l.fragment)
+    if !l.partial.is_empty() && !ends_with_space(l.typed) && before.len() > 0 && before[before.len() - 1].ends_with(l.partial) {
+        words[0] = "${without_partial(before[before.len() - 1], l.partial)}${words[0]}"
+        before.truncate(before.len() - 1)
+    }
+    before.append_move(words)
+    l.out.push(std.text.join(before, " "))
+}
+
+/// The words that followed the last `len` words of `before` in the sentences of
+/// the user, the best first.
+priv fn continuations(m: PersonalModel, before: [u32], len: u64, norm: str, app: str, mode: Mode) -> Vec<(Vec<u32>, f64)> {
+    let out: Vec<(Vec<u32>, f64)> = []
+    for i in before.len() - len..before.len() { if before[i] == UNKNOWN { return out } }
+    let .Some(places) = m.postings.get_view(context_key(before, len)) else { return out }
+    for p in places {
+        let index = p.sentence.to_u64()
+        let start = p.at.to_u64()
+        let end = std.num.min(m.sentences[index].tokens.len(), start + MAX_TILES)
+        if end - start < 2 || (!norm.is_empty() && !continues(m, m.sentences[index].tokens[start], norm)) { continue }
+        let in_app = app_weight(m.sentences[index], app)
+        let in_mode = if mode is .Talk { m.sentences[index].talk_weight } else { m.sentences[index].type_weight }
+        let boost = if in_app > 0.0 { 2.5 } else if in_mode > 0.0 { 1.25 } else { 0.75 }
+        let score = (in_app * 1.5 + m.sentences[index].weight) * boost * (len * len).to_f64()
+        out.push((m.sentences[index].tokens.slice(start, end), score))
+    }
+    out.sort_by { a, b => highest_first(a.1, b.1) }
+    out
+}
+
+/// The weight of a sentence in `app`, or 0 for no app.
+priv fn app_weight(s: PersonalSentence, app: str) -> f64 {
+    for a in s.apps { if a.0 == app { return a.1 } }
+    0.0
+}
+
+@derive(std.Eq)
+priv struct Beam { tokens: Vec<u32>, log_score: f64 }
+
+priv fn beam_mean(b: Beam) -> f64 { b.log_score / b.tokens.len().to_f64() }
+
+/// Phrases that the word models build one word at a time. Each step keeps the
+/// best `BEAM_WIDTH` phrases, and each word must be likely.
+priv fn beam_phrases(mut m: PersonalModel, before: [u32], norm: str, app: str, mode: Mode) -> Vec<Vec<u32>> {
+    let base: Vec<u32> = [BOS]
+    for id in before { base.push(id) }
+    let last = if before.len() > 0 { before[before.len() - 1] } else { NONE }
+    let start = Beam { tokens: [], log_score: 0.0 }
+    let active = if norm.is_empty() { next_beams(m, base, start, last, app, mode) } else { first_beams(mut m, base, norm, last, app, mode) }
+    let finished: Vec<Beam> = []
+    for _ in 1..MAX_TILES {
+        let pool: Vec<Beam> = []
+        for beam in active {
+            let next = next_beams(m, base, beam, last, app, mode)
+            if next.is_empty() {
+                if beam.tokens.len() >= 2 { finished.push(beam.clone()) }
+            } else {
+                pool.append_move(next)
+            }
+        }
+        active = pool
+        if active.is_empty() { break }
+        active.sort_by { a, b => highest_first(beam_mean(a), beam_mean(b)) }
+        active.truncate(BEAM_WIDTH)
+    }
+    for beam in active { if beam.tokens.len() >= 2 { finished.push(beam.clone()) } }
+    finished.sort_by { a, b =>
+        if std.f64.abs(beam_mean(a) - beam_mean(b)) > 0.08 { highest_first(beam_mean(a), beam_mean(b)) } else { b.tokens.len().cmp(a.tokens.len()) }
+    }
+    let out: Vec<Vec<u32>> = []
+    for beam in finished { out.push(beam.tokens.clone()) }
+    out
+}
+
+/// The likely words of the user that complete the partial word at the caret.
+priv fn first_beams(mut m: PersonalModel, base: [u32], norm: str, last: u32, app: str, mode: Mode) -> Vec<Beam> {
+    let blend = blend_of(m, base, app, mode)
+    let found: Vec<(u32, f64)> = []
+    let sum: f64 = 0.0
+    for id in words_with_prefix(mut m.vocabulary, norm, 128) {
+        if id == last || m.vocabulary.personal[id.to_u64()] <= 0.0 || !continues(m, id, norm) { continue }
+        let p = blended(m, blend, id, false)
+        if p > 0.0 { found.push((id, p)) }
+        sum += p
+    }
+    found.sort_by { a, b => highest_first(a.1, b.1) }
+    let out: Vec<Beam> = []
+    for f in found {
+        if out.len() < BEAM_WIDTH && f.1 / sum >= BEAM_THRESHOLD { out.push(Beam { tokens: [f.0], log_score: std.f64.ln(f.1 / sum) }) }
+    }
+    out
+}
+
+/// `beam` with each likely next word. It is empty when the sentence is more
+/// likely to end.
+priv fn next_beams(m: PersonalModel, base: [u32], beam: Beam, last: u32, app: str, mode: Mode) -> Vec<Beam> {
+    let context = base.to_vec()
+    for id in beam.tokens { context.push(id) }
+    let blend = blend_of(m, context, app, mode)
+    let ids: Set<u32> = Set.new()
+    add_blend_followers(m, blend, false, mut ids)
+    let found: Vec<(u32, f64)> = []
+    for id in ids.items_view() {
+        if id == BOS || id == EOS || id == last || beam.tokens.contains(id) || m.vocabulary.personal[id.to_u64()] <= 0.0 { continue }
+        let p = blended(m, blend, id, false)
+        if p >= BEAM_THRESHOLD { found.push((id, p)) }
+    }
+    if found.is_empty() { return [] }
+    found.sort_by { a, b => highest_first(a.1, b.1) }
+    if blended(m, blend, EOS, false) > found[0].1 { return [] }
+    let out: Vec<Beam> = []
+    for f in found {
+        if out.len() >= BEAM_WIDTH { break }
+        let tokens = beam.tokens.clone()
+        tokens.push(f.0)
+        out.push(Beam { tokens, log_score: beam.log_score + std.f64.ln(f.1) })
+    }
+    out
+}
+
+// Sentences for the prompt
+
+/// A word of the typed text that some sentence of the user has.
+priv struct QueryTerm {
+    /// The word, or `NONE` for a partial word that is no full word.
+    id: u32,
+    /// The start of a word, or "" for a full word.
+    prefix: str,
+    idf: f64,
+    /// True for a word that is not in most sentences.
+    informative: bool,
+}
+
+priv fn query_terms(mut m: PersonalModel, tokens: [Token], ends_word: bool) -> Vec<QueryTerm> {
+    let out: Vec<QueryTerm> = []
+    let seen: Set<str> = Set.new()
+    for i in 0..tokens.len() {
+        let norm = tokens[i].norm.clone()
+        let is_partial = !ends_word && i + 1 == tokens.len()
+        if (is_partial && std.text.grapheme_count(norm) < 2) || !seen.insert(norm.clone()) { continue }
+        let prefix = if is_partial { norm.clone() } else { "" }
+        let id = m.vocabulary.ids.lookup(norm) ?? NONE
+        let count = m.document_counts.lookup(id) ?? 0
+        if count == 0 {
+            if !is_partial { continue }
+            id = NONE
+            for other in words_with_prefix(mut m.vocabulary, norm, 32) { count += m.document_counts.lookup(other) ?? 0 }
+            count = std.num.min(count, m.sentences.len())
+            if count == 0 { continue }
+        }
+        let all = m.sentences.len()
+        let idf = std.f64.ln(1.0 + ((all - count).to_f64() + 0.5) / (count.to_f64() + 0.5))
+        // With few sentences, no word can reach the limit of the IDF.
+        let informative = !is_stopword(norm) && (idf >= 1.1 || all <= 2 || (all < 10 && count * 2 <= all))
+        out.push(QueryTerm { id, prefix, idf, informative })
+    }
+    out
+}
+
+/// The BM25 score of a sentence, with more for the same app, the same mode, and
+/// a frequent sentence. It is 0 when no informative word matches.
+priv fn relevance(m: PersonalModel, s: PersonalSentence, terms: [QueryTerm], app: str, mode: Mode) -> f64 {
+    let mean = std.f64.max(1.0, m.document_words.to_f64() / m.sentences.len().to_f64())
+    let length = 1.2 * (0.25 + 0.75 * s.tokens.len().to_f64() / mean)
+    let score: f64 = 0.0
+    let informative = false
+    for term in terms {
+        let count: u64 = 0
+        for t in s.tokens { if t == term.id { count += 1 } }
+        if count == 0 && !term.prefix.is_empty() {
+            for t in s.tokens { if m.vocabulary.norms[t.to_u64()].starts_with(term.prefix) { count += 1 } }
+        }
+        if count == 0 { continue }
+        if term.informative { informative = true }
+        score += term.idf * count.to_f64() * 2.2 / (count.to_f64() + length)
+    }
+    if !informative { return 0.0 }
+    if app_weight(s, app) > 0.0 { score *= 2.5 }
+    if (if mode is .Talk { s.talk_weight } else { s.type_weight }) > 0.0 { score *= 1.25 }
+    score * (0.7 + 0.3 * std.f64.min(2.0, std.f64.sqrt(std.f64.max(0.05, s.weight))))
+}
+
+/// The sentences of `app`, the most frequent first.
+priv fn app_sentences(m: PersonalModel, app: str, limit: u64) -> Vec<str> {
+    let found: Vec<(u32, f64)> = []
+    for i in 0..m.sentences.len() {
+        let weight = app_weight(m.sentences[i], app)
+        if weight > 0.0 { found.push((i.to_u32(), weight)) }
+    }
+    found.sort_by { a, b => highest_first(a.1, b.1) }
+    let out: Vec<str> = []
+    for f in found { if out.len() < limit { out.push(m.sentences[f.0.to_u64()].text.clone()) } }
+    out
+}
+
+/// A frequent word that says nothing about the subject of a sentence.
+priv fn is_stopword(norm: str) -> bool {
+    match norm {
+        "a" | "an" | "and" | "are" | "as" | "at" | "be" | "been" | "being" | "but" | "by" | "can" => true,
+        "could" | "did" | "do" | "does" | "for" | "from" | "get" | "got" | "had" | "has" | "have" | "he" => true,
+        "her" | "here" | "him" | "his" | "how" | "i" | "i'd" | "i'll" | "i'm" | "i've" | "if" | "in" => true,
+        "into" | "is" | "it" | "it's" | "its" | "just" | "let" | "me" | "my" | "no" | "not" | "now" | "of" => true,
+        "on" | "one" | "or" | "our" | "out" | "please" | "she" | "so" | "some" | "than" | "that" => true,
+        "that's" | "the" | "their" | "them" | "then" | "there" | "these" | "they" | "this" | "to" | "too" => true,
+        "up" | "us" | "very" | "was" | "we" | "were" | "what" | "when" | "where" | "which" | "while" => true,
+        "who" | "why" | "will" | "with" | "would" | "you" | "your" => true,
+        _ => false,
+    }
+}

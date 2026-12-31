@@ -1,0 +1,198 @@
+namespace data
+
+const WORK: str = "in.littlework.app"
+const TERMINAL: str = "com.apple.Terminal"
+const CHAT: str = "net.whatsapp.WhatsApp"
+
+priv fn observe_times(mut m: PersonalModel, times: u64, text: str, context: str) needs { SentenceSplitter } {
+    for _ in 0..times { m.observe(text, context) }
+}
+
+priv fn ranked(words: [RankedWord]) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in words { out.push(w.word.clone()) }
+    out
+}
+
+/// A sentence with all its uses in one app, `days` before `NOW`.
+priv fn stored(text: str, uses: u64, days: f64, context: str) -> StoredSentence {
+    let last_at = NOW - days * DAY
+    StoredSentence { text: text.clone(), uses, last_at, contexts: [ContextUse { context: context.clone(), uses, last_at }] }
+}
+
+test "a word after many different words ranks before a frequent word after one word" {
+    provide { SentenceSplitter.Fake } {
+        let m = PersonalModel.new(false)
+        observe_times(mut m, 25, "I flew to San Francisco", WORK)
+        for text in ["check old plan", "review good plan", "share our plan", "start next idea"] { m.observe(text, WORK) }
+        let next = m.next_words("start new ", WORK, .Type, 6)
+        let words = ranked(next)
+        let .Some(plan) = words.find_index({ w => w == "plan" }) else { assert false }
+        assert (words.find_index({ w => w == "francisco" }) ?? 99) > plan
+        for w in next { assert w.score > 0.0 && w.score <= 1.0 }
+    }
+}
+
+test "an old use with a weight below 1 keeps a probability above 0" {
+    provide { SentenceSplitter.Fake } {
+        let m = PersonalModel.new(false)
+        m.reload([stored("deploy staging build", 1, 90.0, TERMINAL)], NOW)
+        let next = m.next_words("deploy ", TERMINAL, .Type, 4)
+        assert next[0].word == "staging"
+        assert next[0].score > 0.0 && next[0].score <= 1.0
+    }
+}
+
+test "one recent use ranks before three uses that are four half-lives old" {
+    provide { SentenceSplitter.Fake } {
+        let m = PersonalModel.new(false)
+        m.reload([stored("switch branch alpha", 3, 120.0, TERMINAL), stored("switch branch beta", 1, 1.0, TERMINAL)], NOW)
+        assert m.next_words("switch branch ", TERMINAL, .Type, 4)[0].word == "beta"
+    }
+}
+
+test "each app and each mode has its own next words" {
+    provide { SentenceSplitter.Fake } {
+        let m = PersonalModel.new(false)
+        observe_times(mut m, 25, "git status --short and run unit checks", TERMINAL)
+        observe_times(mut m, 25, "run suite checks before pushing", TERMINAL)
+        observe_times(mut m, 30, "run quick errands on the way home", CHAT)
+        observe_times(mut m, 30, "see you this evening for dinner", CHAT)
+        observe_times(mut m, 15, "Could I have a sip of water please", TALK_CONTEXT)
+        observe_times(mut m, 15, "Could I have your review on this diff", WORK)
+        assert m.next_words("run ", TERMINAL, .Type, 4)[0].word == "suite"
+        assert m.next_words("run ", CHAT, .Type, 4)[0].word == "quick"
+        assert m.next_words("Could I have ", TALK_CONTEXT, .Talk, 4)[0].word == "a"
+        assert m.next_words("Could I have ", WORK, .Type, 4)[0].word == "your"
+    }
+}
+
+test "the completions of a word rank by the words before it" {
+    provide { SentenceSplitter.Fake } {
+        let m = PersonalModel.new(false)
+        observe_times(mut m, 8, "eat spicy street food tonight", CHAT)
+        observe_times(mut m, 4, "git status before commit", TERMINAL)
+        let in_git = m.completions("git st", "st", TERMINAL, .Type, 4)
+        assert in_git[0].word == "status"
+        assert in_git[0].is_personal
+        assert m.completions("eat spicy st", "st", CHAT, .Type, 4)[0].word == "street"
+    }
+}
+
+test "a word with an inner capital keeps its form, and a capital at the start of a sentence goes" {
+    provide { SentenceSplitter.Fake } {
+        let m = PersonalModel.new(false)
+        m.observe("Please check LittleWork and SeptemberKit for ALS on iPhone.", WORK)
+        m.observe("Send it please.", WORK)
+        for c in [("li", "LittleWork"), ("sep", "SeptemberKit"), ("al", "ALS"), ("ip", "iPhone"), ("pl", "please")] {
+            assert m.completions("deploy ${c.0}", c.0, WORK, .Type, 4)[0].word == c.1
+        }
+    }
+}
+
+test "a clear forgets the words of the user, and the seed and My Panel stay" {
+    provide { SentenceSplitter.Fake } {
+        let m = PersonalModel.new(true)
+        assert !m.next_words("I would like ", TALK_CONTEXT, .Talk, 6).is_empty()
+        let you = false
+        for w in m.completions("thank yo", "yo", TALK_CONTEXT, .Talk, 6) { if w.word == "you" && !w.is_personal { you = true } }
+        assert you
+
+        m.set_panel_phrases(["Could you adjust my headrest cushion"])
+        m.observe("Temporary secret phrasing to wipe", WORK)
+        assert ranked(m.completions("Temporary sec", "sec", WORK, .Type, 4)).contains("secret")
+        m.clear()
+        for w in m.completions("Temporary sec", "sec", WORK, .Type, 10) { assert w.word != "secret" || !w.is_personal }
+        assert m.next_words("Could you adjust my ", TALK_CONTEXT, .Talk, 4)[0].word == "headrest"
+    }
+}
+
+test "new My Panel phrases leave the words of the user as they were" {
+    provide { SentenceSplitter.Fake } {
+        let m = PersonalModel.new(true)
+        m.observe("git rebase origin main", TERMINAL)
+        m.set_panel_phrases(["Please adjust my headrest pillow"])
+        m.set_panel_phrases(["Could you adjust my warm blanket"])
+        assert m.next_words("git ", TERMINAL, .Type, 4)[0].word == "rebase"
+        assert ranked(m.completions("warm blan", "blan", TALK_CONTEXT, .Talk, 4)).contains("blanket")
+        for w in m.completions("my headr", "headr", TALK_CONTEXT, .Talk, 4) { assert !w.is_personal }
+    }
+}
+
+test "the Said lines of more than one sentence add what the history does not have" {
+    provide { SentenceSplitter.Fake } {
+        let m = PersonalModel.new(false)
+        m.observe_said([
+            TextLogEntry { id: "A", text: "Only one sentence.", date: NOW },
+            TextLogEntry { id: "B", text: "Lovely marmalade today. More toast please.", date: NOW },
+        ], NOW)
+        assert ranked(m.completions("marm", "marm", TALK_CONTEXT, .Talk, 4)) == ["marmalade"]
+        assert m.completions("onl", "onl", TALK_CONTEXT, .Talk, 4).is_empty()
+    }
+}
+
+test "the phrases continue a word that is in the middle of a sentence" {
+    provide { SentenceSplitter.Fake } {
+        let m = PersonalModel.new(true)
+        observe_times(mut m, 5, "merge and clean up", WORK)
+        observe_times(mut m, 5, "deploy LittleWork to staging", WORK)
+        observe_times(mut m, 5, "to staging and verify logs", WORK)
+
+        let merge = PredictionStripe.new(m.phrases(at_end("When ready, merge "), WORK, 3)[0], "When ready, merge ", .History)
+        assert merge.matches
+        assert merge.tiles == ["and", "clean", "up"]
+        assert merge.text_through(2) == .Some("and clean up ")
+
+        let part = PredictionStripe.new(m.phrases(at_end("When ready, mer"), WORK, 3)[0], "When ready, mer", .History)
+        assert part.matches
+        assert part.tiles == ["merge", "and", "clean", "up"]
+        assert part.text_through(3) == .Some("ge and clean up ")
+
+        let joined = false
+        for phrase in m.phrases(at_end("Now deploy "), WORK, 3) {
+            let s = PredictionStripe.new(phrase, "Now deploy ", .History)
+            if s.matches && s.words_through(2) == "LittleWork to staging" { joined = true }
+        }
+        assert joined
+    }
+}
+
+test "the phrases never come from the seed, and each has another first word" {
+    provide { SentenceSplitter.Fake } {
+        let m = PersonalModel.new(true)
+        let cold = at_end("I would like ")
+        cold.mode = .Talk
+        assert m.phrases(cold, TALK_CONTEXT, 3).is_empty()
+        for text in ["check status and commit", "check status and push", "check tests and build"] { observe_times(mut m, 4, text, WORK) }
+        let firsts: Set<str> = Set.new()
+        let phrases = m.phrases(at_end("Please check "), WORK, 3)
+        assert !phrases.is_empty()
+        for phrase in phrases { assert firsts.insert(PredictionStripe.new(phrase, "Please check ", .History).tiles[0].clone()) }
+    }
+}
+
+test "the relevant sentences share an informative word, and the sentences of the app come first" {
+    provide { SentenceSplitter.Fake } {
+        let m = PersonalModel.new(false)
+        m.observe("When are you reaching home for dinner", CHAT)
+        m.observe("The cab is waiting downstairs near the gate", CHAT)
+        m.observe("git status --short --branch", TERMINAL)
+        m.observe("swift build --package-path apps/keyboard", TERMINAL)
+        m.observe("check SeptemberKit migrations and tests", WORK)
+        m.observe("verify SeptemberKit snapshot tests", TERMINAL)
+
+        // A frequent word never finds a sentence of another app.
+        let frequent = m.relevant("when the ", TERMINAL, .Type, 6)
+        assert frequent.contains("git status --short --branch")
+        for text in frequent { assert !text.contains("dinner") && !text.contains("cab") }
+
+        let empty = m.relevant("", TERMINAL, .Type, 6)
+        assert empty.len() == 3
+        for text in empty { assert !text.contains("dinner") && !text.contains("migrations") }
+        assert m.relevant("", "com.unknown.NewApp", .Type, 6).is_empty()
+
+        let near = m.relevant("fix SeptemberKit ", TERMINAL, .Type, 6)
+        assert near[0] == "verify SeptemberKit snapshot tests"
+        assert near.contains("check SeptemberKit migrations and tests")
+    }
+}
